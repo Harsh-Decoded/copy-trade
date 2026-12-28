@@ -1,0 +1,85 @@
+PART 6 (LIVE MIRRORING): FEATURE BRIEF AND VERDICT
+STATUS: built without an approval first, on Smit's word of 2026-12-28 18:26 UTC (decision 0032). Every choice that was not asked
+is marked (C) below; each can still be changed.
+
+VERDICT: GO-WITH-NOTE on Smit's word    RISK LEVEL: R3 (real orders)
+Tried only against the pretend XTS. A development build sends orders to this computer only. The first real order is Smit's, by
+hand: one client, quantity 1, after the broker answered Q-6 to Q-9.
+WHY: functions 1.2, 1.5, 6.1 to 6.11, 8.7 of the plan.
+WHO USES IT: Daily work starts, pauses, cancels and presses the kill switch; only Everything switches between TEST and LIVE,
+releases the kill switch and changes the rules.
+USER FLOW: 1. Settings, "Switch to LIVE", type LIVE. 2. The header is red on every page. 3. Start: the checks, then a second
+confirmation that names LIVE and the clients. 4. Orders shows each order as it goes. 5. Cancel one or all; kill switch.
+TECHNICAL IMPACT: migration 0006 (LIVE as a mode, what an order went through, kill switch, clients stopped after a refusal);
+engine: the order calls of XTS, the order book, the desk that sends; domain: the life of one order, the reasons of refusals;
+header on every page, Dashboard, Orders, Settings. No new library.
+
+THE RULES (the code and the tests name these numbers)
+TEST and LIVE
+ 1. TEST or LIVE holds for the whole app and is shown on every page. It can be switched only while mirroring is stopped and no
+    order is on its way. To LIVE a person types LIVE. Each switch is recorded.
+ 2. Positions, orders and results of TEST and LIVE are kept apart and never added together. (C) A switch does not carry TEST
+    positions over: in LIVE every client starts flat at its first Start and waits until the master is flat in a contract
+    (rule 3 of part 5).
+ 3. After a restart the app keeps the mode and is stopped, as in part 5. In LIVE, Start asks once more and names LIVE.
+ 4. (C) Start in LIVE needs more than in TEST: every client that is switched on has an open log in, live prices are there, it
+    is a trading day, the kill switch is released. Red stops the start.
+Sending
+ 5. An order is written into the database before it is sent, with a tag of its own. Orders carry this tag, so they are never
+    mirrored again.
+ 6. Exits go before entries. (C) One client's orders in the same contract go one after the other; different clients do not wait
+    for each other.
+ 7. At most 10 order calls a second for each log in: sending, changing and cancelling together.
+ 8. LOTS. The quantity is sent in lots (Smit, 2026-12-28 14:35 UTC), the broker's lists count units. Until a log in has one
+    real order whose quantity in the order book is lots times lot size, only one order of one lot goes out through it at a
+    time; the rest waits for it. (C) If the order book shows another quantity, or more was filled than ordered, the app presses
+    the kill switch itself and says why. Another server address starts this proof again.
+ 9. An order that did not reach the broker is sent again every second: an entry for as long as an entry may wait (30 seconds), an
+    exit until it is done.
+10. An order without a clear answer is looked for in the order book by its tag and never sent again. (C) When the order book was
+    read three times in ten seconds without it, it counts as never arrived: an entry is a missed entry; an exit becomes the red
+    problem "Left open" for a person, and is not sent again by itself.
+Until it is filled
+11. After one second without a whole fill the price is worked out again and changed: an entry up to 5 times, then it is cancelled
+    and the client misses it, with a problem. An exit goes on every second, with one problem after the fifth time.
+    (C) The price is changed only after the order book was read and still showed the order open. When the price is the same as
+    before, nothing is sent and it counts as a try.
+12. A partly filled order is cancelled, and only what is missing goes out as a new order.
+13. (C) The master goes the other way while an entry is not filled: the entry is cancelled first, and the client then closes only
+    what it really got.
+When something is refused
+14. After a refusal, by choice on Settings: go on (the start value), stop new positions of this client, or stop new positions of
+    all clients, until a person presses "Allow again". Exits always go on. (C) A refused exit is not sent again by itself: it
+    is "Left open", red, with the reason, and is closed by Correct or Close (part 7) or at the broker.
+15. The reason in plain words with what to do, and beside it the broker's own words.
+Stopping
+16. Pause and Stop: nothing new goes out. (C) Entries that wait at the exchange are cancelled, because they could fill hours
+    later; exits that wait there stay, without new prices. Orders not sent yet are given up. The same after the app was closed.
+17. A Close that a person confirmed goes out while paused, stopped and while the kill switch is on (Smit, 2026-12-28 18:29 UTC,
+    decision 0040; the button is part 7).
+18. Cancel one waiting order, or all, with a confirmation. What was cancelled by hand is not sent again: an entry is missed, an
+    exit is left open.
+19. KILL SWITCH on every page, one confirmation: mirroring stops, nothing more goes out for anyone, exits included, and every
+    order that waits at a broker is cancelled. It also works in TEST. It stays on, also after a restart, until a person with
+    the right Everything releases it. It closes no position: that is a button of its own (part 7).
+After a restart
+20. Orders that were on their way are looked up by their tag. What filled meanwhile counts. What the master did meanwhile is
+    counted and not mirrored.
+Truth
+21. What an order did comes from the order book only. Its fills are counted from what is filled and the average price.
+    (C) An order that the broker lists under a word the app does not know counts as open.
+22. While a log in is closed or its server is silent nothing of its clients goes out; exits wait and go when it is back, entries
+    are given up after their time. A problem names the log in.
+
+EDGE CASES: filled while it was being cancelled (the fill counts, nothing goes again); cancelled by somebody else or by the
+  exchange (not sent again: missed or left open); the order book cannot be read (nothing is decided from it).
+IN SCOPE: the above. NOT IN THIS PART: comparing positions with the broker, Correct, Close, limits (7); fills by the broker's
+  own stream of messages instead of its order book (C: the order book once a second is enough for 1 to 20 clients).
+RIGHTS: see = all; Start, Pause, Stop, Cancel, kill switch on, Allow again = Daily work and Everything; TEST or LIVE, kill
+  switch off, settings = Everything.
+ACCEPTANCE: each rule has a test named after it, against the pretend XTS; whole made-up market days in LIVE give the positions
+  that the pure rules give, with refusals, lost answers, partial fills and restarts among them; the window test goes through the
+  switch to LIVE, an order, a cancel and the kill switch.
+SIZE: large. Main uncertainty: how the real broker answers, which only the first real order shows.
+OPEN AT THE BROKER, before the first real order: Q-6 (lots), Q-7 (fixed address, algo ID), Q-8 (one program for all accounts),
+  Q-9 (last time for MIS).

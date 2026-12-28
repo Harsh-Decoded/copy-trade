@@ -49,11 +49,11 @@ pub(crate) struct Portfolio {
     numbered: u64,
 }
 
-fn indian_time(at: Timestamp) -> DateTime {
+pub(crate) fn indian_time(at: Timestamp) -> DateTime {
     at.to_zoned_datetime(TimeZone::get("Asia/Kolkata").unwrap_or(TimeZone::UTC)).datetime()
 }
 
-fn rupees(paise: i64) -> String {
+pub(crate) fn rupees(paise: i64) -> String {
     format!("{}{}.{:02}", if paise < 0 { "-" } else { "" }, paise.abs() / 100, paise.abs() % 100)
 }
 

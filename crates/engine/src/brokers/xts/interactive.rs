@@ -7,9 +7,12 @@
 //!
 //! 4. the lists of an account are read with it too: its trades of today ([`trades`]) and its positions ([`positions`]).
 //!
-//! What the documents leave unclear is marked UNVERIFIED. There is no order call here (brief of part 4).
+//! 5. orders are placed, changed and cancelled with it ([`orders`]), and looked up in the order book ([`order_book`]).
+//!
+//! What the documents leave unclear is marked UNVERIFIED.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use reqwest::Method;
@@ -18,12 +21,14 @@ use rustls::ClientConfig;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 use tokio::time::Instant;
-use url::Url;
+use url::{Host, Url};
 
 use super::rest::{CALL_TIMEOUT, Call, LOGIN_SOURCE, XtsError, bad, http_client, send, session_ended};
 use crate::brokers::{ApiVersion, ServerAddress};
 use crate::platform::config::Secret;
 
+mod order_book;
+pub mod orders;
 mod positions;
 mod rows;
 mod trades;
@@ -70,6 +75,16 @@ impl ApiAddress {
         let base = url.path().trim_end_matches('/').to_owned();
         url.set_path(&format!("{base}{path}"));
         url
+    }
+
+    /// Whether it is on this computer, as the pretend XTS is.
+    pub fn is_this_computer(&self) -> bool {
+        match self.url.host() {
+            Some(Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(Host::Ipv6(ip)) => ip.is_loopback(),
+            Some(Host::Domain(name)) => name == "localhost",
+            None => false,
+        }
     }
 
     /// Host and path, such as `xts.example.com/interactive`: safe to log and show.
@@ -143,6 +158,8 @@ pub struct InteractiveClient {
     /// When each kind was last read: the broker takes one read of a kind a second for each log in, so reads wait their
     /// turn.
     last_reads: Arc<[Mutex<Option<Instant>>; Reading::COUNT]>,
+    /// The kinds that this broker gives a dealer's key only on the dealers' path.
+    on_dealers_path: Arc<[AtomicBool; Reading::COUNT]>,
 }
 
 /// What is read of an account with a session.
@@ -151,23 +168,35 @@ enum Reading {
     Balance,
     Trades,
     Positions,
+    Orders,
 }
 
 impl Reading {
-    const COUNT: usize = 3;
+    const COUNT: usize = 4;
 
     const fn path(self) -> &'static str {
         match self {
             Reading::Balance => "/user/balance",
             Reading::Trades => "/orders/trades",
             Reading::Positions => "/portfolio/positions",
+            Reading::Orders => "/orders",
+        }
+    }
+
+    /// Where some brokers keep a list for dealers' keys, when they do not offer the usual path to them (seen).
+    const fn dealers_path(self) -> Option<&'static str> {
+        match self {
+            Reading::Balance => None,
+            Reading::Trades => Some("/orders/dealertradebook"),
+            Reading::Positions => Some("/portfolio/dealerpositions"),
+            Reading::Orders => Some("/orders/dealerorderbook"),
         }
     }
 
     /// What the call asks for besides the client.
     const fn asks(self) -> &'static [(&'static str, &'static str)] {
         match self {
-            Reading::Balance | Reading::Trades => &[],
+            Reading::Balance | Reading::Trades | Reading::Orders => &[],
             Reading::Positions => &[("dayOrNet", "NetWise")],
         }
     }
@@ -175,7 +204,12 @@ impl Reading {
 
 impl InteractiveClient {
     pub fn new(server: ServerAddress, tls: &Arc<ClientConfig>) -> Result<Self, XtsError> {
-        Ok(Self { http: http_client(&server, tls)?, server, last_reads: Arc::default() })
+        Ok(Self {
+            http: http_client(&server, tls)?,
+            server,
+            last_reads: Arc::default(),
+            on_dealers_path: Arc::default(),
+        })
     }
 
     pub fn server(&self) -> &ServerAddress {
@@ -239,8 +273,31 @@ impl InteractiveClient {
 
     /// One list or amount of an account, when it is the turn of its kind.
     async fn read(&self, session: &ApiSession, what: Reading, client: Option<&str>) -> Result<Value, XtsError> {
+        let is_on_dealers_path = &self.on_dealers_path[what as usize];
+        let dealers_path = client.and(what.dealers_path());
+        if let Some(path) = dealers_path.filter(|_| is_on_dealers_path.load(Ordering::Relaxed)) {
+            return self.read_at(session, what, path, client).await;
+        }
+        let answer = self.read_at(session, what, what.path(), client).await;
+        match (&answer, dealers_path) {
+            (Err(error), Some(path)) if error.is_not_available() => {
+                let answer = self.read_at(session, what, path, client).await;
+                is_on_dealers_path.store(answer.is_ok(), Ordering::Relaxed);
+                answer
+            }
+            _ => answer,
+        }
+    }
+
+    async fn read_at(
+        &self,
+        session: &ApiSession,
+        what: Reading,
+        path: &str,
+        client: Option<&str>,
+    ) -> Result<Value, XtsError> {
         self.wait_turn(what).await;
-        let mut url = session.api.join(what.path());
+        let mut url = session.api.join(path);
         let pairs = what.asks().iter().copied().chain(client.map(|client| ("clientID", client)));
         for (name, value) in pairs {
             url.query_pairs_mut().append_pair(name, value);

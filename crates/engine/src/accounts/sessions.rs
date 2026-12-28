@@ -75,6 +75,7 @@ pub(crate) fn broker_words(error: &XtsError) -> String {
         XtsError::TooManyRequests => "The broker says that there were too many requests.".to_owned(),
         XtsError::Timeout { secs } => format!("The server did not answer within {secs} seconds."),
         XtsError::Unreachable(why) => format!("The server cannot be reached: {why}."),
+        XtsError::Broken(why) => format!("The connection to the server broke: {why}."),
         XtsError::BadAnswer(why) => format!("The server answered something unexpected: {why}."),
     }
 }

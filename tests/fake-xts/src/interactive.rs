@@ -1,16 +1,16 @@
-//! The pretend Interactive API: host lookup, log in with key and secret, log out, funds, the trade book and the positions.
-//! It takes no orders.
+//! The pretend Interactive API: host lookup, log in with key and secret, log out, funds, the trade book, the positions,
+//! and the orders with their book.
 
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{RawQuery, State};
-use axum::http::HeaderMap;
-use axum::response::Response;
+use axum::http::{HeaderMap, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use serde_json::{Value, json};
 
 use crate::world::{
-    API_VERSION, Call, INTERACTIVE_KEYS, Key, Shared, before, error, lock, session_error, success, token,
+    API_VERSION, Call, INTERACTIVE_KEYS, Key, Shared, World, before, error, lock, session_error, success, token,
 };
 
 /// The rupees that an account without an amount of its own has.
@@ -25,7 +25,11 @@ pub(crate) fn routes() -> Router<Shared> {
         .route("/interactive/user/session", post(log_in).delete(log_out))
         .route("/interactive/user/balance", get(funds))
         .route("/interactive/orders/trades", get(trade_book))
+        .route("/interactive/orders/dealertradebook", get(trade_book))
         .route("/interactive/portfolio/positions", get(positions))
+        .route("/interactive/portfolio/dealerpositions", get(positions))
+        .route("/interactive/orders", get(order_book).post(place).put(change).delete(cancel))
+        .route("/interactive/orders/dealerorderbook", get(order_book))
 }
 
 async fn host_lookup(State(shared): State<Shared>, body: Bytes) -> Response {
@@ -99,19 +103,22 @@ async fn funds(State(shared): State<Shared>, headers: HeaderMap, RawQuery(query)
     success("Balance", json!({ "BalanceList": [entry] }))
 }
 
-async fn trade_book(State(shared): State<Shared>, headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
+async fn trade_book(State(shared): State<Shared>, uri: Uri, headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
     if let Some(failed) = before(&shared, Call::Trades).await {
         return failed;
     }
     let client = named(query.as_deref(), "clientID");
     let mut world = lock(&shared);
     let Some(key) = world.key_of(token(&headers)) else { return session_error() };
+    if !is_offered(&world, &key, &uri) {
+        return not_offered();
+    }
     world.stats.trades_reads.push(client.clone());
     let Some(account) = account_of(&key, client) else { return not_mapped() };
     success("Success tradebook", world.trade_book(&account))
 }
 
-async fn positions(State(shared): State<Shared>, headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
+async fn positions(State(shared): State<Shared>, uri: Uri, headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
     if let Some(failed) = before(&shared, Call::Positions).await {
         return failed;
     }
@@ -121,9 +128,89 @@ async fn positions(State(shared): State<Shared>, headers: HeaderMap, RawQuery(qu
     let client = named(query.as_deref(), "clientID");
     let mut world = lock(&shared);
     let Some(key) = world.key_of(token(&headers)) else { return session_error() };
+    if !is_offered(&world, &key, &uri) {
+        return not_offered();
+    }
     world.stats.positions_reads.push(client.clone());
     let Some(account) = account_of(&key, client) else { return not_mapped() };
     success("Success portfolio", world.positions(&account))
+}
+
+async fn order_book(State(shared): State<Shared>, uri: Uri, headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
+    if let Some(failed) = before(&shared, Call::OrderBook).await {
+        return failed;
+    }
+    let client = named(query.as_deref(), "clientID");
+    let mut world = lock(&shared);
+    let Some(key) = world.key_of(token(&headers)) else { return session_error() };
+    if !is_offered(&world, &key, &uri) {
+        return not_offered();
+    }
+    world.stats.order_book_reads.push(client.clone());
+    let Some(account) = account_of(&key, client) else { return not_mapped() };
+    success("Success order book", world.order_book(&account))
+}
+
+async fn place(State(shared): State<Shared>, headers: HeaderMap, body: Bytes) -> Response {
+    let request: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    let client = request["clientID"].as_str().map(str::to_owned);
+    let does = |world: &mut World, account: &str| world.place(account, &request);
+    order_call(&shared, &headers, ("place", Call::Place), client, does).await
+}
+
+async fn change(State(shared): State<Shared>, headers: HeaderMap, body: Bytes) -> Response {
+    let request: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    let client = request["clientID"].as_str().map(str::to_owned);
+    let does = |world: &mut World, account: &str| world.change(account, &request);
+    order_call(&shared, &headers, ("change", Call::Change), client, does).await
+}
+
+async fn cancel(State(shared): State<Shared>, headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
+    let id = named(query.as_deref(), "appOrderID").unwrap_or_default();
+    let does = |world: &mut World, account: &str| world.cancel(account, &id);
+    let client = named(query.as_deref(), "clientID");
+    order_call(&shared, &headers, ("cancel", Call::Cancel), client, does).await
+}
+
+/// Placing, changing and cancelling share everything but what they do.
+async fn order_call(
+    shared: &Shared,
+    headers: &HeaderMap,
+    (name, call): (&'static str, Call),
+    client: Option<String>,
+    does: impl FnOnce(&mut World, &str) -> Result<String, &'static str>,
+) -> Response {
+    let key = lock(shared).key_of(token(headers));
+    let Some(key) = key else { return session_error() };
+    if !lock(shared).exchange.takes_call(key.key) {
+        lock(shared).stats.too_fast += 1;
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
+    if let Some(failed) = before(shared, call).await {
+        return failed;
+    }
+    let mut world = lock(shared);
+    world.stats.order_calls.push(name);
+    let Some(account) = account_of(&key, client) else { return not_mapped() };
+    let id = match does(&mut world, &account) {
+        Ok(id) => id,
+        Err(why) => return error(400, "e-orders-0001", why),
+    };
+    if world.exchange.lost_answers > 0 {
+        world.exchange.lost_answers -= 1;
+        return StatusCode::BAD_GATEWAY.into_response();
+    }
+    success("Request sent", json!({ "AppOrderID": id.parse::<u64>().unwrap_or_default(), "ClientID": account }))
+}
+
+/// Whether the broker offers a list to a dealer's key on this path.
+fn is_offered(world: &World, key: &Key, uri: &Uri) -> bool {
+    let is_dealers_path = uri.path().contains("/dealer");
+    if key.is_dealer { is_dealers_path == world.has_dealers_paths } else { !is_dealers_path }
+}
+
+fn not_offered() -> Response {
+    error(404, "e-apirl-0001", "This call is not available")
 }
 
 /// One value of the request's query.

@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use crate::dataset::Listed;
+use crate::orders::Exchange;
 use crate::portfolio::Portfolio;
 
 /// A made-up key. It opens nothing but this pretend server.
@@ -64,6 +65,10 @@ pub enum Call {
     Funds,
     Trades,
     Positions,
+    OrderBook,
+    Place,
+    Change,
+    Cancel,
     PricesLogIn,
     PricesLogOut,
     ContractList,
@@ -97,6 +102,12 @@ pub struct Stats {
     pub trades_reads: Vec<Option<String>>,
     /// The client each read of the positions named.
     pub positions_reads: Vec<Option<String>>,
+    /// The client each read of an order book named.
+    pub order_book_reads: Vec<Option<String>>,
+    /// Order calls that the server took in, as "place", "change" or "cancel".
+    pub order_calls: Vec<&'static str>,
+    /// Order calls that came too fast.
+    pub too_fast: u32,
     pub prices_log_ins: u32,
     pub prices_log_outs: u32,
     /// The segments each contract list request named.
@@ -105,7 +116,7 @@ pub struct Stats {
     pub subscriptions: Vec<usize>,
     pub followed: BTreeSet<(u16, u64)>,
     pub streams: usize,
-    /// Every call that is not one of the above, such as an order call. The app must make none.
+    /// Every call that is not one of the above. The app must make none.
     pub other_calls: Vec<String>,
 }
 
@@ -131,6 +142,9 @@ pub(crate) struct World {
     /// Available funds by client, in rupees; others have the usual amount.
     pub funds: HashMap<String, String>,
     pub portfolio: Portfolio,
+    pub exchange: Exchange,
+    /// Lists of accounts are given to a dealer's key only on the dealers' path.
+    pub has_dealers_paths: bool,
     pub contracts: Vec<Listed>,
     pub prices: HashMap<(u16, u64), i64>,
     /// Segments whose lines are left out of the contract list.
@@ -166,6 +180,8 @@ impl World {
             is_list_of_clients_hidden: false,
             funds: HashMap::new(),
             portfolio: Portfolio::default(),
+            exchange: Exchange::default(),
+            has_dealers_paths: false,
             contracts: Vec::new(),
             prices: HashMap::new(),
             missing_segments: BTreeSet::new(),

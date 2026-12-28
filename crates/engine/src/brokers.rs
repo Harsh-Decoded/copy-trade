@@ -1,6 +1,6 @@
 //! Adapters for the outside systems (standard 12.7), one per system, behind the engine's own types. XTS is the only one:
 //! its Interactive API for the log ins of the client accounts and its Market Data API for prices and the contract list.
-//! No call in here sends, changes or cancels an order (brief of part 4).
+//! Orders are sent, changed and cancelled only by `xts::interactive::orders`.
 
 use std::fmt;
 

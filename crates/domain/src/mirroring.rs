@@ -19,6 +19,7 @@ mod position;
 mod result;
 mod rules;
 mod size;
+mod working;
 
 pub use client::{ClientSettings, IntradayStops, MayTrade, WhyNot};
 pub use contract::{BadContract, Contract, Product, Segment};
@@ -30,3 +31,6 @@ pub use position::{ClientPosition, Followed, Missed, MissedKind};
 pub use result::Ledger;
 pub use rules::{BadRule, MirrorRules, Quote};
 pub use size::{BadSize, Multiple, Rounding, Size};
+pub use working::{
+    CancelWhy, End, GiveUpWhy, LotProof, Moment, Next, PRICE_CHANGES, Stage, Working, lot_proof, shrink_waiting_exits,
+};

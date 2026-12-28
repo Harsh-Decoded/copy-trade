@@ -37,6 +37,13 @@ pub struct Listed {
     pub price_paise: i64,
 }
 
+impl Listed {
+    /// The units of one lot, from the line.
+    pub(crate) fn lot(&self) -> i64 {
+        self.line.split('|').nth(12).and_then(|lot| lot.parse().ok()).unwrap_or(1)
+    }
+}
+
 /// An underlying with futures and options.
 struct Underlying {
     segment: u16,

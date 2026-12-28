@@ -63,8 +63,12 @@ pub enum XtsError {
     TooManyRequests,
     #[error("no answer within {secs} s")]
     Timeout { secs: u64 },
+    /// The request never left: no connection to the server.
     #[error("cannot reach the server: {0}")]
     Unreachable(String),
+    /// The server may have got the request.
+    #[error("the connection broke before the answer came: {0}")]
+    Broken(String),
     #[error("unexpected answer: {0}")]
     BadAnswer(String),
 }
@@ -78,13 +82,15 @@ impl XtsError {
             XtsError::TooManyRequests => "too_many_requests",
             XtsError::Timeout { .. } => "timeout",
             XtsError::Unreachable(_) => "unreachable",
+            XtsError::Broken(_) => "broken",
             XtsError::BadAnswer(_) => "bad_answer",
         }
     }
 
     /// Whether trying the same read again may help.
     pub fn is_worth_retrying(&self) -> bool {
-        matches!(self, XtsError::TooManyRequests | XtsError::Timeout { .. } | XtsError::Unreachable(_))
+        matches!(self, XtsError::TooManyRequests | XtsError::Timeout { .. })
+            || matches!(self, XtsError::Unreachable(_) | XtsError::Broken(_))
             || matches!(self, XtsError::Refused { status, .. } if *status >= 500)
     }
 
@@ -108,7 +114,8 @@ impl XtsError {
     /// order.
     pub fn is_no_answer(&self) -> bool {
         match self {
-            XtsError::Timeout { .. } | XtsError::Unreachable(_) | XtsError::TooManyRequests => true,
+            XtsError::Timeout { .. } | XtsError::TooManyRequests => true,
+            XtsError::Unreachable(_) | XtsError::Broken(_) => true,
             XtsError::Refused { status, code, .. } => *status >= 500 && code.is_empty(),
             XtsError::SessionEnded { .. } | XtsError::BadAnswer(_) => false,
         }
@@ -385,8 +392,10 @@ pub(super) fn session_ended(error: XtsError) -> XtsError {
 pub(super) fn transport(error: &reqwest::Error, timeout: Duration) -> XtsError {
     if error.is_timeout() {
         XtsError::Timeout { secs: timeout.as_secs() }
-    } else {
+    } else if error.is_connect() {
         XtsError::Unreachable(describe(error))
+    } else {
+        XtsError::Broken(describe(error))
     }
 }
 

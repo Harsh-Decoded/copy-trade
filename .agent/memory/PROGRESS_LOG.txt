@@ -86,3 +86,15 @@ DECISIONS MADE: 0036.
 NOTES: before 08:30 IST and on days without trading the window test leaves out Market Data and mirroring, because there is no
   contract list. On Linux it can run in market hours with "faketime --exclude-monotonic -f +8h node --test ui/e2e/app.e2e.mjs"
   after "just e2e" has built the app; cargo itself hangs under faketime, so call it without. E2E_PICTURES=<folder> saves pictures.
+
+DATE: 2026-12-28   AGENT/PERSON: Claude   TASKS: P-5, P-6
+DONE: P-5: whole made-up market days as tests (crates/engine/tests/mirroring_days): one day by hand, and three random days with
+  pauses and restarts whose orders must be what the pure rules say. The Windows setup of part 5 was made on Linux; under Wine it
+  installs without a word. Migration 0005 ran on a database with 50,000 older trades in half a second.
+  P-6: the rules of one LIVE order (crates/domain/src/mirroring/working.rs), why a broker refuses (refusal.rs), the order book
+  (order_book.rs), the calls to place, change and cancel (crates/engine/src/brokers/xts/interactive/orders.rs) and a pretend
+  exchange in tests/fake-xts. Nothing in the app calls them yet: it still cannot send an order.
+IN PROGRESS: P-6. Brief: .agent/briefs/PART_6_LIVE_MIRRORING.txt.
+NEXT STEP: join part 7, then the desk that sends the orders (crates/engine/src/mirroring), migration 0006, screens.
+BLOCKERS / WAITING ON: Q-2, Q-3, Q-5; Q-6 to Q-9 before the first real order.
+DECISIONS MADE: none.

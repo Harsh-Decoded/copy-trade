@@ -1,7 +1,7 @@
 //! A pretend XTS server for development and tests: the Interactive log in with made-up keys, the funds, the trades and
 //! positions that a test gives the accounts, the contract list and the price stream, in the shapes of the XTS documents and with the limits and refusals that brokers add. Made-up
-//! accounts, contracts and prices only. It takes no orders: any other call is refused and noted, so a test can check
-//! that the app made none.
+//! accounts, contracts and prices only. It takes orders and fills, refuses or loses them as a test says. Any other call is
+//! refused and noted, so a test can check that the app made none.
 //!
 //! Tests start it on a free port and steer it through [`FakeXts`]; `just fake-xts` runs it for development. It listens
 //! on this computer only and never connects anywhere.
@@ -9,6 +9,7 @@
 mod dataset;
 mod interactive;
 mod market;
+mod orders;
 mod portfolio;
 mod stream;
 mod world;
@@ -26,6 +27,7 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
 pub use dataset::{BSE_CASH, BSE_FO, Listed, NSE_CASH, NSE_FO, contracts_of, day_before, next};
+pub use orders::{Filling, OrderState, PretendOrder};
 pub use portfolio::Fill;
 pub use world::{API_VERSION, Call, DEALER, Failure, Key, MARKET_DATA, ONE_CLIENT, Stats};
 
@@ -143,6 +145,51 @@ impl FakeXts {
         lock(&self.shared).give((account, number, product), units, price_paise);
     }
 
+    /// The orders it took, the oldest first.
+    pub fn orders(&self) -> Vec<PretendOrder> {
+        lock(&self.shared).exchange.orders.clone()
+    }
+
+    /// What happens to the orders that it takes from now on, and to those whose price is changed.
+    pub fn set_filling(&self, filling: Filling) {
+        lock(&self.shared).exchange.filling = filling;
+    }
+
+    /// The same for the orders of one account only.
+    pub fn set_filling_of(&self, account: &str, filling: Filling) {
+        lock(&self.shared).exchange.filling_of.insert(account.to_owned(), filling);
+    }
+
+    /// So many more units of an open order fill now.
+    pub fn fill_order(&self, order_id: &str, units: i64) {
+        lock(&self.shared).fill_order(order_id, units);
+    }
+
+    /// The broker takes the next order and refuses it a moment later with these words, as its order book shows.
+    pub fn refuse_next_order(&self, words: &str) {
+        lock(&self.shared).exchange.refusals.push_back(words.to_owned());
+    }
+
+    /// The next order is taken, but the answer never comes.
+    pub fn lose_next_answer(&self) {
+        lock(&self.shared).exchange.lost_answers += 1;
+    }
+
+    /// Says yes to a cancel and does nothing.
+    pub fn ignore_cancels(&self, is_ignored: bool) {
+        lock(&self.shared).exchange.ignores_cancels = is_ignored;
+    }
+
+    /// Counts the quantity of an order in units instead of lots.
+    pub fn count_units(&self) {
+        lock(&self.shared).exchange.counts_units = true;
+    }
+
+    /// Gives a dealer's key the lists of its accounts only on the dealers' paths, as some brokers do.
+    pub fn use_dealers_paths(&self) {
+        lock(&self.shared).has_dealers_paths = true;
+    }
+
     /// The log in's answer names no client codes, as some dealers' keys do.
     pub fn hide_client_codes(&self) {
         lock(&self.shared).is_list_of_clients_hidden = true;
@@ -205,7 +252,7 @@ impl Drop for FakeXts {
     }
 }
 
-/// Orders and everything else the app must not call.
+/// Everything the app must not call.
 async fn other_call(State(shared): State<Shared>, method: Method, uri: Uri) -> Response {
     lock(&shared).stats.other_calls.push(format!("{method} {}", uri.path()));
     world::error(404, "e-pretend-0404", "The pretend XTS does not have this call")
