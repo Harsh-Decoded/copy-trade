@@ -1,5 +1,6 @@
 //! What each client buys or sells when the master trades (brief of part 2; the rule numbers in this module are its
-//! numbers). Nothing here sends, stores or reads anything: the engine passes everything in and acts on the answer.
+//! numbers unless another part is named). Nothing here sends, stores or reads anything: the engine passes everything in
+//! and acts on the answer.
 //!
 //! Quantities are exchange units (shares or contracts) in whole lots. A position above zero is long, below zero short.
 //! For every client, contract and product there is
@@ -15,6 +16,8 @@ mod contract;
 mod master;
 mod orders;
 mod position;
+mod result;
+mod rules;
 mod size;
 
 pub use client::{ClientSettings, IntradayStops, MayTrade, WhyNot};
@@ -24,4 +27,6 @@ pub use orders::{
     LIMIT_PERCENT, NotWholeLots, OPENING_ORDERS_A_MINUTE, OpeningOrders, OrderPlan, OrderSize, limit_price, order_lots,
 };
 pub use position::{ClientPosition, Followed, Missed, MissedKind};
+pub use result::Ledger;
+pub use rules::{BadRule, MirrorRules, Quote};
 pub use size::{BadSize, Multiple, Rounding, Size};

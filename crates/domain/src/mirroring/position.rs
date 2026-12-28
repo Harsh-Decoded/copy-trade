@@ -111,6 +111,11 @@ impl ClientPosition {
         Self { target, is_waiting, ..self }
     }
 
+    /// The orders that are still missing, exits first: for an entry that had to wait.
+    pub fn missing_orders(self, client: &ClientSettings, contract: &Contract) -> OrderPlan {
+        OrderPlan::new(self.held, only_smaller(self.held, self.target), self.target, client, contract)
+    }
+
     /// Counts an order as done when it is sent, so that the next master trade builds on it.
     pub fn count_order(self, units: i64) -> Self {
         Self { held: self.held + units, ..self }

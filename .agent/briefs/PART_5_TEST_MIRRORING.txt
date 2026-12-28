@@ -1,0 +1,52 @@
+PART 5 (TEST MIRRORING): FEATURE BRIEF AND VERDICT
+Pictures (15): docs/design/screens/part-5/
+STATUS: built without an approval first, on Smit's word of 2026-12-28 18:26 UTC (decision 0032). Every choice that was not asked
+is marked (C) below; each can still be changed.
+
+VERDICT: GO-WITH-NOTE on Smit's word    RISK LEVEL: R3 (what each client gets). Nothing goes to a broker in this part.
+TECHNICAL IMPACT: migration 0004; engine modules mirroring and problems; Dashboard, Orders, Positions, Problems, Settings;
+the header on every page. No new library.
+
+THE RULES (the code and the tests name these numbers)
+Starting and stopping
+ 1. Mirroring is Stopped, Running or Paused, shown on every page. Daily work and Everything change it; each press is confirmed.
+ 2. Start checks first: clock of the PC, trading day, trade files, master, contract list, prices, clients. Red stops the start,
+    yellow does not. (C) In TEST missing prices and a day without trading are yellow; a missing folder, an unread trade file or a
+    contract list of another day on a trading day is red; no client switched on is red.
+ 3. Nothing older than the start is mirrored. A client joins a contract that the master already holds when the master was flat.
+ 4. Paused and Stopped: nothing is sent, exits included. The master's trades are still counted: a missed entry makes the client
+    wait, a missed exit becomes the problem "Left open". Resume needs no check; Stop does, at the next Start.
+    A Close that a person confirms by hand goes out all the same (Smit, 2026-12-28 18:29 UTC; button in part 7).
+ 5. After closing the app, a crash or a power cut mirroring is stopped and the Dashboard says why. A person presses Start.
+ 6. TEST and LIVE keep records of their own. This part has only TEST.
+Mirroring
+ 7. New trades of one reading in the same contract and product are one step (part 2).
+ 8. Sizes, limits, exits before entries, waiting: the rules of part 2.
+ 9. (C) A pretend order fills at once and whole: a buy at the best seller, a sale at the best buyer; without a live price at the
+    last price known, else at the master's price.
+10. The limit stands 2% past the last price; the percentage is a setting.
+11. Orders are split by freeze quantity and the client's largest order.
+12. At most 30 opening orders a minute for a client; an entry that has to wait is given up after 30 seconds. Exits never wait.
+13. MIS: nothing is sent after the last time of the segment, 15:14 until the broker answers (Q-9); the broker closes it.
+14. A new Indian day by itself: intraday and expired contracts are cleared, results start again. Mirroring keeps running.
+    (C) A position kept overnight counts the new day's result from the last price known.
+15. A changed client setting counts from the master's next trade. Switching a client off that holds something warns that its
+    exits are not mirrored any more.
+16. (C) A file written again where a person chose the new file: its trades are counted, never mirrored; in contracts whose
+    position changed that way clients only get smaller until the master is flat.
+Records
+17. Every step of the master with each client's result, the seconds from the trade to the reading and to the order (answers Q-4).
+18. The reason stands next to everything that was not mirrored.
+19. Any earlier day; the path of one trade under one number; nothing is deleted.
+Problems
+20. A list in plain words with what to do; marked as done by a person or solved by itself; a bell with the number on every page.
+21. Message of Windows and sound for red ones; yellow ones only when switched on.
+Settings (Everything only; each change recorded with the old and the new value)
+22. Limit 0.1 to 10 percent; opening orders a minute 1 to 200; an entry waits 5 to 300 seconds; last time for MIS of each
+    segment; message, sound, also for yellow; Try it. (C) No global switches for segments and products: each client has its own.
+Result
+23. (C) Result today of a client = closed today + open at the last price, on average prices. Parts left open are not counted.
+
+RIGHTS: see = all; Start, Pause, Resume, Stop, Mark as done = Daily work and Everything; settings = Everything.
+NOT IN THIS PART: LIVE, price changes, cancelling, kill switch (6), Correct, Close, loss limits (7), Excel (9).
+PROVEN: when whole market days give the same as the Python OneTrade. That needs a real day of files (Q-2).
