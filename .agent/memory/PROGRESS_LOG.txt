@@ -12,6 +12,9 @@ IN PROGRESS: nothing.
 NEXT STEP: pushed on Smit's word the same day (decision 0023): look at the first Checks run on Windows, then tag v0.1.0 for
   the Installers run with its smoke test. Then Smit tries the setup on the main PC and makes the repository private.
 BLOCKERS / WAITING ON: Q-1 (private repository, before part 2), Q-10 (two small choices).
+FIRST PUSH: commit 783340f; its Checks run 52314219392 passed on Windows (2026-12-28 14:28 UTC). The build computer may
+  push the branch but not a tag (GitHub answers 403), so Smit makes a version tag on GitHub's website: Releases, Draft a
+  new release, tag v0.1.0, Publish, then delete that release; the tag stays and the Installers run makes its own draft.
 DECISIONS MADE: 0001 to 0023.
 NOTES:
   - On a computer where you work as root, PostgreSQL refuses to run: start "devtool db-up" and the tests as another user.
