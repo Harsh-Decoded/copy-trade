@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 use domain::contract_list::ContractList;
 use domain::rights::Permission;
 use serde::{Deserialize, Serialize};
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
@@ -17,7 +17,7 @@ use crate::command::{Commands, Fields, same_version};
 use crate::events::EngineEvent;
 use crate::master::store::{self, SavedMaster};
 use crate::master::view::MasterView;
-use crate::master::{Holding, Master, may_change_master, no_such_master};
+use crate::master::{Holding, Master, no_such_master};
 use crate::problem::Problem;
 use crate::status::{Latest, Light, Mark};
 
@@ -38,6 +38,7 @@ struct Shared {
     turn: tokio::sync::Mutex<()>,
     /// Set when the engine runs: a master that is added later starts reading at once.
     stop: OnceLock<watch::Receiver<bool>>,
+    new_trades: Arc<Notify>,
 }
 
 /// The name a person gives a master, for the pages.
@@ -64,11 +65,17 @@ pub struct MastersView {
 impl Masters {
     pub(crate) async fn load(commands: Commands) -> Result<Self, sqlx::Error> {
         let mut list = BTreeMap::new();
+        let new_trades = Arc::new(Notify::new());
         for saved in store::masters(&commands.pool).await? {
-            list.insert(saved.id, Master::load(commands.clone(), saved).await?);
+            list.insert(saved.id, Master::load(commands.clone(), saved, Arc::clone(&new_trades)).await?);
         }
-        let shared =
-            Shared { commands, list: RwLock::new(list), turn: tokio::sync::Mutex::default(), stop: OnceLock::new() };
+        let shared = Shared {
+            commands,
+            list: RwLock::new(list),
+            turn: tokio::sync::Mutex::default(),
+            stop: OnceLock::new(),
+            new_trades,
+        };
         Ok(Self { shared: Arc::new(shared) })
     }
 
@@ -85,6 +92,11 @@ impl Masters {
                 master.stop().await;
             }
         })
+    }
+
+    /// Rings when a master may have something new to mirror.
+    pub(crate) fn new_trades(&self) -> Arc<Notify> {
+        Arc::clone(&self.shared.new_trades)
     }
 
     /// Every master, oldest first.
@@ -186,7 +198,9 @@ impl Masters {
         match before {
             Some((_, master)) => master.renamed(saved).await,
             None => {
-                let master = Master::load(commands.clone(), saved).await.map_err(|e| commands.database_problem(&e))?;
+                let master = Master::load(commands.clone(), saved, Arc::clone(&self.shared.new_trades))
+                    .await
+                    .map_err(|e| commands.database_problem(&e))?;
                 if let Some(other) = self.all().first() {
                     master.use_contract_list(other.contract_list().await).await;
                 }
@@ -208,7 +222,7 @@ impl Masters {
         let master = self.get(id)?;
         let saved = master.saved().await;
         same_version(Some(saved.version), Some(version))?;
-        may_change_master()?;
+        master.may_change(id).await?;
         let now = commands.clock.now();
         let action = Action::done(now, (&person).into(), ActionCode::MasterDeleted, saved.name.clone(), Uuid::new_v4());
         let deleted = async {

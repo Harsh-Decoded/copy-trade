@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use domain::ist::ist;
 use domain::master_file::{AccountCode, FileKind, FileTrade, Layout};
-use domain::mirroring::{Segment, Side};
+use domain::mirroring::Segment;
 use domain::users::UserId;
 use jiff::Timestamp;
 use jiff::civil::Date;
@@ -17,7 +17,9 @@ use sqlx::{PgConnection, PgExecutor, Row};
 use super::book::{BookTrade, FileId};
 use super::source::Source;
 use super::tail::Cursor;
-use crate::platform::codes::{contract_columns, read_contract, read_segment, segment_code, unreadable};
+use crate::platform::codes::{
+    contract_columns, read_contract, read_segment, read_side, segment_code, side_code, unreadable,
+};
 
 /// A master as it is saved.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -289,17 +291,18 @@ pub(super) async fn save_trades(
     master: i64,
     file: FileId,
     source: &Source,
-    trades: &[BookTrade],
+    trades: &mut [BookTrade],
 ) -> Result<(), sqlx::Error> {
-    for BookTrade { line, read_at, trade } in trades {
+    for BookTrade { id, line, read_at, trade, is_passed_on } in trades {
         let (series, strike, option_type) = contract_columns(&trade.contract);
         let traded_at = trade.at.to_zoned_datetime(ist()).map_err(|e| sqlx::Error::Encode(e.into()))?.timestamp();
-        sqlx::query(
+        *id = sqlx::query_scalar(
             "INSERT INTO master_trade (kind, count_no, segment, day, line, account, trade_number, order_number, symbol, \
                                        series, expiry, strike, option_type, side, units, price, traded_at, read_at, \
-                                       master_id) \
+                                       master_id, passed_on_at) \
              VALUES ($1::master_file_kind, $2, $3::market_segment, $4, $5, $6, $7, $8, $9, $10, $11, $12, \
-                     $13::option_type, $14::trade_side, $15, $16, $17, $18, $19)",
+                     $13::option_type, $14::trade_side, $15, $16, $17, $18, $19, CASE WHEN $20 THEN $18 END) \
+             RETURNING id",
         )
         .bind(kind_code(file.kind))
         .bind(source.count_no)
@@ -314,18 +317,26 @@ pub(super) async fn save_trades(
         .bind(trade.contract.expiry().map(jiff_sqlx::Date::from))
         .bind(strike)
         .bind(option_type)
-        .bind(match trade.side {
-            Side::Buy => "buy",
-            Side::Sell => "sell",
-        })
+        .bind(side_code(trade.side))
         .bind(trade.units)
         .bind(trade.price)
         .bind(jiff_sqlx::Timestamp::from(traded_at))
         .bind(jiff_sqlx::Timestamp::from(*read_at))
         .bind(master)
-        .execute(&mut *conn)
+        .bind(*is_passed_on)
+        .fetch_one(&mut *conn)
         .await?;
     }
+    Ok(())
+}
+
+/// Mirroring has these trades now.
+pub(crate) async fn pass_on(conn: &mut PgConnection, ids: &[i64], at: Timestamp) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE master_trade SET passed_on_at = $2 WHERE id = ANY($1) AND passed_on_at IS NULL")
+        .bind(ids)
+        .bind(jiff_sqlx::Timestamp::from(at))
+        .execute(conn)
+        .await?;
     Ok(())
 }
 
@@ -357,8 +368,9 @@ pub(super) async fn trades(
     count_no: i64,
 ) -> Result<Vec<(FileId, BookTrade)>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT segment::text AS segment, day, line, trade_number, order_number, symbol, series, expiry, strike, \
-                option_type::text AS option_type, side::text AS side, units, price, traded_at, read_at \
+        "SELECT id, segment::text AS segment, day, line, trade_number, order_number, symbol, series, expiry, strike, \
+                option_type::text AS option_type, side::text AS side, units, price, traded_at, read_at, \
+                passed_on_at IS NOT NULL AS is_passed_on \
          FROM master_trade WHERE kind = $1::master_file_kind AND count_no = $2 AND withdrawn_at IS NULL ORDER BY id",
     )
     .bind(kind_code(kind))
@@ -369,11 +381,7 @@ pub(super) async fn trades(
         .map(|row| {
             let segment = read_segment(row.try_get("segment")?)?;
             let day = row.try_get::<jiff_sqlx::Date, _>("day")?.to_jiff();
-            let side = match row.try_get("side")? {
-                "buy" => Side::Buy,
-                "sell" => Side::Sell,
-                _ => return Err(unreadable("master_trade.side")),
-            };
+            let side = read_side(row.try_get("side")?)?;
             let trade = FileTrade {
                 number: row.try_get("trade_number")?,
                 order: row.try_get("order_number")?,
@@ -385,7 +393,14 @@ pub(super) async fn trades(
                 at: row.try_get::<jiff_sqlx::Timestamp, _>("traded_at")?.to_jiff().to_zoned_datetime(ist()).datetime(),
             };
             let read_at = row.try_get::<jiff_sqlx::Timestamp, _>("read_at")?.to_jiff();
-            Ok((FileId { kind, segment, day }, BookTrade { line: number(row, "line")?, read_at, trade }))
+            let trade = BookTrade {
+                id: row.try_get("id")?,
+                line: number(row, "line")?,
+                read_at,
+                trade,
+                is_passed_on: row.try_get("is_passed_on")?,
+            };
+            Ok((FileId { kind, segment, day }, trade))
         })
         .collect()
 }

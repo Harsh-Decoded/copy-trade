@@ -3,6 +3,7 @@
 //! commands here set everything up. Nothing here writes to a trade file or sends anything to a broker.
 
 mod book;
+pub(crate) mod handover;
 mod reader;
 mod source;
 mod state;
@@ -42,6 +43,7 @@ use crate::actions::{self, Action, ActionCode};
 use crate::clock::Clock;
 use crate::command::{Commands, Fields, same_version, wrong_field};
 use crate::events::{EngineEvent, EventBus};
+use crate::mirroring;
 use crate::problem::Problem;
 
 /// GETS uses a file name again after a year.
@@ -61,6 +63,8 @@ struct Shared {
     state: Mutex<State>,
     wake_xts: Notify,
     wake_gets: Notify,
+    /// Rings when there may be something new to mirror; one for all masters.
+    new_trades: Arc<Notify>,
     /// The readers, while they run.
     running: std::sync::Mutex<Option<Readers>>,
 }
@@ -133,7 +137,11 @@ pub struct Decision {
 }
 
 impl Master {
-    pub(crate) async fn load(commands: Commands, saved: SavedMaster) -> Result<Self, sqlx::Error> {
+    pub(crate) async fn load(
+        commands: Commands,
+        saved: SavedMaster,
+        new_trades: Arc<Notify>,
+    ) -> Result<Self, sqlx::Error> {
         let state = Mutex::new(State::load(&commands.pool, saved).await?);
         let Commands { pool, clock, bus, wake_health, .. } = commands.clone();
         let days = crate::calendar::trading_days();
@@ -146,6 +154,7 @@ impl Master {
             state,
             wake_xts: Notify::new(),
             wake_gets: Notify::new(),
+            new_trades,
             running: std::sync::Mutex::default(),
         };
         Ok(Self { shared: Arc::new(shared), commands })
@@ -358,7 +367,7 @@ impl Master {
             source.count_no = before.count_no;
             source.version = before.version + 1;
             if before.account != source.account {
-                may_change_master()?;
+                self.may_change(state.master.id).await?;
             }
         }
         let code = if before.is_some() { ActionCode::MasterSourceChanged } else { ActionCode::MasterSourceAdded };
@@ -385,7 +394,7 @@ impl Master {
     /// Rule 16: another account becomes the master. Folders and columns stay.
     pub async fn change_master(&self, session: SessionId, change: &MasterChange) -> Result<(), Problem> {
         let person = self.commands.gate(session, Permission::ChangeSettings, ActionCode::MasterChanged).await?;
-        may_change_master()?;
+        self.may_change(self.saved().await.id).await?;
         let (before, sources) = self.changed_master(change).await?;
         for source in sources.iter().filter(|source| source.is_on) {
             self.readable(source).await?;
@@ -410,6 +419,15 @@ impl Master {
             reads.push(self.recorded_test_read(&person, source).await?);
         }
         Ok(reads)
+    }
+
+    /// Rule 16: only while mirroring is stopped and no client holds a position of this master.
+    pub(crate) async fn may_change(&self, master: i64) -> Result<(), Problem> {
+        let stands = mirroring::store::stands_in_the_way(&self.shared.pool, master).await;
+        match stands.map_err(|e| self.commands.database_problem(&e))? {
+            None => Ok(()),
+            Some(words) => Err(Problem::new(409, "master.in_use", words, Uuid::new_v4())),
+        }
     }
 
     /// The saved sources and what the change makes of them.
@@ -645,10 +663,4 @@ fn check_folder(typed: &str) -> Result<String, &'static str> {
         return Err("Write the full folder, such as \\\\PC\\share\\folder or D:\\folder.");
     }
     Ok(folder.to_owned())
-}
-
-/// Rule 16: only while mirroring is stopped and no client holds a position. Mirroring comes in part 5, which asks its
-/// own state here; until then nothing can be running or held.
-pub(crate) fn may_change_master() -> Result<(), Problem> {
-    Ok(())
 }

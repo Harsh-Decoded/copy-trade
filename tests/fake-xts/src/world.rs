@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use crate::dataset::Listed;
+use crate::portfolio::Portfolio;
 
 /// A made-up key. It opens nothing but this pretend server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +62,8 @@ pub enum Call {
     LogIn,
     LogOut,
     Funds,
+    Trades,
+    Positions,
     PricesLogIn,
     PricesLogOut,
     ContractList,
@@ -90,6 +93,10 @@ pub struct Stats {
     pub log_outs: u32,
     /// The client each funds read named.
     pub funds_reads: Vec<Option<String>>,
+    /// The client each read of a trade book named.
+    pub trades_reads: Vec<Option<String>>,
+    /// The client each read of the positions named.
+    pub positions_reads: Vec<Option<String>>,
     pub prices_log_ins: u32,
     pub prices_log_outs: u32,
     /// The segments each contract list request named.
@@ -123,6 +130,7 @@ pub(crate) struct World {
     pub is_list_of_clients_hidden: bool,
     /// Available funds by client, in rupees; others have the usual amount.
     pub funds: HashMap<String, String>,
+    pub portfolio: Portfolio,
     pub contracts: Vec<Listed>,
     pub prices: HashMap<(u16, u64), i64>,
     /// Segments whose lines are left out of the contract list.
@@ -157,6 +165,7 @@ impl World {
             refused_keys: BTreeSet::new(),
             is_list_of_clients_hidden: false,
             funds: HashMap::new(),
+            portfolio: Portfolio::default(),
             contracts: Vec::new(),
             prices: HashMap::new(),
             missing_segments: BTreeSet::new(),

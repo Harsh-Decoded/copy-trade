@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use domain::contract_list::ContractList;
-use domain::master_file::{AccountCode, FileKind, FileTrade, Layout, NotRead, ReadLine, Recount, read_line};
+use domain::master_file::{
+    AccountCode, FileKind, FileTrade, Layout, NotRead, ReadLine, Recount, TradedContract, read_line,
+};
 use domain::mirroring::Segment;
 use jiff::Timestamp;
 use jiff::civil::Date;
@@ -96,14 +98,22 @@ pub(super) struct State {
     /// Today's contracts, for the names of BSE that leave the expiry day out. Empty until the list is loaded.
     pub listed: Arc<ContractList>,
     pub next_id: u64,
+    /// Contracts whose position changed when a file was counted again, until mirroring heard of it.
+    pub recounted: Vec<TradedContract>,
 }
 
 impl State {
     /// Reads everything that was saved.
     pub async fn load(pool: &PgPool, master: SavedMaster) -> Result<Self, sqlx::Error> {
         let sources = store::sources(pool, master.id).await?;
-        let mut state =
-            Self { master, sources: BTreeMap::new(), book: Book::default(), listed: Arc::default(), next_id: 0 };
+        let mut state = Self {
+            master,
+            sources: BTreeMap::new(),
+            book: Book::default(),
+            listed: Arc::default(),
+            next_id: 0,
+            recounted: Vec::new(),
+        };
         for source in sources {
             state.load_source(pool, source).await?;
         }
@@ -161,7 +171,9 @@ impl Parsed {
         let mut parsed = Self::default();
         for (line, text) in lines {
             match read_line(&text, file.segment, layouts, account, file.day, listed) {
-                ReadLine::Trade(trade) => parsed.trades.push(BookTrade { line, read_at, trade }),
+                ReadLine::Trade(trade) => {
+                    parsed.trades.push(BookTrade { id: 0, line, read_at, trade, is_passed_on: false })
+                }
                 ReadLine::Other => parsed.other_lines += 1,
                 ReadLine::Not(reason) => parsed.not_read.push(NewLine {
                     line: Some(line),

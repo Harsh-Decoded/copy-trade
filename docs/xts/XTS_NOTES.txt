@@ -1,5 +1,5 @@
 XTS: WHAT THE APP RELIES ON
-Updated: 2026-12-28 (part 4). Code: crates/engine/src/brokers/xts. Pretend server: tests/fake-xts (just fake-xts).
+Updated: 2026-12-29 (parts 4 and 8). Code: crates/engine/src/brokers/xts. Pretend server: tests/fake-xts (just fake-xts).
 
 SOURCES
 Symphony's XTS documents (Interactive API v2.0, Market Data API v2.0) and what one broker's servers really answered to the
@@ -19,7 +19,15 @@ GET /user/balance (?clientID= for a dealer's key): funds, and whether the sessio
   log in, so a dealer with many clients is read one after the other.
 Session ended: HTTP 401 or 403, a code that starts "e-session", or words that name the token or session. An answer 5xx or no
   answer is the server being away, never a refused key.
-Orders, order book, trade book, positions: parts 5 to 7; nothing of them is in the code yet.
+GET /orders/trades (?clientID= for a dealer's key): today's executions of one account, whoever sent the order, one row each,
+  in units (seen). Read: ClientID, ExecutionID, AppOrderID, OrderUniqueIdentifier (the tag of the program that sent it),
+  ExchangeSegment (name or number), ExchangeInstrumentID, ProductType, OrderSide, LastTradedQuantity, LastTradedPrice,
+  LastExecutionTransactTime (Indian time, "14-05-2021 11:17:29"). One read a second for each log in.
+GET /portfolio/positions?dayOrNet=NetWise (&clientID=): net positions in units: a list, or {positionList: [...]} with every
+  value as text and the contract's number as ExchangeInstrumentId (seen). Read: AccountID, ExchangeSegment, the number,
+  ProductType, Quantity (else OpenBuyQuantity - OpenSellQuantity), the average price of the side held, MTM. One a second.
+Both: a row that cannot be read is given with its reason, never left out in silence; rows of other segments are counted.
+Orders and the order book: parts 5 and 6.
 
 MARKET DATA API
 The JSON server, <server>/apimarketdata. The binary one (/apibinarymarketdata) sends prices only as binary packets (seen).
@@ -38,4 +46,8 @@ Times: whole seconds since 1980-01-01 00:00 IST for NSE, since 1970-01-01 00:00 
 UNVERIFIED FOR THIS APP
 - Everything above with the keys Smit types in, and a dealer's key with many clients: K-14.
 - How many reads a second a broker takes from one dealer's key.
+- How the broker answers for an account without a trade or a position today: an empty list, or a refusal. Refusals that say
+  "no trade", "not found", "no data", "data not available" or "no record" count as no trades; only words that name
+  positions count as no positions, because a list that is not there for a moment must never read as "holds nothing".
+- Whether NetWise holds the F&O positions of earlier days (Q-80).
 - What the freeze quantity means to the unit: the app sends less than it.

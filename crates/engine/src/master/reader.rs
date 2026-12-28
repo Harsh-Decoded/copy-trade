@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use domain::ist::{ist_day, start_of_day};
-use domain::master_file::{FileKind, Layout, file_of_day, recount};
+use domain::master_file::{FileKind, Layout, TradedContract, file_of_day, recount};
 use domain::mirroring::Segment;
 use jiff::civil::Date;
 use jiff::{SignedDuration, Timestamp};
@@ -17,13 +17,14 @@ use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use super::Shared;
-use super::book::{FileId, plain};
+use super::book::{BookTrade, FileId, plain};
 use super::source::{Source, file_words};
 use super::state::{Again, Compared, Parsed, State, Status, Unreachable};
 use super::store::{self, NewLine, Progress};
 use super::tail::{self, CannotRead, Compare, Cursor, Look, NewLines};
 use crate::actions::{self, Action, ActionCode, Who};
 use crate::events::EngineEvent;
+use crate::mirroring;
 
 /// Rule 1: a trade is mirrored soon only when it is read soon. Without new lines a look reads a few kilobytes.
 const EVERY: Duration = Duration::from_millis(200);
@@ -327,7 +328,7 @@ async fn read_on(
         return Ok(None);
     }
     let mut tx = shared.pool.begin().await?;
-    store::save_trades(&mut tx, state.master.id, file, source, &parsed.trades).await?;
+    store::save_trades(&mut tx, state.master.id, file, source, &mut parsed.trades).await?;
     for line in &parsed.not_read {
         store::save_line(&mut tx, file, source.count_no, line, now).await?;
     }
@@ -337,6 +338,7 @@ async fn read_on(
     let (trades, not_read) = (parsed.trades.len(), parsed.not_read.len());
     finish(state, file, progress, new_lines);
     state.book.add(file, parsed.trades);
+    shared.new_trades.notify_one();
     if trades > 0 || not_read > 0 {
         tracing::info!(event = "master.read", file = %file_words(file.kind, file.segment), day = %file.day, trades, not_read, "Read trades of the master");
     }
@@ -363,12 +365,13 @@ pub(super) async fn read_named_again(shared: &Shared, state: &mut State) -> Resu
             }
             parsed.without_repeats(state.book.of_file(file));
             let mut tx = shared.pool.begin().await?;
-            store::save_trades(&mut tx, state.master.id, file, &source, &parsed.trades).await?;
+            store::save_trades(&mut tx, state.master.id, file, &source, &mut parsed.trades).await?;
             store::delete_lines(&mut tx, &found).await?;
             let new_lines = store::new_lines(&mut *tx, file.kind, source.count_no).await?;
             tx.commit().await?;
             tracing::info!(event = "master.named_contracts_found", file = %file_words(file.kind, file.segment), day = %file.day, trades = found.len(), "Read trades whose contract has no expiry day");
             state.book.add(file, parsed.trades);
+            shared.new_trades.notify_one();
             if let Some(running) = state.sources.get_mut(&file.kind) {
                 running.new_lines = new_lines;
             }
@@ -462,8 +465,11 @@ pub(super) async fn accept(
     action: &Action,
 ) -> Result<(), sqlx::Error> {
     let new_file = &compared.new_file;
-    let trades = match choice {
-        Choice::NewFile => new_file.trades.clone(),
+    let mut trades: Vec<BookTrade> = match choice {
+        // Rule 16 of part 5: a new count is no trade, so nobody mirrors it.
+        Choice::NewFile => {
+            new_file.trades.iter().map(|trade| BookTrade { is_passed_on: true, ..trade.clone() }).collect()
+        }
         Choice::EarlierCount => compared.recount.newer.iter().map(|&at| new_file.trades[at].clone()).collect(),
     };
     let progress = Progress {
@@ -471,11 +477,14 @@ pub(super) async fn accept(
         other_lines: new_file.other_lines,
         is_finished: file.day < ist_day(action.at),
     };
+    let recounted: Vec<TradedContract> =
+        compared.recount.differences.iter().map(|difference| difference.contract.clone()).collect();
     let mut tx = shared.pool.begin().await?;
     if choice == Choice::NewFile {
         store::withdraw_trades(&mut tx, file, source.count_no, action.at).await?;
+        mirroring::store::only_smaller(&mut tx, state.master.id, &recounted).await?;
     }
-    store::save_trades(&mut tx, state.master.id, file, source, &trades).await?;
+    store::save_trades(&mut tx, state.master.id, file, source, &mut trades).await?;
     let known_lines = store::line_texts(&mut *tx, file, source.count_no).await?;
     for line in
         new_file.not_read.iter().filter(|line| line.text.as_ref().is_none_or(|text| !known_lines.contains(text)))
@@ -488,12 +497,16 @@ pub(super) async fn accept(
     tx.commit().await?;
     finish(state, file, progress, new_lines);
     match choice {
-        Choice::NewFile => state.book.replace(file, trades),
+        Choice::NewFile => {
+            state.book.replace(file, trades);
+            state.recounted.extend(recounted);
+        }
         Choice::EarlierCount => state.book.add(file, trades),
     }
     if let Some(known) = state.file_mut(file) {
         known.again = None;
     }
+    shared.new_trades.notify_one();
     shared.bus.publish(EngineEvent::MasterChanged);
     shared.bus.publish(EngineEvent::ActionsChanged);
     Ok(())

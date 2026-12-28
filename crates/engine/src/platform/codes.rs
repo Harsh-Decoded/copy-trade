@@ -1,10 +1,19 @@
 //! How the database writes the values that several tables share. The codes are the ones of the SQL types.
 
 use domain::master_file::{Kind, OptionType, TradedContract};
-use domain::mirroring::Segment;
+use domain::mirroring::{Product, Segment, Side};
 use rust_decimal::Decimal;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
+
+/// "84.35", "25948.20": two places at least, more when the price has them.
+pub fn price_words(price: Decimal) -> String {
+    let mut price = price.normalize();
+    if price.scale() < 2 {
+        price.rescale(2);
+    }
+    price.to_string()
+}
 
 /// A row that holds something the app does not know.
 pub fn unreadable(column: &str) -> sqlx::Error {
@@ -22,6 +31,29 @@ pub const fn segment_code(segment: Segment) -> &'static str {
 
 pub fn read_segment(code: &str) -> Result<Segment, sqlx::Error> {
     Segment::ALL.into_iter().find(|segment| segment_code(*segment) == code).ok_or_else(|| unreadable("segment"))
+}
+
+pub const fn product_code(product: Product) -> &'static str {
+    match product {
+        Product::Nrml => "nrml",
+        Product::Mis => "mis",
+        Product::Cnc => "cnc",
+    }
+}
+
+pub fn read_product(code: &str) -> Result<Product, sqlx::Error> {
+    Product::ALL.into_iter().find(|product| product_code(*product) == code).ok_or_else(|| unreadable("product"))
+}
+
+pub const fn side_code(side: Side) -> &'static str {
+    match side {
+        Side::Buy => "buy",
+        Side::Sell => "sell",
+    }
+}
+
+pub fn read_side(code: &str) -> Result<Side, sqlx::Error> {
+    [Side::Buy, Side::Sell].into_iter().find(|side| side_code(*side) == code).ok_or_else(|| unreadable("side"))
 }
 
 /// The columns series, strike and option_type; symbol and expiry are taken from the contract itself.

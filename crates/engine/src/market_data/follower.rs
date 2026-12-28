@@ -1,7 +1,7 @@
 //! Asks for the prices of the contracts that the master holds or traded today (rule 18): once a second it looks for
 //! contracts that are not followed yet, held ones first, within what the broker allows.
 
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use domain::ist::ist_day;
@@ -130,6 +130,13 @@ async fn plan(shared: &Shared) -> Option<Ask> {
         let Some(contract) = listed.find(&holding.contract) else { continue };
         let list = if holding.is_held { &mut held } else { &mut traded };
         list.push(instrument(contract.contract.segment, contract.number));
+    }
+    for contract in shared.also_followed.lock().unwrap_or_else(PoisonError::into_inner).iter() {
+        let Some(contract) = listed.find(contract) else { continue };
+        let one = instrument(contract.contract.segment, contract.number);
+        if !held.contains(&one) {
+            held.push(one);
+        }
     }
     let mut state = shared.state.lock().await;
     let (limit, server) = (state.limit, state.saved.as_ref()?.server.clone());

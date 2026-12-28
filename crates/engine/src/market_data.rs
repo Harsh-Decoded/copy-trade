@@ -4,6 +4,7 @@
 
 mod connection;
 mod follower;
+mod known;
 mod lists;
 mod state;
 mod store;
@@ -12,6 +13,7 @@ pub mod view;
 use std::sync::Arc;
 
 use domain::ist::ist_day;
+use domain::master_file::TradedContract;
 use domain::mirroring::Segment;
 use domain::rights::Permission;
 use domain::trading_days::TradingDays;
@@ -22,6 +24,7 @@ use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use self::connection::{KEYS_ENTRY, close_session, refusal_words};
+pub(crate) use self::known::{FeedFacts, KnownPrice};
 use self::state::{Prices, SavedFeed, State, TestedFeed};
 use self::view::{InstrumentsQuery, InstrumentsView, MarketDataView, Now};
 use crate::access::SessionId;
@@ -48,6 +51,8 @@ struct Shared {
     masters: Masters,
     state: Mutex<State>,
     prices: std::sync::Mutex<Prices>,
+    /// Contracts that clients hold, besides the ones of the masters.
+    also_followed: std::sync::Mutex<Vec<TradedContract>>,
     /// Logging in and out take turns, so that a person and the app never do both at once.
     turn: Mutex<()>,
     lists_turn: Mutex<()>,
@@ -125,6 +130,7 @@ impl MarketData {
             masters,
             state: Mutex::new(state),
             prices: std::sync::Mutex::default(),
+            also_followed: std::sync::Mutex::default(),
             turn: Mutex::new(()),
             lists_turn: Mutex::new(()),
             wake: Notify::new(),
@@ -149,10 +155,14 @@ impl MarketData {
 
     pub async fn overview(&self, session: SessionId) -> Result<MarketDataView, Problem> {
         self.commands().access.allow(session, Permission::SeePages)?;
+        Ok(self.view().await)
+    }
+
+    pub(crate) async fn view(&self) -> MarketDataView {
         let holdings = self.shared.masters.holdings().await;
         let state = self.shared.state.lock().await;
         let now = Now { at: self.commands().clock.now(), days: &self.shared.days };
-        Ok(view::market_data(&state, &self.shared.prices(), &holdings, &now))
+        view::market_data(&state, &self.shared.prices(), &holdings, &now)
     }
 
     pub async fn instruments(&self, session: SessionId, query: InstrumentsQuery) -> Result<InstrumentsView, Problem> {

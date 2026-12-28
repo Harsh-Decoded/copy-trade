@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use domain::accounts::{Account, Funds};
+use domain::mirroring::ClientSettings;
 use domain::rights::Permission;
 use domain::trading_days::TradingDays;
 use rustls::ClientConfig;
@@ -34,10 +35,10 @@ use crate::brokers::xts::interactive::{InteractiveClient, KeyKind};
 use crate::brokers::xts::rest::XtsError;
 use crate::command::{Commands, Fields, same_version, wrong_field};
 use crate::events::EngineEvent;
-use crate::master;
 use crate::platform::config::Secret;
 use crate::platform::keystore::{KeyStore, KeyStoreError};
 use crate::problem::Problem;
+use crate::{master, mirroring};
 
 /// What the task and the commands share.
 #[derive(Debug)]
@@ -60,6 +61,16 @@ impl Shared {
 #[derive(Debug, Clone)]
 pub struct Accounts {
     shared: Arc<Shared>,
+}
+
+/// A client as mirroring sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MirrorClient {
+    pub id: i64,
+    pub name: String,
+    pub account: Account,
+    pub master_id: Option<i64>,
+    pub settings: ClientSettings,
 }
 
 /// What a test of a log in found out. The page writes the sentences.
@@ -133,12 +144,6 @@ fn visible_client(client: &SavedClient, log_in: &str) -> serde_json::Value {
     })
 }
 
-/// Rule 16: only while the client holds nothing from this app. Positions come in part 5, which asks its own state here;
-/// until then nothing can be held.
-fn holds_nothing(_client: &SavedClient) -> Result<(), Problem> {
-    Ok(())
-}
-
 impl Accounts {
     pub(crate) async fn load(commands: Commands, keys: KeyStore, tls: Arc<ClientConfig>) -> Result<Self, sqlx::Error> {
         let mut state = State::default();
@@ -181,7 +186,7 @@ impl Accounts {
 
     pub async fn overview(&self, session: SessionId) -> Result<AccountsView, Problem> {
         self.commands().access.allow(session, Permission::SeePages)?;
-        Ok(view::accounts(&*self.shared.state.lock().await, self.commands().clock.now(), &self.shared.days))
+        Ok(self.view().await)
     }
 
     // --- Daily work ----------------------------------------------------------------------------------------------
@@ -585,7 +590,7 @@ impl Accounts {
         if let Some(before) = &before
             && (!is_same_account || before.master_id != client.master_id)
         {
-            holds_nothing(before)?;
+            self.holds_nothing(before).await?;
         }
         if !is_same_account && tested.is_none() {
             let words = "Press Test first: a client is saved only after a test that worked.";
@@ -631,7 +636,7 @@ impl Accounts {
         let mut state = self.shared.state.lock().await;
         let client = state.clients.get(&id).ok_or_else(no_such_client)?;
         same_version(Some(client.version), Some(version))?;
-        holds_nothing(client)?;
+        self.holds_nothing(client).await?;
         let (now, code) = (self.commands().clock.now(), ActionCode::ClientDeleted);
         let action = Action::done(now, (&person).into(), code, client.words(), Uuid::new_v4())
             .values(Some(visible_client(client, &name_of(&state, client.log_in_id))), None);
@@ -676,6 +681,33 @@ impl Accounts {
         actions::save(&mut tx, &action).await.map_err(database)?;
         tx.commit().await.map_err(database)?;
         Ok(client)
+    }
+
+    pub(crate) async fn view(&self) -> AccountsView {
+        view::accounts(&*self.shared.state.lock().await, self.commands().clock.now(), &self.shared.days)
+    }
+
+    /// Every client, in the order they were added.
+    pub(crate) async fn mirrored(&self) -> Vec<MirrorClient> {
+        let state = self.shared.state.lock().await;
+        let clients = state.clients.values().map(|client| MirrorClient {
+            id: client.id,
+            name: client.name.clone(),
+            account: client.account.clone(),
+            master_id: client.master_id,
+            settings: client.settings.clone(),
+        });
+        clients.collect()
+    }
+
+    /// Rule 16: only while the client holds nothing from this app.
+    async fn holds_nothing(&self, client: &SavedClient) -> Result<(), Problem> {
+        let held = mirroring::store::is_held(&self.commands().pool, client.id).await;
+        if held.map_err(|e| self.commands().database_problem(&e))? {
+            let words = format!("{} still holds positions of this app. Close them first.", client.name);
+            return Err(Problem::new(409, "client.holds_positions", words, Uuid::new_v4()));
+        }
+        Ok(())
     }
 
     async fn acquire(&self) -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>, Problem> {

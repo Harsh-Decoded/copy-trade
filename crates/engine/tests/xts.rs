@@ -4,6 +4,8 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
+use domain::broker::{BrokerPositions, BrokerTrades};
+use domain::mirroring::Side;
 use engine::brokers::xts::contracts::read_contracts;
 use engine::brokers::xts::interactive::{ApiSession, InteractiveClient, KeyKind};
 use engine::brokers::xts::rest::{XtsClient, XtsError};
@@ -12,7 +14,7 @@ use engine::brokers::xts::{InstrumentRef, SEGMENTS};
 use engine::brokers::{ApiVersion, ServerAddress};
 use engine::platform::config::Secret;
 use engine::platform::tls;
-use fake_xts::{API_VERSION, Call, DEALER, Failure, FakeXts, Key, MARKET_DATA, ONE_CLIENT, contracts_of};
+use fake_xts::{API_VERSION, Call, DEALER, Failure, FakeXts, Key, MARKET_DATA, NSE_CASH, ONE_CLIENT, contracts_of};
 use jiff::civil::{Date, date};
 use rust_decimal_macros::dec;
 use tokio::sync::oneshot;
@@ -56,6 +58,54 @@ async fn rules_1_and_17_a_dealer_and_a_client_log_in_and_read_funds() {
 
     client.log_out(&dealer).await.unwrap();
     assert!(matches!(client.balance(&dealer, Some("TC0102")).await, Err(XtsError::SessionEnded { .. })));
+    assert!(fake.stats().other_calls.is_empty());
+}
+
+#[tokio::test]
+async fn part_8_rules_6_and_13_trades_and_positions_of_each_account_are_read() {
+    let fake = pretend_xts().await;
+    let now = Arc::new(Mutex::new(DAY.at(10, 40, 0, 0)));
+    let clock = Arc::clone(&now);
+    fake.set_time_source(move || clock.lock().unwrap().to_zoned_datetime(domain::ist::ist()).unwrap().timestamp());
+    let call = contracts_of(DAY).into_iter().find(|one| one.line.contains("NIFTY26DEC26000CE")).unwrap().number;
+    let share = contracts_of(DAY).into_iter().find(|one| one.segment == NSE_CASH).unwrap().number;
+    let client = InteractiveClient::new(server(&fake), &tls::client_config().unwrap()).unwrap();
+    let (dealer, ..) = log_in(&client, &DEALER).await.unwrap();
+    assert_eq!(client.trade_book(&dealer, Some("TC0101")).await.unwrap(), BrokerTrades::default());
+
+    fake.set_position("TC0101", call, "NRML", -65, 21_000);
+    let first = fake.fill("TC0101", call, "NRML", 195, 21_240);
+    fake.fill("TC0101", share, "CNC", 10, 142_500);
+    fake.fill("TC0102", call, "MIS", -65, 21_300);
+    let book = client.trade_book(&dealer, Some("TC0101")).await.unwrap();
+    assert_eq!((book.trades.len(), book.unread.len()), (2, 0));
+    let trade = &book.trades[0];
+    assert_eq!((trade.account.as_str(), &trade.trade_id, trade.number), ("TC0101", &first, call));
+    assert_eq!((trade.side, trade.units, trade.price), (Side::Buy, 195, dec!(212.40)));
+    assert_eq!((trade.at, trade.tag.as_str()), (DAY.at(10, 40, 0, 0), ""));
+    let units =
+        |list: &BrokerPositions| list.positions.iter().map(|one| (one.number, one.units)).collect::<BTreeSet<_>>();
+    let positions = client.positions(&dealer, Some("TC0101")).await.unwrap();
+    assert_eq!(units(&positions), [(call, 130), (share, 10)].into());
+
+    // The next day the trade book is empty, F&O stays held and the shares are no position any more.
+    *now.lock().unwrap() = date(2026, 12, 29).at(8, 31, 0, 0);
+    assert!(client.trade_book(&dealer, Some("TC0101")).await.unwrap().trades.is_empty());
+    let positions = client.positions(&dealer, Some("TC0101")).await.unwrap();
+    assert_eq!(units(&positions), [(call, 130)].into());
+    assert!(matches!(client.trade_book(&dealer, Some("TC0999")).await, Err(XtsError::Refused { .. })));
+
+    let (own, ..) = log_in(&client, &ONE_CLIENT).await.unwrap();
+    assert_eq!(client.positions(&own, None).await.unwrap(), BrokerPositions::default());
+    fake.fail_next(Call::Trades, Failure::Refused("No trades found"), 1);
+    assert_eq!(client.trade_book(&own, None).await.unwrap(), BrokerTrades::default());
+    fake.fail_next(Call::Positions, Failure::Refused("Data Not Available"), 1);
+    assert!(
+        client.positions(&own, None).await.is_err(),
+        "a list that is not there is not an account without positions"
+    );
+    fake.take_key(&ONE_CLIENT);
+    assert!(matches!(client.trade_book(&own, None).await, Err(XtsError::SessionEnded { .. })));
     assert!(fake.stats().other_calls.is_empty());
 }
 

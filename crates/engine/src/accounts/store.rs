@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use domain::accounts::Account;
 use domain::log_in::StaysOut;
-use domain::mirroring::{ClientSettings, Multiple, Product, Rounding, Size};
+use domain::mirroring::{ClientSettings, Multiple, Rounding, Size};
 use domain::users::UserId;
 use jiff::Timestamp;
 use rust_decimal::Decimal;
@@ -14,22 +14,10 @@ use sqlx::{PgConnection, PgExecutor, Row};
 use super::state::{Out, SavedClient, SavedLogIn};
 use crate::brokers::xts::interactive::KeyKind;
 use crate::brokers::{ApiVersion, ServerAddress};
-use crate::platform::codes::{read_segment, segment_code, unreadable};
+use crate::platform::codes::{product_code, read_product, read_segment, segment_code, unreadable};
 
 /// Held while the codes of the master or of the clients change, so that both checks of rule 11 see the other's change.
 const ACCOUNT_CODES_LOCK: i64 = 4_110_001;
-
-const fn product_code(product: Product) -> &'static str {
-    match product {
-        Product::Nrml => "nrml",
-        Product::Mis => "mis",
-        Product::Cnc => "cnc",
-    }
-}
-
-fn read_product(code: &str) -> Result<Product, sqlx::Error> {
-    Product::ALL.into_iter().find(|product| product_code(*product) == code).ok_or_else(|| unreadable("product"))
-}
 
 const fn rounding_code(rounding: Rounding) -> &'static str {
     match rounding {

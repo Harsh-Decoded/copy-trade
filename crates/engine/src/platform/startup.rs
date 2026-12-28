@@ -30,6 +30,8 @@ use crate::events::EventBus;
 use crate::health::DatabaseHealth;
 use crate::market_data::MarketData;
 use crate::masters::Masters;
+use crate::mirroring::Mirroring;
+use crate::problems::Problems;
 use crate::users::Users;
 
 /// Version details shown in "About this version" and written on every log line.
@@ -332,14 +334,23 @@ async fn open(
             let masters = Masters::load(commands.clone()).await?;
             let accounts = Accounts::load(commands.clone(), keys.clone(), Arc::clone(&tls)).await?;
             let market_data = MarketData::load(commands.clone(), keys, tls, masters.clone()).await?;
-            Ok::<_, sqlx::Error>((masters, accounts, market_data))
+            let problems = Problems::new(commands.clone());
+            let mirroring = Mirroring::load(
+                commands.clone(),
+                masters.clone(),
+                accounts.clone(),
+                market_data.clone(),
+                problems.clone(),
+            )
+            .await?;
+            Ok::<_, sqlx::Error>((masters, accounts, market_data, mirroring, problems))
         };
         let services = services.await.map_err(|e| db::describe(&e))?;
         let mut conn = pool.acquire().await.map_err(|e| db::describe(&e))?;
         actions::save(&mut conn, &first_action).await.map_err(|e| db::describe(&e))?;
         Ok::<_, String>(services)
     };
-    let (masters, accounts, market_data) = match usable.await {
+    let (masters, accounts, market_data, mirroring, problems) = match usable.await {
         Ok(services) => services,
         Err(problem) => {
             pool.close().await;
@@ -387,6 +398,8 @@ async fn open(
         masters,
         accounts,
         market_data,
+        mirroring,
+        problems,
         own_database,
         health_task,
         stop,

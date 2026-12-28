@@ -24,6 +24,17 @@ pub enum EngineEvent {
     MarketDataChanged,
     /// New prices; at most once a second.
     PricesChanged,
+    /// Mirroring was switched, or clients got orders and other positions.
+    MirroringChanged,
+    /// A problem was put on the list or is done.
+    ProblemsChanged,
+    /// The shell shows a message of Windows and plays the sound. The words are not for the window.
+    Alert {
+        #[serde(skip)]
+        words: String,
+        shows_message: bool,
+        plays_sound: bool,
+    },
     /// A session ended by itself or through an admin. The shell compares the id with its own and never passes it on.
     SessionEnded {
         #[serde(skip)]

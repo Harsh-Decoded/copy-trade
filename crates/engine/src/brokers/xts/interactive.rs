@@ -5,6 +5,8 @@
 //!    valid for up to 24 hours, the client codes and the exchange segments (rule 2: no login page of the broker);
 //! 3. the balance is read with the session, also to see that the session still lives.
 //!
+//! 4. the lists of an account are read with it too: its trades of today ([`trades`]) and its positions ([`positions`]).
+//!
 //! What the documents leave unclear is marked UNVERIFIED. There is no order call here (brief of part 4).
 
 use std::sync::Arc;
@@ -22,11 +24,15 @@ use super::rest::{CALL_TIMEOUT, Call, LOGIN_SOURCE, XtsError, bad, http_client, 
 use crate::brokers::{ApiVersion, ServerAddress};
 use crate::platform::config::Secret;
 
+mod positions;
+mod rows;
+mod trades;
+
 /// The host lookup's fixed password, as the document gives it. The version that goes with it is typed with the log in:
 /// the document names more than one, and brokers take different ones.
 const HOST_LOOKUP_PASSWORD: &str = "2021HostLookUpAccess";
-/// Balance reads: one try each, the next one is the retry.
-const BALANCE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Reads with a session: one try each, the next one is the retry.
+const READ_TIMEOUT: Duration = Duration::from_secs(10);
 /// The broker's limit on each kind of read, per log in.
 const READ_GAP: Duration = Duration::from_secs(1);
 
@@ -134,14 +140,42 @@ pub struct ApiSession {
 pub struct InteractiveClient {
     http: reqwest::Client,
     server: ServerAddress,
-    /// When the balance was last read: the broker takes one read of a kind a second for each log in, so reads wait
-    /// their turn.
-    last_balance: Arc<Mutex<Option<Instant>>>,
+    /// When each kind was last read: the broker takes one read of a kind a second for each log in, so reads wait their
+    /// turn.
+    last_reads: Arc<[Mutex<Option<Instant>>; Reading::COUNT]>,
+}
+
+/// What is read of an account with a session.
+#[derive(Debug, Clone, Copy)]
+enum Reading {
+    Balance,
+    Trades,
+    Positions,
+}
+
+impl Reading {
+    const COUNT: usize = 3;
+
+    const fn path(self) -> &'static str {
+        match self {
+            Reading::Balance => "/user/balance",
+            Reading::Trades => "/orders/trades",
+            Reading::Positions => "/portfolio/positions",
+        }
+    }
+
+    /// What the call asks for besides the client.
+    const fn asks(self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            Reading::Balance | Reading::Trades => &[],
+            Reading::Positions => &[("dayOrNet", "NetWise")],
+        }
+    }
 }
 
 impl InteractiveClient {
     pub fn new(server: ServerAddress, tls: &Arc<ClientConfig>) -> Result<Self, XtsError> {
-        Ok(Self { http: http_client(&server, tls)?, server, last_balance: Arc::default() })
+        Ok(Self { http: http_client(&server, tls)?, server, last_reads: Arc::default() })
     }
 
     pub fn server(&self) -> &ServerAddress {
@@ -200,18 +234,24 @@ impl InteractiveClient {
     /// The available funds of one account (rule 17); a dealer's key names the client (`clientID`), a client's own key names none. A refusal
     /// that names the session or token means the broker ended it. One try: the caller reads again later.
     pub async fn balance(&self, session: &ApiSession, client: Option<&str>) -> Result<Decimal, XtsError> {
-        self.wait_turn().await;
-        let mut url = session.api.join("/user/balance");
-        if let Some(client) = client {
-            url.query_pairs_mut().append_pair("clientID", client);
-        }
-        let token = Some(&session.token);
-        let call = Call { method: Method::GET, url, token, body: None, timeout: BALANCE_TIMEOUT };
-        read_balance(&send(&self.http, call).await.map_err(session_ended)?)
+        read_balance(&self.read(session, Reading::Balance, client).await?)
     }
 
-    async fn wait_turn(&self) {
-        let mut last = self.last_balance.lock().await;
+    /// One list or amount of an account, when it is the turn of its kind.
+    async fn read(&self, session: &ApiSession, what: Reading, client: Option<&str>) -> Result<Value, XtsError> {
+        self.wait_turn(what).await;
+        let mut url = session.api.join(what.path());
+        let pairs = what.asks().iter().copied().chain(client.map(|client| ("clientID", client)));
+        for (name, value) in pairs {
+            url.query_pairs_mut().append_pair(name, value);
+        }
+        let token = Some(&session.token);
+        let call = Call { method: Method::GET, url, token, body: None, timeout: READ_TIMEOUT };
+        send(&self.http, call).await.map_err(session_ended)
+    }
+
+    async fn wait_turn(&self, what: Reading) {
+        let mut last = self.last_reads[what as usize].lock().await;
         if let Some(at) = *last {
             tokio::time::sleep_until(at + READ_GAP).await;
         }

@@ -6,7 +6,6 @@ use domain::mirroring::{Product, Segment, Side};
 use domain::trading_days::TradingDays;
 use jiff::civil::{Date, Time, time};
 use jiff::{SignedDuration, Timestamp};
-use rust_decimal::Decimal;
 use serde::Serialize;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -16,7 +15,8 @@ use super::book::Counted;
 use super::source::{Source, file_words};
 use super::state::{FileState, Running, State, Status};
 use super::store::SavedLine;
-pub use crate::status::{Latest, Light, Mark};
+pub use crate::platform::codes::price_words;
+use crate::status::{Latest, Light, Mark};
 
 /// Rule 13: from this time on a missing file is a warning.
 const FILE_EXPECTED_AT: Time = time(9, 30, 0, 0);
@@ -186,17 +186,8 @@ impl From<SavedLine> for LineView {
     }
 }
 
-fn moment(at: jiff::civil::DateTime) -> Timestamp {
+pub(super) fn moment(at: jiff::civil::DateTime) -> Timestamp {
     at.to_zoned_datetime(ist()).map_or(Timestamp::UNIX_EPOCH, |at| at.timestamp())
-}
-
-/// "84.35", "25948.20": two places at least, more when the price has them.
-fn price_words(price: Decimal) -> String {
-    let mut price = price;
-    if price.scale() < 2 {
-        price.rescale(2);
-    }
-    price.to_string()
 }
 
 /// Everything the page needs again and again.

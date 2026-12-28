@@ -15,8 +15,10 @@ pub mod health;
 pub mod market_data;
 pub mod master;
 pub mod masters;
+pub mod mirroring;
 pub mod platform;
 pub mod problem;
+pub mod problems;
 pub mod status;
 pub mod users;
 

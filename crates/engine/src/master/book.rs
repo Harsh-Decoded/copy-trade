@@ -1,6 +1,6 @@
 //! The master's trades in memory, as saved: what the page shows and, from part 5 on, what is mirrored.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use domain::master_file::{Adjustment, FileKind, FileTrade, also_in};
 use domain::mirroring::Segment;
@@ -18,9 +18,13 @@ pub(super) struct FileId {
 /// A trade with the place it was read from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct BookTrade {
+    /// Its number in the table; 0 until it is saved.
+    pub id: i64,
     pub line: u64,
     pub read_at: Timestamp,
     pub trade: FileTrade,
+    /// Mirroring was given it, or never gets it.
+    pub is_passed_on: bool,
 }
 
 /// A trade that counts, with every file it stands in.
@@ -29,6 +33,15 @@ pub(super) struct Counted<'b> {
     pub files: &'static [FileKind],
     pub kind: FileKind,
     pub trade: &'b BookTrade,
+    /// The same trade in the other kind of file.
+    pub twin: Option<&'b BookTrade>,
+}
+
+impl Counted<'_> {
+    /// One of its two places is enough: a trade is mirrored once.
+    pub fn is_passed_on(&self) -> bool {
+        self.trade.is_passed_on || self.twin.is_some_and(|twin| twin.is_passed_on)
+    }
 }
 
 #[derive(Debug, Default)]
@@ -53,6 +66,13 @@ impl Book {
         self.files.insert(file, trades);
     }
 
+    /// Marks trades, by their numbers, as given to mirroring.
+    pub fn passed_on(&mut self, ids: &HashSet<i64>) {
+        for trade in self.files.values_mut().flatten().filter(|trade| ids.contains(&trade.id)) {
+            trade.is_passed_on = true;
+        }
+    }
+
     /// Forgets everything read from one kind of file: it is counted again.
     pub fn forget(&mut self, kind: FileKind) {
         self.files.retain(|file, _| file.kind != kind);
@@ -71,10 +91,12 @@ impl Book {
                 if file.kind == FileKind::Xts { (trades.as_slice(), others) } else { (others, trades.as_slice()) };
             let same = also_in(&plain(gets), &plain(xts));
             if file.kind == FileKind::Xts {
-                let in_both: HashSet<usize> = same.into_iter().flatten().collect();
+                let twins: HashMap<usize, &BookTrade> =
+                    same.into_iter().zip(gets).filter_map(|(at, twin)| Some((at?, twin))).collect();
                 counted.extend(trades.iter().enumerate().map(|(at, trade)| {
-                    let files: &[FileKind] = if in_both.contains(&at) { &FileKind::ALL } else { &[FileKind::Xts] };
-                    Counted { files, kind: FileKind::Xts, trade }
+                    let twin = twins.get(&at).copied();
+                    let files: &[FileKind] = if twin.is_some() { &FileKind::ALL } else { &[FileKind::Xts] };
+                    Counted { files, kind: FileKind::Xts, trade, twin }
                 }));
             } else {
                 let only_here = trades.iter().zip(same).filter(|(_, same)| same.is_none());
@@ -82,6 +104,7 @@ impl Book {
                     files: &[FileKind::Gets],
                     kind: FileKind::Gets,
                     trade,
+                    twin: None,
                 }));
             }
         }

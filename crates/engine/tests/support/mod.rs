@@ -220,7 +220,14 @@ impl TestApp {
         self.engine.shutdown().await;
         let mut admin = connection("mirroring").await;
         let drop = format!("DROP DATABASE {} WITH (FORCE)", self.database);
-        sqlx::raw_sql(sqlx::AssertSqlSafe(drop)).execute(&mut admin).await.unwrap();
+        for attempt in 0.. {
+            match sqlx::raw_sql(sqlx::AssertSqlSafe(drop.clone())).execute(&mut admin).await {
+                Ok(_) => break,
+                // PostgreSQL's own clean-up looks at the new database for a moment and cannot be ended by us.
+                Err(_) if attempt < 40 => tokio::time::sleep(std::time::Duration::from_millis(250)).await,
+                Err(e) => panic!("the test database stays: {e}"),
+            }
+        }
         // All tests of one process write their app log in the folder of the first one, so that one has to stay.
         if !self.engine.log_folder().starts_with(&self.options.data_dir) {
             let _ = std::fs::remove_dir_all(&self.options.data_dir);

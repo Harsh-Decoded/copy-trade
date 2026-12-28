@@ -22,12 +22,15 @@ use crate::events::{EngineEvent, EventBus};
 use crate::health::{DatabaseHealth, Health};
 use crate::market_data::MarketData;
 use crate::masters::Masters;
+use crate::mirroring::Mirroring;
 use crate::platform::config::Mode;
 use crate::platform::db;
 use crate::platform::logfile::read::{self as log_read, LogPage, LogQuery};
 use crate::platform::one_copy::OneCopy;
 use crate::platform::own_database::OwnDatabase;
 use crate::problem::Problem;
+use crate::problems::Problems;
+use crate::problems::watch::{self as problem_watch, Watched};
 use crate::users::Users;
 
 /// How often sessions without use are looked for (rule 7: 12 hours, so a minute more or less does not matter).
@@ -66,6 +69,8 @@ struct Inner {
     masters: Masters,
     accounts: Accounts,
     market_data: MarketData,
+    mirroring: Mirroring,
+    problems: Problems,
     /// The app's own database (an installed copy), stopped last.
     own_database: Option<OwnDatabase>,
     running: Mutex<Option<Running>>,
@@ -76,7 +81,8 @@ struct Inner {
 struct Running {
     health_task: JoinHandle<()>,
     idle_task: JoinHandle<()>,
-    /// Read the master's files, keep the XTS log ins open, follow prices and load the contract list.
+    /// Read the masters' files, keep the XTS log ins open, follow prices, load the contract list, mirror, and watch
+    /// for problems.
     service_tasks: Vec<JoinHandle<()>>,
     stop: watch::Sender<bool>,
     /// Given back when everything has stopped, so another copy can start.
@@ -97,6 +103,8 @@ pub(crate) struct Parts {
     pub masters: Masters,
     pub accounts: Accounts,
     pub market_data: MarketData,
+    pub mirroring: Mirroring,
+    pub problems: Problems,
     pub own_database: Option<OwnDatabase>,
     pub health_task: JoinHandle<()>,
     pub stop: watch::Sender<bool>,
@@ -107,6 +115,14 @@ impl Engine {
     pub(crate) fn assemble(parts: Parts) -> Self {
         let mut service_tasks = vec![parts.masters.spawn(&parts.stop), parts.accounts.spawn(&parts.stop)];
         service_tasks.extend(parts.market_data.spawn(&parts.stop));
+        service_tasks.push(parts.mirroring.spawn(&parts.stop));
+        let watched = Watched {
+            problems: parts.problems.clone(),
+            masters: parts.masters.clone(),
+            accounts: parts.accounts.clone(),
+            market_data: parts.market_data.clone(),
+        };
+        service_tasks.push(problem_watch::spawn(watched, &parts.stop));
         let running = Running {
             health_task: parts.health_task,
             idle_task: end_idle_sessions(parts.access.clone(), parts.stop.subscribe()),
@@ -127,6 +143,8 @@ impl Engine {
                 masters: parts.masters,
                 accounts: parts.accounts,
                 market_data: parts.market_data,
+                mirroring: parts.mirroring,
+                problems: parts.problems,
                 own_database: parts.own_database,
                 running: Mutex::new(Some(running)),
             }),
@@ -165,6 +183,16 @@ impl Engine {
     /// Prices and the daily contract list.
     pub fn market_data(&self) -> &MarketData {
         &self.inner.market_data
+    }
+
+    /// What goes from the masters to their clients.
+    pub fn mirroring(&self) -> &Mirroring {
+        &self.inner.mirroring
+    }
+
+    /// What went wrong and what to do.
+    pub fn problems(&self) -> &Problems {
+        &self.inner.problems
     }
 
     /// The person used the window, so the 12 hours of rule 7 start again.

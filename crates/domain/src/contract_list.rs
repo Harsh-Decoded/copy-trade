@@ -1,7 +1,7 @@
 //! The daily contract list: what can be traded today, with lot sizes, price steps and freeze quantities (brief of part
 //! 4; the rule numbers in this module are its numbers). The engine reads the broker's text and hands the contracts in.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use crate::master_file::{Kind, OptionType, TradedContract};
 use crate::mirroring::{Contract, Segment};
@@ -26,6 +26,8 @@ pub struct ContractList {
     contracts: Vec<ListedContract>,
     by_contract: HashMap<TradedContract, usize>,
     by_name: HashMap<(Segment, String), Named>,
+    by_number: HashMap<(Segment, u64), usize>,
+    segments: BTreeSet<Segment>,
 }
 
 /// What one name in the list stands for.
@@ -45,6 +47,8 @@ impl ContractList {
                 .entry((listed.contract.segment, listed.name.to_ascii_uppercase()))
                 .and_modify(|named| *named = Named::Several)
                 .or_insert(Named::One(at));
+            list.by_number.insert((listed.contract.segment, listed.number), at);
+            list.segments.insert(listed.contract.segment);
             list.contracts.push(listed);
         }
         list
@@ -65,6 +69,16 @@ impl ContractList {
     /// The listed contract of a trade; None means it is not mirrored (rule 23).
     pub fn find(&self, contract: &TradedContract) -> Option<&ListedContract> {
         self.by_contract.get(&as_listed(contract)).map(|at| &self.contracts[*at])
+    }
+
+    /// The contract with the exchange's number.
+    pub fn numbered(&self, segment: Segment, number: u64) -> Option<&ListedContract> {
+        self.by_number.get(&(segment, number)).map(|at| &self.contracts[*at])
+    }
+
+    /// Whether the contracts of a segment are loaded.
+    pub fn has(&self, segment: Segment) -> bool {
+        self.segments.contains(&segment)
     }
 
     /// The contract that a BSE trade file names with its month but without its day, such as "SENSEX26DEC85000CE" (rule
@@ -176,6 +190,9 @@ mod tests {
         assert!(list.find(&contract(Segment::NseFo, "NIFTY", call(date(2026, 12, 29), 26050))).is_none());
         assert!(list.find(&contract(Segment::BseFo, "NIFTY", call(date(2026, 12, 29), 26000))).is_none());
         assert_eq!((list.len(), list.is_empty()), (1, false));
+        assert_eq!(list.numbered(Segment::NseFo, 1000).map(|listed| &listed.contract), Some(&nifty));
+        assert!(list.numbered(Segment::BseFo, 1000).is_none() && list.numbered(Segment::NseFo, 1001).is_none());
+        assert_eq!((list.has(Segment::NseFo), list.has(Segment::BseFo)), (true, false));
     }
 
     #[test]

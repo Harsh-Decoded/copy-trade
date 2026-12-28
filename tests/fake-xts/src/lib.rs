@@ -1,5 +1,5 @@
-//! A pretend XTS server for development and tests: the Interactive log in with made-up keys, the funds, the contract list
-//! and the price stream, in the shapes of the XTS documents and with the limits and refusals that brokers add. Made-up
+//! A pretend XTS server for development and tests: the Interactive log in with made-up keys, the funds, the trades and
+//! positions that a test gives the accounts, the contract list and the price stream, in the shapes of the XTS documents and with the limits and refusals that brokers add. Made-up
 //! accounts, contracts and prices only. It takes no orders: any other call is refused and noted, so a test can check
 //! that the app made none.
 //!
@@ -9,6 +9,7 @@
 mod dataset;
 mod interactive;
 mod market;
+mod portfolio;
 mod stream;
 mod world;
 
@@ -25,6 +26,7 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
 pub use dataset::{BSE_CASH, BSE_FO, Listed, NSE_CASH, NSE_FO, contracts_of, day_before, next};
+pub use portfolio::Fill;
 pub use world::{API_VERSION, Call, DEALER, Failure, Key, MARKET_DATA, ONE_CLIENT, Stats};
 
 use world::{Shared, StreamCommand, World, lock};
@@ -117,6 +119,28 @@ impl FakeXts {
     /// The available funds of an account, in rupees such as "8250.00".
     pub fn set_funds(&self, account: &str, rupees: &str) {
         lock(&self.shared).funds.insert(account.to_owned(), rupees.to_owned());
+    }
+
+    /// Another program trades in an account now: the execution stands in its trade book and its positions. Units above zero
+    /// are bought. Gives the trade's number.
+    pub fn fill(&self, account: &str, number: u64, product: &str, units: i64, price_paise: i64) -> String {
+        let (account, product, tag) = (account.to_owned(), product.to_owned(), String::new());
+        self.execute(Fill { account, number, product, units, price_paise, tag })
+    }
+
+    /// The same for an execution with a tag, such as one of this app's own orders.
+    pub fn execute(&self, fill: Fill) -> String {
+        lock(&self.shared).execute(None, fill)
+    }
+
+    /// The broker no longer lists a trade.
+    pub fn take_back(&self, trade_id: &str) {
+        lock(&self.shared).take_back(trade_id);
+    }
+
+    /// What an account holds now, whatever it traded before; later executions change it.
+    pub fn set_position(&self, account: &str, number: u64, product: &str, units: i64, price_paise: i64) {
+        lock(&self.shared).give((account, number, product), units, price_paise);
     }
 
     /// The log in's answer names no client codes, as some dealers' keys do.

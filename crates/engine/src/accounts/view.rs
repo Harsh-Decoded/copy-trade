@@ -130,6 +130,14 @@ pub(crate) fn waits(has_trouble: bool, now: Timestamp, days: &TradingDays) -> Ma
     }
 }
 
+/// Such as "TC0101", or "PRO of the dealer".
+pub(crate) fn account_words(account: &Account) -> String {
+    match account {
+        Account::Client(code) => code.as_str().to_owned(),
+        Account::Pro => "PRO of the dealer".to_owned(),
+    }
+}
+
 fn view_log_in(state: &State, log_in: &LogIn, now: Timestamp, days: &TradingDays) -> LogInView {
     let saved = &log_in.saved;
     LogInView {
@@ -163,7 +171,7 @@ fn notice(log_in: &LogIn) -> Option<Notice> {
     }
 }
 
-pub(super) fn size_words(size: Size) -> String {
+pub(crate) fn size_words(size: Size) -> String {
     match size {
         Size::Multiple(multiple) => format!("{}x", multiple.value()),
         Size::FixedLots(1) => "1 lot".to_owned(),
@@ -192,10 +200,7 @@ fn view_client(state: &State, client: &SavedClient, now: Timestamp) -> ClientVie
     ClientView {
         id: client.id,
         name: client.name.clone(),
-        account: match &client.account {
-            Account::Client(code) => code.as_str().to_owned(),
-            Account::Pro => "PRO of the dealer".to_owned(),
-        },
+        account: account_words(&client.account),
         log_in: log_in.map_or_else(String::new, |log_in| log_in.saved.name.clone()),
         is_on: settings.is_on,
         state: match (settings.is_on, is_ready) {

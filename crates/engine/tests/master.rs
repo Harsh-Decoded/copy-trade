@@ -12,9 +12,10 @@ use domain::mirroring::Segment;
 use domain::rights::AccessRight;
 use engine::access::SessionId;
 use engine::clock::Clock;
-use engine::master::view::{Light, MasterView, Notice, PositionView, WrittenAgain};
+use engine::master::view::{MasterView, Notice, PositionView, WrittenAgain};
 use engine::master::{Choice, Decision, MasterChange, SourceDraft};
 use engine::problem::Problem;
+use engine::status::Light;
 use jiff::civil::{Date, date};
 use support::{TestApp, temporary_folder};
 

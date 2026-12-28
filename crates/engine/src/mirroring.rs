@@ -1,0 +1,339 @@
+//! TEST mirroring (brief of part 5; the rule numbers in this module are its numbers): what the masters trade goes to
+//! their clients as pretend orders. [`follow`] turns new trades into steps, [`orders`] writes and fills the orders,
+//! [`start_check`] says whether mirroring can start, [`new_day`] clears what ended with a day, [`change`] is the way
+//! in for a Correct or Close, and [`view`] is what the pages show. The rules themselves are in [`domain::mirroring`].
+//!
+//! Locks are taken in this order: the state here first, then the accounts, the masters and Market Data.
+
+pub(crate) mod change;
+mod follow;
+mod new_day;
+mod orders;
+mod problems_of;
+mod read;
+mod rules;
+mod start_check;
+mod state;
+pub(crate) mod store;
+pub mod view;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use domain::ist::ist_day;
+use domain::mirroring::MirrorRules;
+use domain::rights::Permission;
+use domain::trading_days::TradingDays;
+use sqlx::{Postgres, Transaction};
+use tokio::sync::{Mutex, watch};
+use tokio::task::JoinHandle;
+use uuid::Uuid;
+
+pub use self::rules::{RulesDraft, RulesView};
+pub use self::start_check::{Check, StartCheck};
+pub use self::state::{Run, Waits, WaitsWhy, Why};
+use self::state::{RunState, State};
+use crate::access::{Person, SessionId};
+use crate::accounts::Accounts;
+use crate::actions::{self, Action, ActionCode, Who};
+use crate::command::Commands;
+use crate::events::EngineEvent;
+use crate::market_data::MarketData;
+use crate::masters::Masters;
+use crate::platform::config::Mode;
+use crate::problem::Problem;
+use crate::problems::Problems;
+
+/// Besides the ring of a new trade: for entries that wait, a new day and prices of new contracts.
+const EVERY: Duration = Duration::from_secs(1);
+/// Why clients wait after a file was counted again (rule 16).
+pub(crate) const RECOUNTED: &str = "The master's file was counted again";
+const CLOSED: &str = "The app was closed";
+const ENDED: &str = "The app or the PC ended without warning";
+
+#[derive(Debug)]
+struct Shared {
+    commands: Commands,
+    days: TradingDays,
+    masters: Masters,
+    accounts: Accounts,
+    market_data: MarketData,
+    problems: Problems,
+    state: Mutex<State>,
+}
+
+impl Shared {
+    /// Saves what was worked out, then goes on from it. When saving fails nothing has changed.
+    async fn keep(
+        &self,
+        mut tx: Transaction<'static, Postgres>,
+        state: &mut State,
+        mut next: State,
+    ) -> Result<(), sqlx::Error> {
+        let problems = std::mem::take(&mut next.problems);
+        let raised = crate::problems::store::raise_all(&mut tx, &problems, self.commands.clock.now()).await?;
+        tx.commit().await?;
+        *state = next;
+        self.problems.tell(&raised);
+        Ok(())
+    }
+
+    fn changed(&self) {
+        self.commands.bus.publish(EngineEvent::MirroringChanged);
+    }
+}
+
+/// Mirroring. Cheap to clone; every clone is the same.
+#[derive(Debug, Clone)]
+pub struct Mirroring {
+    shared: Arc<Shared>,
+}
+
+/// Whether anything goes out now, for the other parts of the engine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Door {
+    pub mode: Mode,
+    pub run: Run,
+}
+
+impl Mirroring {
+    pub(crate) async fn load(
+        commands: Commands,
+        masters: Masters,
+        accounts: Accounts,
+        market_data: MarketData,
+        problems: Problems,
+    ) -> Result<Self, sqlx::Error> {
+        let now = commands.clock.now();
+        let saved = store::run_state(&commands.pool).await?;
+        let was_running = saved.as_ref().is_some_and(|saved| saved.run != Run::Stopped);
+        let mut run = saved.unwrap_or_else(|| RunState {
+            mode: Mode::Test,
+            run: Run::Stopped,
+            since: now,
+            by: None,
+            words: None,
+            day: ist_day(now),
+        });
+        if was_running {
+            // Rule 5: a person starts it again.
+            run = RunState { run: Run::Stopped, since: now, by: None, words: Some(ENDED.to_owned()), ..run };
+        }
+        let rules = store::rules(&commands.pool).await?;
+        problems.use_alerts(rules.alerts);
+        let mut state = State::new(run, rules, store::positions(&commands.pool, Mode::Test).await?);
+        let mut tx = commands.pool.begin().await?;
+        orders::take_back(&mut tx, &mut state, now).await?;
+        store::save_run_state(&mut tx, &state.run, None).await?;
+        if was_running {
+            let action = Action::done(now, Who::System, ActionCode::MirroringStopped, ENDED, Uuid::new_v4());
+            actions::save(&mut tx, &action).await?;
+        }
+        let shared = Shared {
+            commands,
+            days: crate::calendar::trading_days(),
+            masters,
+            accounts,
+            market_data,
+            problems,
+            state: Mutex::new(state.clone()),
+        };
+        shared.keep(tx, &mut *shared.state.lock().await, state).await?;
+        Ok(Self { shared: Arc::new(shared) })
+    }
+
+    pub(crate) fn spawn(&self, stop: &watch::Sender<bool>) -> JoinHandle<()> {
+        let mut stop = stop.subscribe();
+        let mirroring = self.clone();
+        let new_trades = self.shared.masters.new_trades();
+        tokio::spawn(async move {
+            let mut has_failed = false;
+            loop {
+                match mirroring.round().await {
+                    Ok(()) => has_failed = false,
+                    // Told once: nothing was changed, and the same trades come again with the next round.
+                    Err(e) if !has_failed => {
+                        has_failed = true;
+                        mirroring.shared.commands.database_problem(&e);
+                    }
+                    Err(_) => {}
+                }
+                tokio::select! {
+                    () = tokio::time::sleep(EVERY) => {}
+                    () = new_trades.notified() => {}
+                    _ = stop.changed() => break,
+                }
+            }
+            mirroring.closed().await;
+        })
+    }
+
+    /// One look at everything: the day, the trades of every master, and the entries that wait.
+    async fn round(&self) -> Result<(), sqlx::Error> {
+        let shared = &*self.shared;
+        self.note_prices().await;
+        let mut has_changed = new_day::begin_when_due(shared).await?;
+        // What an earlier round wrote and could not send goes first.
+        has_changed |= orders::send(shared, &mut *shared.state.lock().await).await?;
+        for master in shared.masters.all() {
+            has_changed |= follow::one_master(shared, &master).await?;
+            // Before the next master, so that a long reading of one does not hold up the orders of another.
+            has_changed |= orders::send(shared, &mut *shared.state.lock().await).await?;
+        }
+        if orders::held_back(shared).await? {
+            has_changed = true;
+            orders::send(shared, &mut *shared.state.lock().await).await?;
+        }
+        if has_changed {
+            shared.market_data.also_follow(shared.state.lock().await.held_contracts());
+            shared.changed();
+        }
+        Ok(())
+    }
+
+    /// Keeps the last price of everything that is held: the next day counts from it, and the results use it while there
+    /// is no newer one.
+    async fn note_prices(&self) {
+        let shared = &*self.shared;
+        let listed = shared.market_data.contracts(ist_day(shared.commands.clock.now())).await;
+        let Some(listed) = listed else { return };
+        for (place, position) in &mut shared.state.lock().await.positions {
+            let last = listed.find(&place.contract).and_then(|one| shared.market_data.price(one).quote.last);
+            if last.is_some() && position.is_held() {
+                position.last = last;
+            }
+        }
+    }
+
+    /// The app ends: a person starts mirroring again (rule 5).
+    async fn closed(&self) {
+        let commands = self.commands();
+        let state = self.shared.state.lock().await;
+        let now = commands.clock.now();
+        let action = Action::done(now, Who::System, ActionCode::MirroringStopped, CLOSED, Uuid::new_v4());
+        let saved = async {
+            let mut tx = commands.pool.begin().await?;
+            for (place, position) in state.positions.iter().filter(|(_, position)| position.is_held()) {
+                store::save_position(&mut tx, state.run.mode, place, position, now).await?;
+            }
+            if state.run.run != Run::Stopped {
+                let words = Some(CLOSED.to_owned());
+                let run = RunState { run: Run::Stopped, since: now, by: None, words, ..state.run.clone() };
+                store::save_run_state(&mut tx, &run, None).await?;
+                actions::save(&mut tx, &action).await?;
+            }
+            tx.commit().await
+        };
+        if let Err(e) = saved.await {
+            commands.not_saved(&action, &e);
+        }
+    }
+
+    fn commands(&self) -> &Commands {
+        &self.shared.commands
+    }
+
+    /// Whether anything goes out now.
+    pub(crate) async fn door(&self) -> Door {
+        let state = self.shared.state.lock().await;
+        Door { mode: state.run.mode, run: state.run.run }
+    }
+
+    /// The saved rules, the same for every client.
+    #[expect(dead_code, reason = "part 7 asks for them")]
+    pub(crate) async fn rules_now(&self) -> MirrorRules {
+        self.shared.state.lock().await.rules.mirror.clone()
+    }
+
+    // --- Daily work ----------------------------------------------------------------------------------------------
+
+    /// What a start would find now (rule 2).
+    pub async fn start_check(&self, session: SessionId) -> Result<StartCheck, Problem> {
+        self.commands().access.allow(session, Permission::SeePages)?;
+        let mode = self.door().await.mode;
+        Ok(start_check::look(&self.shared, mode).await)
+    }
+
+    /// Starts after the same check. Nothing older than this moment is mirrored (rule 3).
+    pub async fn start(&self, session: SessionId) -> Result<(), Problem> {
+        let person = self.commands().gate(session, Permission::DailyWork, ActionCode::MirroringStarted).await?;
+        let mode = self.door().await.mode;
+        let check = start_check::look(&self.shared, mode).await;
+        if !check.can_start {
+            let red: Vec<&str> = check.red().map(|one| one.title).collect();
+            let words = format!("Mirroring cannot start yet. Look at: {}.", red.join(", "));
+            let problem = Problem::new(409, "mirroring.not_ready", words, Uuid::new_v4());
+            let now = self.commands().clock.now();
+            let details = format!("Not ready: {}", red.join(", "));
+            let action = Action::done(now, (&person).into(), ActionCode::MirroringStarted, details, problem.trace_id);
+            self.commands().save_alone(&action.refused("not_ready")).await?;
+            return Err(problem);
+        }
+        let yellow: Vec<&str> = check.checks.iter().filter(|one| one.is_yellow()).map(|one| one.title).collect();
+        let details = if yellow.is_empty() {
+            mode.words().to_owned()
+        } else {
+            format!("{}, with a warning about: {}", mode.words(), yellow.join(", "))
+        };
+        self.switch(&person, &[Run::Stopped], Run::Running, ActionCode::MirroringStarted, details).await
+    }
+
+    /// Nothing more goes out, exits included, until someone resumes (rule 4).
+    pub async fn pause(&self, session: SessionId) -> Result<(), Problem> {
+        self.press(session, &[Run::Running], Run::Paused, ActionCode::MirroringPaused).await
+    }
+
+    pub async fn resume(&self, session: SessionId) -> Result<(), Problem> {
+        self.press(session, &[Run::Paused], Run::Running, ActionCode::MirroringResumed).await
+    }
+
+    pub async fn stop(&self, session: SessionId) -> Result<(), Problem> {
+        self.press(session, &[Run::Running, Run::Paused], Run::Stopped, ActionCode::MirroringStopped).await
+    }
+
+    async fn press(&self, session: SessionId, from: &[Run], to: Run, code: ActionCode) -> Result<(), Problem> {
+        let person = self.commands().gate(session, Permission::DailyWork, code).await?;
+        let mode = self.door().await.mode.words().to_owned();
+        self.switch(&person, from, to, code, mode).await
+    }
+
+    async fn switch(
+        &self,
+        person: &Person,
+        from: &[Run],
+        to: Run,
+        code: ActionCode,
+        details: String,
+    ) -> Result<(), Problem> {
+        let commands = self.commands();
+        let mut state = self.shared.state.lock().await;
+        if !from.contains(&state.run.run) {
+            let words = match state.run.run {
+                Run::Stopped => "Mirroring is stopped. Press Start.",
+                Run::Running => "Mirroring is running already.",
+                Run::Paused => "Mirroring is paused. Press Resume.",
+            };
+            return Err(Problem::new(409, "mirroring.changed_meanwhile", words, Uuid::new_v4()));
+        }
+        let now = commands.clock.now();
+        let run = RunState { run: to, since: now, by: Some(person.name.clone()), words: None, ..state.run.clone() };
+        let action = Action::done(now, person.into(), code, details, Uuid::new_v4());
+        let saved = async {
+            let mut tx = commands.pool.begin().await?;
+            store::save_run_state(&mut tx, &run, Some(&person.user_id)).await?;
+            actions::save(&mut tx, &action).await?;
+            tx.commit().await
+        };
+        saved.await.map_err(|e| commands.database_problem(&e))?;
+        state.run = run;
+        drop(state);
+        tracing::info!(event = action.code.as_str(), trace_id = %action.trace_id.simple(), "Mirroring was switched");
+        self.shared.changed();
+        commands.bus.publish(EngineEvent::ActionsChanged);
+        Ok(())
+    }
+}
+
+fn is_expired(contract: &domain::master_file::TradedContract, today: jiff::civil::Date) -> bool {
+    contract.expiry().is_some_and(|expiry| expiry < today)
+}

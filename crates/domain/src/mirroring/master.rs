@@ -69,6 +69,11 @@ pub struct MasterPosition {
 }
 
 impl MasterPosition {
+    /// A position that began before the trades that follow.
+    pub fn starting_at(net: i64) -> Self {
+        Self { net, counted_orders: HashSet::new() }
+    }
+
     pub fn net(&self) -> i64 {
         self.net
     }

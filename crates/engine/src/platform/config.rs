@@ -50,19 +50,27 @@ impl fmt::Debug for Secret {
 pub enum Mode {
     #[default]
     Test,
+    /// Real orders. Nothing switches to it before part 6.
+    Live,
 }
 
 impl Mode {
     pub const fn as_str(self) -> &'static str {
         match self {
             Mode::Test => "test",
+            Mode::Live => "live",
         }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Mode::Test, Mode::Live].into_iter().find(|mode| mode.as_str() == text)
     }
 
     /// As shown on the screens.
     pub const fn words(self) -> &'static str {
         match self {
             Mode::Test => "TEST",
+            Mode::Live => "LIVE",
         }
     }
 }

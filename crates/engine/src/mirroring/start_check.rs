@@ -1,0 +1,269 @@
+//! What is looked at before mirroring starts (rule 2). Red stops the start, yellow does not.
+
+use domain::ist::{ist, ist_day};
+use domain::mirroring::Segment;
+use jiff::Timestamp;
+use jiff::civil::Date;
+use serde::Serialize;
+
+use super::Shared;
+use crate::accounts::MirrorClient;
+use crate::accounts::view::AccountsView;
+use crate::market_data::FeedFacts;
+use crate::master::Holding;
+use crate::master::view::MasterView;
+use crate::platform::config::Mode;
+use crate::status::{Light, Mark};
+
+/// Up to here the clock of this PC is right enough, in milliseconds.
+const CLOCK_RIGHT: i64 = 2_000;
+/// From here on "older than the start" cannot be told any more.
+const CLOCK_WRONG: i64 = 30_000;
+
+/// One line of the check.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Check {
+    /// A fixed word, by which the page knows where to send the person.
+    pub about: &'static str,
+    pub title: &'static str,
+    pub mark: Mark,
+}
+
+impl Check {
+    pub(super) fn is_yellow(&self) -> bool {
+        self.mark.light == Light::Warn
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StartCheck {
+    pub mode: Mode,
+    pub can_start: bool,
+    pub checks: Vec<Check>,
+    /// Positions that the masters hold already. No client gets them now (rule 3).
+    pub held_by_masters: usize,
+}
+
+impl StartCheck {
+    pub(super) fn red(&self) -> impl Iterator<Item = &Check> {
+        self.checks.iter().filter(|check| check.mark.light == Light::Bad)
+    }
+}
+
+struct Facts {
+    now: Timestamp,
+    today: Date,
+    /// The masters that a client which is on follows. The others do not matter for a start.
+    masters: Vec<MasterView>,
+    holdings: Vec<Holding>,
+    not_listed: Vec<String>,
+    live: usize,
+    clients: Vec<MirrorClient>,
+    accounts: AccountsView,
+    feed: FeedFacts,
+}
+
+pub(super) async fn look(shared: &Shared, mode: Mode) -> StartCheck {
+    let now = shared.commands.clock.now();
+    let today = ist_day(now);
+    let clients = shared.accounts.mirrored().await;
+    let (mut masters, mut holdings) = (Vec::new(), Vec::new());
+    for master in shared.masters.all() {
+        let view = master.view().await;
+        if clients.iter().any(|client| client.settings.is_on && client.master_id == Some(view.id)) {
+            holdings.extend(master.holdings().await.into_iter().filter(|holding| holding.is_held));
+            masters.push(view);
+        }
+    }
+    let listed = shared.market_data.contracts(today).await;
+    let find = |holding: &Holding| listed.as_ref().and_then(|list| list.find(&holding.contract));
+    let not_listed = holdings.iter().filter(|one| find(one).is_none()).map(|one| one.contract.to_string()).collect();
+    let live = holdings.iter().filter_map(find).filter(|one| shared.market_data.price(one).is_live).count();
+    let facts = Facts {
+        now,
+        today,
+        masters,
+        not_listed,
+        live,
+        clients,
+        accounts: shared.accounts.view().await,
+        feed: shared.market_data.facts(today).await,
+        holdings,
+    };
+    let is_trading_day = shared.days.is_trading_day(today);
+    let checks = vec![
+        clock(&facts),
+        trading_day(shared, &facts),
+        trade_files(&facts),
+        masters_of(&facts),
+        contract_list(&facts, is_trading_day),
+        prices(&facts),
+        clients_of(&facts),
+    ];
+    StartCheck {
+        mode,
+        can_start: checks.iter().all(|check| check.mark.light != Light::Bad),
+        checks,
+        held_by_masters: facts.holdings.len(),
+    }
+}
+
+fn check(about: &'static str, title: &'static str, light: Light, words: impl Into<String>) -> Check {
+    Check { about, title, mark: Mark::new(light, words) }
+}
+
+fn clock(facts: &Facts) -> Check {
+    let title = "Clock of this PC";
+    let Some(behind) = facts.feed.clock_behind_ms else {
+        return check("clock", title, Light::Warn, "Not compared with the exchange, because no live prices come in");
+    };
+    let side = if behind < 0 { "ahead of" } else { "behind" };
+    let words = format!("{}.{} seconds {side} the exchange", behind.abs() / 1000, behind.abs() % 1000 / 100);
+    if behind.abs() > CLOCK_WRONG {
+        return check("clock", title, Light::Bad, format!("{words}. Set the clock of Windows right"));
+    }
+    check("clock", title, if behind.abs() > CLOCK_RIGHT { Light::Warn } else { Light::Ok }, words)
+}
+
+fn trading_day(shared: &Shared, facts: &Facts) -> Check {
+    let title = "Trading day";
+    let day = facts.today.strftime("%a %-d %b %Y");
+    if !shared.days.covers(facts.today) {
+        return check("day", title, Light::Warn, format!("{day}. The app has no holiday list of this year"));
+    }
+    if let Some(holiday) = shared.days.holiday(facts.today) {
+        return check("day", title, Light::Warn, format!("{day}, no trading: {holiday}"));
+    }
+    if !shared.days.is_trading_day(facts.today) {
+        return check("day", title, Light::Warn, format!("{day}, no trading at the weekend"));
+    }
+    let words = if shared.days.is_market_open(facts.now) {
+        "NSE and BSE are open"
+    } else if facts.now.to_zoned_datetime(ist()).hour() < 12 {
+        "NSE and BSE open at 09:15"
+    } else {
+        "NSE and BSE have closed for today"
+    };
+    check("day", title, Light::Ok, format!("{day}, {words}"))
+}
+
+fn trade_files(facts: &Facts) -> Check {
+    let title = "Trade files";
+    let mut worst = Mark::new(Light::Ok, "");
+    let mut sources = 0;
+    for master in &facts.masters {
+        for source in master.sources.iter().filter(|source| source.is_on) {
+            sources += 1;
+            let files = format!("{}, {} files", master.name, source.kind.words());
+            if source.mark.light == Light::None {
+                worst = worse(worst, Light::Bad, format!("{files}: earlier trades are still being read"));
+            } else if source.mark.light != Light::Ok {
+                worst = worse(worst, source.mark.light, format!("{files}: {}", source.mark.words));
+            }
+            for segment in &source.segments {
+                if segment.mark.light >= Light::Warn {
+                    let words = format!("{files}, {}: {}", segment.name, segment.mark.words);
+                    worst = worse(worst, segment.mark.light, words);
+                }
+            }
+        }
+    }
+    if worst.light == Light::Ok {
+        worst.words = match sources {
+            0 => return check("files", title, Light::Bad, "No trade files are set up for a master with clients"),
+            1 => "The folder is reachable and read".to_owned(),
+            several => format!("All {several} folders are reachable and read"),
+        };
+    }
+    Check { about: "files", title, mark: worst }
+}
+
+/// The worse of the two; the first of equals, so that the words do not jump.
+fn worse(mark: Mark, light: Light, words: String) -> Mark {
+    if light > mark.light { Mark::new(light, words) } else { mark }
+}
+
+fn masters_of(facts: &Facts) -> Check {
+    let title = "Master";
+    if facts.masters.is_empty() {
+        return check("master", title, Light::Bad, "No client that is on has a master");
+    }
+    let names: Vec<String> = facts
+        .masters
+        .iter()
+        .map(|master| {
+            master.title.as_deref().map_or_else(|| master.name.clone(), |title| title.replacen("Master ", "", 1))
+        })
+        .collect();
+    let holds = match facts.holdings.len() {
+        0 => "Holds nothing".to_owned(),
+        1 => "Holds 1 position".to_owned(),
+        several => format!("Holds {several} positions"),
+    };
+    check("master", title, Light::Ok, format!("{}. {holds}", names.join(", ")))
+}
+
+fn contract_list(facts: &Facts, is_trading_day: bool) -> Check {
+    let title = "Contract list";
+    if !facts.feed.missing_lists.is_empty() {
+        let missing: Vec<&str> = facts.feed.missing_lists.iter().map(|segment| segment.words()).collect();
+        let missing = if missing.len() == Segment::ALL.len() { "Every segment".to_owned() } else { missing.join(", ") };
+        let light = if is_trading_day { Light::Bad } else { Light::Warn };
+        return check("contracts", title, light, format!("{missing} of today is missing, so lot sizes are not known"));
+    }
+    if !facts.not_listed.is_empty() {
+        let words = format!("Not in the list, so not mirrored: {}", facts.not_listed.join(", "));
+        return check("contracts", title, Light::Warn, words);
+    }
+    check("contracts", title, Light::Ok, "Of today; every contract that the master holds is in it")
+}
+
+fn prices(facts: &Facts) -> Check {
+    let title = "Prices";
+    if !facts.feed.is_connected {
+        let words = "No live prices. The master's own price is used for the limit";
+        return check("prices", title, Light::Warn, words);
+    }
+    let (live, all) = (facts.live, facts.holdings.len());
+    if live < all {
+        return check("prices", title, Light::Warn, format!("Live for {live} of {all} contracts of the master"));
+    }
+    let words = if all == 0 { "Connected".to_owned() } else { format!("Live for {live} of {all} contracts") };
+    check("prices", title, Light::Ok, words)
+}
+
+fn clients_of(facts: &Facts) -> Check {
+    let title = "Clients";
+    let on: Vec<&MirrorClient> = facts.clients.iter().filter(|client| client.settings.is_on).collect();
+    if on.is_empty() {
+        return check("clients", title, Light::Bad, "No client is switched on");
+    }
+    let without: Vec<&str> =
+        on.iter().filter(|client| client.master_id.is_none()).map(|client| client.name.as_str()).collect();
+    if !without.is_empty() {
+        return check(
+            "clients",
+            title,
+            Light::Warn,
+            format!("Without a master, so not mirrored: {}", without.join(", ")),
+        );
+    }
+    let low: Vec<&str> = facts
+        .accounts
+        .clients
+        .iter()
+        .filter(|client| client.is_on && client.funds.as_ref().is_some_and(|funds| funds.is_low))
+        .map(|client| client.name.as_str())
+        .collect();
+    if !low.is_empty() {
+        return check(
+            "clients",
+            title,
+            Light::Warn,
+            format!("Funds are low: {}. In TEST this changes nothing", low.join(", ")),
+        );
+    }
+    let names: Vec<&str> = on.iter().map(|client| client.name.as_str()).collect();
+    let words = format!("{} of {} are on: {}", on.len(), facts.clients.len(), names.join(", "));
+    check("clients", title, Light::Ok, words)
+}

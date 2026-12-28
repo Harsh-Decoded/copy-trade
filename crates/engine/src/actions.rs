@@ -70,10 +70,16 @@ pub enum ActionCode {
     MarketDataLoggedOut,
     MarketDataStopped,
     ContractsLoaded,
+    MirroringStarted,
+    MirroringPaused,
+    MirroringResumed,
+    MirroringStopped,
+    MirrorRulesChanged,
+    ProblemDone,
 }
 
 impl ActionCode {
-    pub const ALL: [ActionCode; 50] = [
+    pub const ALL: [ActionCode; 56] = [
         ActionCode::Started,
         ActionCode::Stopped,
         ActionCode::FirstAdmin,
@@ -124,6 +130,12 @@ impl ActionCode {
         ActionCode::MarketDataLoggedOut,
         ActionCode::MarketDataStopped,
         ActionCode::ContractsLoaded,
+        ActionCode::MirroringStarted,
+        ActionCode::MirroringPaused,
+        ActionCode::MirroringResumed,
+        ActionCode::MirroringStopped,
+        ActionCode::MirrorRulesChanged,
+        ActionCode::ProblemDone,
     ];
 
     /// The stored code, and the words when it was done and when it was refused.
@@ -203,6 +215,14 @@ impl ActionCode {
                 ("market_data_stopped", "Market Data ended too often", "Market Data refused")
             }
             ActionCode::ContractsLoaded => ("contracts_loaded", "Loaded the contract list", "Contract list not loaded"),
+            ActionCode::MirroringStarted => ("mirroring_started", "Started mirroring", "Start of mirroring refused"),
+            ActionCode::MirroringPaused => ("mirroring_paused", "Paused mirroring", "Pause refused"),
+            ActionCode::MirroringResumed => ("mirroring_resumed", "Resumed mirroring", "Resume refused"),
+            ActionCode::MirroringStopped => ("mirroring_stopped", "Stopped mirroring", "Stop of mirroring refused"),
+            ActionCode::MirrorRulesChanged => {
+                ("mirror_rules_changed", "Changed the rules of mirroring", "Change of the rules refused")
+            }
+            ActionCode::ProblemDone => ("problem_done", "Marked a problem as done", "Mark as done refused"),
         }
     }
 
