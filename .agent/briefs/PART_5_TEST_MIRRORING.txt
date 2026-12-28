@@ -1,11 +1,11 @@
 PART 5 (TEST MIRRORING): FEATURE BRIEF AND VERDICT
-Pictures (15): docs/design/screens/part-5/
+Pictures: docs/design/screens/part-5/ (planned and built)
 STATUS: built without an approval first, on Smit's word of 2026-12-28 18:26 UTC (decision 0032). Every choice that was not asked
 is marked (C) below; each can still be changed.
 
 VERDICT: GO-WITH-NOTE on Smit's word    RISK LEVEL: R3 (what each client gets). Nothing goes to a broker in this part.
-TECHNICAL IMPACT: migration 0004; engine modules mirroring and problems; Dashboard, Orders, Positions, Problems, Settings;
-the header on every page. No new library.
+TECHNICAL IMPACT: migration 0005; engine modules mirroring and problems; Dashboard, Orders, Problems, Settings (Mirroring); the
+header on every page. Library: tauri-plugin-notification (0036). The page Positions is made in part 7.
 
 THE RULES (the code and the tests name these numbers)
 Starting and stopping
@@ -14,9 +14,11 @@ Starting and stopping
     yellow does not. (C) In TEST missing prices and a day without trading are yellow; a missing folder, an unread trade file or a
     contract list of another day on a trading day is red; no client switched on is red.
  3. Nothing older than the start is mirrored. A client joins a contract that the master already holds when the master was flat.
+    (C) The files write whole seconds, so a trade in the second of the start or of Resume counts as after it.
  4. Paused and Stopped: nothing is sent, exits included. The master's trades are still counted: a missed entry makes the client
     wait, a missed exit becomes the problem "Left open". Resume needs no check; Stop does, at the next Start.
     A Close that a person confirms by hand goes out all the same (Smit, 2026-12-28 18:29 UTC; button in part 7).
+    (C) Not asked for while Stopped: a missed entry is no problem then; a missed exit is one in every state.
  5. After closing the app, a crash or a power cut mirroring is stopped and the Dashboard says why. A person presses Start.
  6. TEST and LIVE keep records of their own. This part has only TEST.
 Mirroring
@@ -32,6 +34,8 @@ Mirroring
     (C) A position kept overnight counts the new day's result from the last price known.
 15. A changed client setting counts from the master's next trade. Switching a client off that holds something warns that its
     exits are not mirrored any more.
+    A client goes to another master only while it holds nothing (0035); another account becomes a master only while mirroring is
+    stopped and no client holds a position of it (rule 16 of part 3).
 16. (C) A file written again where a person chose the new file: its trades are counted, never mirrored; in contracts whose
     position changed that way clients only get smaller until the master is flat.
 Records
@@ -40,12 +44,16 @@ Records
 19. Any earlier day; the path of one trade under one number; nothing is deleted.
 Problems
 20. A list in plain words with what to do; marked as done by a person or solved by itself; a bell with the number on every page.
+    (C) What comes and goes (folder, log in, prices) becomes a problem after 10 seconds. A missed entry is told once for each
+    contract and day, a missed exit for each trade. The message of Windows shows the name of the problem, no client.
 21. Message of Windows and sound for red ones; yellow ones only when switched on.
 Settings (Everything only; each change recorded with the old and the new value)
 22. Limit 0.1 to 10 percent; opening orders a minute 1 to 200; an entry waits 5 to 300 seconds; last time for MIS of each
     segment; message, sound, also for yellow; Try it. (C) No global switches for segments and products: each client has its own.
+    (C) The last time for MIS can be typed from 09:15 to 15:45: futures and options trade until 15:45 since 2026-12-07.
 Result
 23. (C) Result today of a client = closed today + open at the last price, on average prices. Parts left open are not counted.
+    (C) Shown in whole rupees. Until there is a client the Dashboard shows what is still to be set up.
 
 RIGHTS: see = all; Start, Pause, Resume, Stop, Mark as done = Daily work and Everything; settings = Everything.
 NOT IN THIS PART: LIVE, price changes, cancelling, kill switch (6), Correct, Close, loss limits (7), Excel (9).

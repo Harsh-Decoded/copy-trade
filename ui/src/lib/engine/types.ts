@@ -60,6 +60,9 @@ export type EngineEvent =
   | { kind: 'accounts_changed' }
   | { kind: 'market_data_changed' }
   | { kind: 'prices_changed' }
+  | { kind: 'mirroring_changed' }
+  | { kind: 'problems_changed' }
+  | { kind: 'alert'; shows_message: boolean; plays_sound: boolean }
 
 export type About = {
   version: string
@@ -218,7 +221,8 @@ export type MasterView = {
   trades_today: number
   lines_not_read: number
   latest: Latest | null
-  can_change_master: boolean
+  /** Why another account cannot become this master now. */
+  in_the_way: string | null
 }
 
 /** Every master; there can be many, each with its own clients. */

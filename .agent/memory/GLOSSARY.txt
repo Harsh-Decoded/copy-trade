@@ -22,6 +22,10 @@ Entry, exit       An order that opens or adds; an order that makes a position sm
 Turn              The master goes from long to short, or back, in one trade.
 Waiting           The client missed an entry: it only gets smaller, and joins again when the master is flat.
 Left open         A missed exit. A person deals with it at the broker; the app forgets that part.
+Step              What a master did in one contract in one reading of its files: the unit that is mirrored.
+Pretend order     An order in TEST. It fills at once at the live price and never leaves the PC.
+Running, Paused, Stopped   Whether trades are mirrored. Paused and Stopped send nothing, exits included.
+Problem           Something a person must know or do, in plain words. It stays until it is done or solved by itself.
 Trade file        The file into which the dealer software writes every trade of a day, one line per trade.
 Count from        The first day whose trades count for the master's position.
 Test read         Reads the files once and shows what would be counted, without saving anything.

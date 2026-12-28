@@ -72,3 +72,17 @@ IN PROGRESS: P-5. Written and tested: crates/domain/src/mirroring/{result,rules}
 NEXT STEP: migration 0005 and the engine of TEST mirroring, then its screens.
 BLOCKERS / WAITING ON: Q-2, Q-3, Q-5.
 DECISIONS MADE: 0035.
+
+DATE: 2026-12-28   AGENT/PERSON: Claude   TASKS: P-5
+DONE: TEST mirroring (crates/engine/src/{mirroring,problems}, migration 0005) and its screens: Dashboard, Orders with the path of
+  one trade, Problems and the bell, Settings (Mirroring), Start, Pause, Resume and Stop. The whole workspace passes; the window
+  test passes 14 of 14 with the clock set to market hours, from Start to a mirrored trade, a pause with an exit left open, Stop.
+  Found by it and fixed with a test: a trade in the same second as the start was counted as older; the page Master source said
+  that a master could be changed while clients held positions (the engine refused it all the same).
+IN PROGRESS: P-5: whole market days as tests, Windows setup.
+NEXT STEP: those two, then part 6 (LIVE, only against the pretend XTS).
+BLOCKERS / WAITING ON: Q-2, Q-3, Q-5.
+DECISIONS MADE: 0036.
+NOTES: before 08:30 IST and on days without trading the window test leaves out Market Data and mirroring, because there is no
+  contract list. On Linux it can run in market hours with "faketime --exclude-monotonic -f +8h node --test ui/e2e/app.e2e.mjs"
+  after "just e2e" has built the app; cargo itself hangs under faketime, so call it without. E2E_PICTURES=<folder> saves pictures.

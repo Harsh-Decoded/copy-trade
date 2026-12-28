@@ -103,6 +103,13 @@ export function rupees(exact: string): string {
   return `${whole < 0n ? '−' : ''}₹${(whole < 0n ? -whole : whole).toLocaleString('en-IN')}`
 }
 
+/** `−₹5,020`, `+₹8,000`, `₹0` from the engine's exact `-5020.50`: a result in whole rupees, always with its sign. */
+export function signedRupees(exact: string): string {
+  const whole = BigInt(exact.replace('-', '').split('.')[0] || '0')
+  if (whole === 0n) return '₹0'
+  return `${exact.startsWith('-') ? '−' : '+'}₹${whole.toLocaleString('en-IN')}`
+}
+
 /** `29 Dec 2026` from `2026-12-29`. */
 export function fmtDay(day: string): string {
   const [year = '', month = '1', date = '1'] = day.split('-')

@@ -126,7 +126,8 @@ struct Change<'c> {
 impl Follow<'_, '_> {
     async fn contract(&mut self, conn: &mut PgConnection, new: &NewTrades) -> Result<(), sqlx::Error> {
         let (run, since) = (self.state.run.run, self.state.run.since);
-        let is_mirrored = |trade: &NewTrade| run == Run::Running && trade.at >= since;
+        // The files write whole seconds: a trade in the second of the start counts as after it.
+        let is_mirrored = |trade: &NewTrade| run == Run::Running && trade.at.as_second() >= since.as_second();
         let first_mirrored = new.trades.iter().position(is_mirrored).unwrap_or(new.trades.len());
         let (earlier, now) = new.trades.split_at(first_mirrored);
         let mut position = new.position.clone();

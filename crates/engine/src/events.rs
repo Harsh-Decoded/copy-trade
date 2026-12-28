@@ -43,6 +43,19 @@ pub enum EngineEvent {
     },
 }
 
+impl EngineEvent {
+    /// For a window that missed some: it reads every page again.
+    pub const EVERY_CHANGE: [Self; 7] = [
+        Self::ActionsChanged,
+        Self::UsersChanged,
+        Self::MasterChanged,
+        Self::AccountsChanged,
+        Self::MarketDataChanged,
+        Self::MirroringChanged,
+        Self::ProblemsChanged,
+    ];
+}
+
 /// Fans engine events out to every listener. A slow listener loses the oldest events rather than holding up the
 /// engine; it then reads everything again.
 #[derive(Debug, Clone)]

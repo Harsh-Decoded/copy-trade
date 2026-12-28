@@ -59,3 +59,14 @@ program uses: XTS allows one session for each key.
   A master contract not in the list  it is shown in yellow and is not mirrored
   Prices are Old                     the price connection is down; the app connects again by itself. Red after three endings
                                      in 10 minutes: another program uses the key
+
+MIRRORING (in TEST: pretend orders, nothing goes to a broker)
+Start on the Dashboard looks at everything first. What is red has to be solved; yellow does not stop it.
+  Paused or Stopped            nothing is sent, exits included. What a master closes meanwhile stays open at the clients
+  After closing the app, a     mirroring is stopped, and the Dashboard says so. A person looks at the positions and presses
+  crash or a power cut         Start
+  A client waits               it missed an entry; it joins the contract again when its master is flat
+  Left open                    the master closed, the client did not. In LIVE a person closes it in the trading software
+  Trades arrive late           Orders shows for each trade after how many seconds it was read; look at the network drive
+Problems (the bell) says for each one what to do. Settings, Mirroring: the limit price, the brake for opening orders, the last
+time for intraday, and the message of Windows with its sound.

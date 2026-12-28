@@ -18,6 +18,7 @@ use crate::events::EngineEvent;
 use crate::master::store::{self, SavedMaster};
 use crate::master::view::MasterView;
 use crate::master::{Holding, Master, no_such_master};
+use crate::mirroring::store::stands_in_the_way;
 use crate::problem::Problem;
 use crate::status::{Latest, Light, Mark};
 
@@ -138,7 +139,11 @@ impl Masters {
         self.shared.commands.access.allow(session, Permission::SeePages)?;
         let mut masters = Vec::new();
         for master in self.all() {
-            masters.push(master.view().await);
+            let view = master.view().await;
+            let in_the_way = stands_in_the_way(&self.shared.commands.pool, view.id)
+                .await
+                .map_err(|e| self.shared.commands.database_problem(&e))?;
+            masters.push(MasterView { in_the_way, ..view });
         }
         let light = masters.iter().map(|master| &master.light).max_by_key(|mark| mark.light);
         let named: Vec<_> = masters.iter().filter_map(|master| Some((&master.name, master.title.as_ref()?))).collect();

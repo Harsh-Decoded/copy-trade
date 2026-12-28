@@ -8,7 +8,8 @@ use jiff::civil::{Date, Time, Weekday, time};
 use crate::ist::ist;
 
 const MARKET_OPENS: Time = time(9, 15, 0, 0);
-const MARKET_CLOSES: Time = time(15, 30, 0, 0);
+/// Futures and options trade 15 minutes longer than the cash market; contracts that expire that day stop at 15:30.
+const MARKET_CLOSES: Time = time(15, 45, 0, 0);
 
 /// One year's weekday holidays. Weekends are closed anyway and are not listed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,7 +79,7 @@ impl TradingDays {
         !is_weekend(day) && !self.holidays.contains_key(&day)
     }
 
-    /// Whether the exchanges trade at `now`: 09:15 to 15:30 IST on a trading day.
+    /// Whether the exchanges trade at `now`: 09:15 to 15:45 IST on a trading day.
     pub fn is_market_open(&self, now: Timestamp) -> bool {
         let local = now.to_zoned_datetime(ist());
         self.is_trading_day(local.date()) && (MARKET_OPENS..MARKET_CLOSES).contains(&local.time())
@@ -123,14 +124,14 @@ mod tests {
     }
 
     #[test]
-    fn the_market_is_open_from_0915_to_1530_on_trading_days() {
+    fn the_market_is_open_from_0915_to_1545_on_trading_days() {
         let days = TradingDays::new([year(2026, &[(date(2026, 12, 25), "Christmas")])]).unwrap();
         let is_open = |text: &str| {
             let local: jiff::civil::DateTime = text.parse().unwrap();
             days.is_market_open(local.to_zoned_datetime(ist()).unwrap().timestamp())
         };
         assert!(!is_open("2026-12-28T09:14:59") && is_open("2026-12-28T09:15:00"));
-        assert!(is_open("2026-12-28T15:29:59") && !is_open("2026-12-28T15:30:00"));
+        assert!(is_open("2026-12-28T15:44:59") && !is_open("2026-12-28T15:45:00"));
         assert!(!is_open("2026-12-25T11:00:00"));
     }
 

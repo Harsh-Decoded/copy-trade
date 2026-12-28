@@ -115,7 +115,7 @@ fn check(about: &'static str, title: &'static str, light: Light, words: impl Int
 fn clock(facts: &Facts) -> Check {
     let title = "Clock of this PC";
     let Some(behind) = facts.feed.clock_behind_ms else {
-        return check("clock", title, Light::Warn, "Not compared with the exchange, because no live prices come in");
+        return check("clock", title, Light::Warn, "Not compared with the exchange yet: that needs a live price");
     };
     let side = if behind < 0 { "ahead of" } else { "behind" };
     let words = format!("{}.{} seconds {side} the exchange", behind.abs() / 1000, behind.abs() % 1000 / 100);

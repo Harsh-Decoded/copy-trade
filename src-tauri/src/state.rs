@@ -14,6 +14,7 @@ use tauri::{AppHandle, Emitter, ExitRequestApi, Manager};
 use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
 
+use crate::tray;
 use crate::view::{AppStateView, PhaseView, ReadyView, report_view};
 
 pub const APP_STATE_EVENT: &str = "app-state";
@@ -257,8 +258,13 @@ fn forward_events(app: &AppHandle, engine: &Engine) {
                     }
                 }
                 Ok(event) => {
-                    if event == EngineEvent::UsersChanged {
-                        read_me_again(&app, &engine).await;
+                    match &event {
+                        EngineEvent::UsersChanged => read_me_again(&app, &engine).await,
+                        EngineEvent::MirroringChanged => tray::show_mirroring(&app, engine.mirroring().door().await),
+                        EngineEvent::Alert { words, shows_message: true, plays_sound } => {
+                            tray::alert(&app, words, *plays_sound);
+                        }
+                        _ => {}
                     }
                     if let Err(e) = app.emit(ENGINE_EVENT, &event) {
                         tracing::warn!(event = "ui.emit_failed", error = %e, "Could not pass an event to the window");
@@ -272,7 +278,8 @@ fn forward_events(app: &AppHandle, engine: &Engine) {
                         "The window fell behind and reads everything again"
                     );
                     read_me_again(&app, &engine).await;
-                    for event in [EngineEvent::ActionsChanged, EngineEvent::UsersChanged] {
+                    tray::show_mirroring(&app, engine.mirroring().door().await);
+                    for event in EngineEvent::EVERY_CHANGE {
                         let _ = app.emit(ENGINE_EVENT, &event);
                     }
                 }

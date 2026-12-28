@@ -89,9 +89,9 @@ pub struct Mirroring {
     shared: Arc<Shared>,
 }
 
-/// Whether anything goes out now, for the other parts of the engine.
+/// Whether anything goes out now, for the other parts of the engine and the icon near the clock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Door {
+pub struct Door {
     pub mode: Mode,
     pub run: Run,
 }
@@ -233,10 +233,17 @@ impl Mirroring {
         &self.shared.commands
     }
 
-    /// Whether anything goes out now.
-    pub(crate) async fn door(&self) -> Door {
+    /// Whether anything goes out now. The shell asks without a session, because its icon shows it to everyone.
+    pub async fn door(&self) -> Door {
         let state = self.shared.state.lock().await;
         Door { mode: state.run.mode, run: state.run.run }
+    }
+
+    /// A backup may take the place of the records only while nothing is mirrored and no order is on its way.
+    #[expect(dead_code, reason = "the restore of part 9 asks it")]
+    pub(crate) async fn may_restore(&self) -> bool {
+        let state = self.shared.state.lock().await;
+        state.run.run == Run::Stopped && state.on_their_way.is_empty()
     }
 
     /// The saved rules, the same for every client.

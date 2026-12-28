@@ -5,9 +5,11 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { AccountsPage } from './pages/accounts/AccountsPage'
 import { DashboardPage } from './pages/dashboard/DashboardPage'
 import { InstrumentsPage } from './pages/instruments/InstrumentsPage'
-import { LogsPage } from './pages/logs/LogsPage'
+import { LogsPage, logsSearch } from './pages/logs/LogsPage'
 import { MarketDataPage } from './pages/market-data/MarketDataPage'
 import { MasterPage } from './pages/master/MasterPage'
+import { OrdersPage } from './pages/orders/OrdersPage'
+import { SettingsPage, settingsSearch } from './pages/settings/SettingsPage'
 import { UsersPage } from './pages/users/UsersPage'
 import { AppGate } from './shell/AppGate'
 
@@ -26,12 +28,14 @@ const rootRoute = createRootRoute({
 
 const routeTree = rootRoute.addChildren([
   createRoute({ getParentRoute: () => rootRoute, path: '/', component: DashboardPage }),
-  createRoute({ getParentRoute: () => rootRoute, path: '/logs', component: LogsPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/logs', component: LogsPage, validateSearch: logsSearch }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/orders', component: OrdersPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/accounts', component: AccountsPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/market-data', component: MarketDataPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/instruments', component: InstrumentsPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/master', component: MasterPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/users', component: UsersPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsPage, validateSearch: settingsSearch }),
 ])
 
 export const router = createRouter({ routeTree, defaultPreload: false })

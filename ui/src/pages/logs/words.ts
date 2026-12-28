@@ -2,7 +2,8 @@
 import type { Tone } from '@/components/app/badges'
 import type { SortState } from '@/components/app/table'
 import type { ActionsSort, LogLine, WhoFilter } from '@/lib/engine/types'
-import { count } from '@/lib/format'
+import type { ProblemRow } from '@/lib/engine/mirroring'
+import { count, fmtWhen } from '@/lib/format'
 
 const EVERYONE = 'everyone'
 const SYSTEM = 'system'
@@ -53,3 +54,9 @@ export function detailWords(line: LogLine): string {
   const fields = line.fields.filter((f) => !LEFT_OUT.has(f.name)).map(fieldWords)
   return [line.event, ...fields].filter(Boolean).join(' · ')
 }
+
+export const openWords = (open: number): string =>
+  open === 0 ? 'None is open. Every problem stays in this list.' : `${open} ${open === 1 ? 'is' : 'are'} open. Nothing disappears by itself except what solves itself.`
+
+/** `Vikram Shah, 10:02:11 IST`, or that it was solved without a person. */
+export const doneWords = ({ done_at: at, done_by: by }: ProblemRow, today: string): string => `${by ?? 'By itself'}, ${fmtWhen(at!, today)}`

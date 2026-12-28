@@ -8,7 +8,7 @@ P-2  | Mirroring rules: sizes, targets, closing first, missed trades, splitting,
 P-3  | Master trade file: XTS (Symphony) and GETS (Non-Colo), Master source page | in review: built, tested and pushed | Claude | 2026-12-28 | .agent/briefs/PART_3_MASTER_TRADE_FILE.txt | open: a real trading day of files (Q-2), Q-3
 P-4  | Accounts: clients, sizes, segments, limits, XTS log in, funds, prices, daily contract list | in review: built, tested and pushed | Claude | 2026-12-28 | .agent/briefs/PART_4_ACCOUNTS.txt | open: real XTS keys (Q-5, K-14)
 P-5a | Several masters, each with its own clients (changes parts 3 and 4) | done, pushed | Claude | 2026-12-28 | docs/decisions/0035-several-masters.txt
-P-5  | TEST mirroring: pretend orders, Dashboard, Orders, Positions, alert bell, Pause | in progress | Claude | 2026-12-28 | Q-4
+P-5  | TEST mirroring: pretend orders, Dashboard, Orders, Problems, alert bell, Start and Pause | in review: engine and screens built and tested | Claude | 2026-12-28 | .agent/briefs/PART_5_TEST_MIRRORING.txt | open: whole market days, a real day of files (Q-2), Q-4
 P-6  | LIVE mirroring: real orders, broken connections, restart, kill switch | todo | - | Q-6 to Q-9
 P-7  | Corrections and risk: compare with the broker, Correct, Close, loss and profit limits | brief in its own thread, side by side (Smit, 2026-12-28 18:16 UTC) | Claude
 P-8  | Master from XTS | brief in its own thread, side by side | Claude

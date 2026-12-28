@@ -31,7 +31,7 @@ function QuitDialog() {
   return (
     <AskDialog
       title={`Quit ${brand.product}?`}
-      about={`The app and its database stop. Nothing is mirrored until ${brand.product} is opened again.`}
+      about={`The app and its database stop. Nothing is mirrored, exits included, until someone opens ${brand.product} again and presses Start.`}
       action="Quit"
       keep="Keep running"
       onAction={engine.quit}

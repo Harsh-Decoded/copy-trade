@@ -16,6 +16,7 @@ use crate::view::{AboutView, AppStateView, about_view};
 pub mod accounts;
 pub mod market_data;
 pub mod master;
+pub mod mirroring;
 pub mod users;
 
 /// Remembers and tells the window that the session ended when the engine says so.

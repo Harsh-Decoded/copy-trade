@@ -5,6 +5,7 @@ import { PlusIcon } from 'lucide-react'
 import { markTone, StateBadge } from '@/components/app/badges'
 import { PlainMark } from '@/components/app/broker-key'
 import { AppButton } from '@/components/app/button'
+import { AskDialog } from '@/components/app/dialog'
 import { Banner, Refusal } from '@/components/app/note'
 import { Num } from '@/components/app/numbers'
 import { Loading, Nothing, PageHead, Panel, TitledPanel } from '@/components/app/page'
@@ -14,6 +15,7 @@ import { useSubmit } from '@/hooks/use-submit'
 import { useToday } from '@/hooks/use-today'
 import { engine } from '@/lib/engine/api'
 import { useCanSave, useMe } from '@/lib/engine/live'
+import { mirroringQuery } from '@/lib/engine/mirroring'
 import { accountsQuery, mastersQuery } from '@/lib/engine/queries'
 import type { AccountsNotice, AccountsView, ClientView, LogInView, MasterView } from '@/lib/engine/types'
 import { count, fmtDayTime, fmtHm, fmtTime, istDay, rupees } from '@/lib/format'
@@ -120,8 +122,13 @@ function Clients({ clients, masters, maySet, onOpen }: { clients: ClientView[]; 
   const canSave = useCanSave()
   const [text, setText] = useState('')
   const found = findClients(clients, text)
-  const flip = (client: ClientView, on: boolean) =>
+  const results = useQuery(mirroringQuery).data?.clients
+  const holds = (client: ClientView) => results?.find((r) => r.id === client.id)?.holds ?? 0
+  const [turningOff, setTurningOff] = useState<ClientView | null>(null)
+  const flip = (client: ClientView, on: boolean) => {
+    if (!on && holds(client) > 0) return setTurningOff(client)
     void engine.switchClient(client.id, on).catch((e: unknown) => toastFailure(`${client.name} was not switched ${on ? 'on' : 'off'}`, e))
+  }
   const columns: Column<ClientView>[] = [
     { id: 'client', head: 'Client', cell: (c) => <Two first={c.name} second={c.account} /> },
     {
@@ -174,6 +181,16 @@ function Clients({ clients, masters, maySet, onOpen }: { clients: ClientView[]; 
           )}
         </section>
       ))}
+      {turningOff && (
+        <AskDialog
+          title={`Switch off ${turningOff.name}?`}
+          about={`This client holds ${count(holds(turningOff), 'position')} from this app. When its master closes them, nothing is sent for this client any more.`}
+          action="Switch off"
+          width={520}
+          onAction={() => engine.switchClient(turningOff.id, false)}
+          onClose={() => setTurningOff(null)}
+        />
+      )}
       {found.length === 0 && (clients.length > 0 || masters.length === 0) && <Nothing>{clients.length > 0 ? 'No client has these words.' : 'No client yet.'}</Nothing>}
     </TitledPanel>
   )
@@ -247,7 +264,7 @@ export function AccountsPage() {
   }
   return (
     <>
-      <PageHead title="Accounts" about="The client accounts, and the XTS log ins they trade through. Nothing is sent to a client yet.">
+      <PageHead title="Accounts" about="The client accounts, and the XTS log ins they trade through.">
         {isSetUp && may && (
           <>
             <AppButton busy={all.busy && pressed === 'in'} disabled={!canSave || all.busy} onClick={() => press('in')}>

@@ -3,6 +3,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use engine::mirroring::{Door, Run};
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, CloseRequestApi, Emitter, Manager};
@@ -21,6 +22,8 @@ const QUIT: &str = "tray.quit";
 /// Managed state: whether the icon exists, and whether the first close to it has been told.
 pub struct Tray {
     icon: Option<TrayIcon>,
+    /// The line of the menu that says whether mirroring runs.
+    mirroring: Option<MenuItem<tauri::Wry>>,
     product: String,
     told: AtomicBool,
 }
@@ -33,19 +36,21 @@ impl std::fmt::Debug for Tray {
 
 /// Without an icon the app still runs; closing the window then asks to quit.
 pub fn build(app: &AppHandle, product: &str) -> Tray {
-    let icon = build_icon(app, product)
+    let (icon, mirroring) = build_icon(app, product)
         .inspect_err(|e| tracing::warn!(event = "tray.unavailable", error = %e, "No icon near the clock"))
-        .ok();
-    Tray { icon, product: product.to_owned(), told: AtomicBool::new(false) }
+        .ok()
+        .unzip();
+    Tray { icon, mirroring, product: product.to_owned(), told: AtomicBool::new(false) }
 }
 
-fn build_icon(app: &AppHandle, product: &str) -> tauri::Result<TrayIcon> {
+fn build_icon(app: &AppHandle, product: &str) -> tauri::Result<(TrayIcon, MenuItem<tauri::Wry>)> {
+    let mirroring = MenuItem::new(app, mirroring_words(Run::Stopped), false, None::<&str>)?;
     let title = format!("{product}, TEST");
     let menu = Menu::with_items(
         app,
         &[
             &MenuItem::new(app, &title, false, None::<&str>)?,
-            &MenuItem::new(app, "Mirroring is stopped", false, None::<&str>)?,
+            &mirroring,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, OPEN, format!("Open {product}"), true, None::<&str>)?,
             &MenuItem::with_id(app, LOGS, "Open log folder", true, None::<&str>)?,
@@ -66,7 +71,40 @@ fn build_icon(app: &AppHandle, product: &str) -> tauri::Result<TrayIcon> {
     if let Some(image) = app.default_window_icon() {
         builder = builder.icon(image.clone());
     }
-    builder.build(app)
+    Ok((builder.build(app)?, mirroring))
+}
+
+fn mirroring_words(run: Run) -> &'static str {
+    match run {
+        Run::Stopped => "Mirroring is stopped",
+        Run::Running => "Mirroring is running",
+        Run::Paused => "Mirroring is paused",
+    }
+}
+
+/// Says in the menu and under the pointer whether mirroring runs.
+pub fn show_mirroring(app: &AppHandle, door: Door) {
+    let tray = app.state::<Tray>();
+    let (Some(icon), Some(line)) = (&tray.icon, &tray.mirroring) else { return };
+    let words = mirroring_words(door.run);
+    let shown = line
+        .set_text(words)
+        .and_then(|()| icon.set_tooltip(Some(format!("{}, {}. {words}", tray.product, door.mode.words()))));
+    if let Err(e) = shown {
+        tracing::warn!(event = "tray.not_changed", error = %e, "The icon near the clock could not be changed");
+    }
+}
+
+/// A message of Windows about a problem. Its sound comes with it; a sound without a message is played by the window.
+pub fn alert(app: &AppHandle, words: &str, plays_sound: bool) {
+    let mut message =
+        app.notification().builder().title(words).body("The list of problems says what to do: Logs and actions.");
+    if plays_sound {
+        message = message.sound("Default");
+    }
+    if let Err(e) = message.show() {
+        tracing::warn!(event = "ui.notification_failed", error = %e, "Could not show a message of Windows");
+    }
 }
 
 fn on_menu(app: &AppHandle, event: MenuEvent) {

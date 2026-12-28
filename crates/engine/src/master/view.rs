@@ -44,8 +44,8 @@ pub struct MasterView {
     pub lines_not_read: i64,
     /// The newest thing that was read, for the line at the bottom.
     pub latest: Option<Latest>,
-    /// Rule 16. Mirroring comes in part 5; until then nothing stands in the way.
-    pub can_change_master: bool,
+    /// Rule 16: why another account cannot become this master now. Filled in with the list of all masters.
+    pub in_the_way: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -226,7 +226,7 @@ pub(super) fn master(state: &State, now: &Now<'_>) -> MasterView {
         trades_today: counted.iter().filter(|one| one.trade.trade.at.date() == today).count(),
         lines_not_read,
         latest: latest(state, &counted),
-        can_change_master: !state.sources.is_empty(),
+        in_the_way: None,
         notices,
     }
 }

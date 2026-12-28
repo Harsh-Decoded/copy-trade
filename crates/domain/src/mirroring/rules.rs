@@ -40,7 +40,7 @@ pub enum BadRule {
     OpeningOrders,
     #[error("Use 5 to 300 seconds.")]
     EntryWaits,
-    #[error("Use a time from 09:15 to 15:30.")]
+    #[error("Use a time from 09:15 to 15:45.")]
     IntradayStop,
 }
 
@@ -63,7 +63,7 @@ impl MirrorRules {
     }
 
     pub fn check_intraday_stop(time: Time) -> Result<Time, BadRule> {
-        let (first, last) = (Time::constant(9, 15, 0, 0), Time::constant(15, 30, 0, 0));
+        let (first, last) = (Time::constant(9, 15, 0, 0), Time::constant(15, 45, 0, 0));
         if (first..=last).contains(&time) { Ok(time) } else { Err(BadRule::IntradayStop) }
     }
 }
@@ -119,6 +119,6 @@ mod tests {
         assert_eq!(MirrorRules::check_entry_waits(5), Ok(Duration::from_secs(5)));
         assert_eq!(MirrorRules::check_entry_waits(301), Err(BadRule::EntryWaits));
         assert!(MirrorRules::check_intraday_stop(Time::constant(15, 14, 0, 0)).is_ok());
-        assert_eq!(MirrorRules::check_intraday_stop(Time::constant(15, 31, 0, 0)), Err(BadRule::IntradayStop));
+        assert_eq!(MirrorRules::check_intraday_stop(Time::constant(15, 46, 0, 0)), Err(BadRule::IntradayStop));
     }
 }

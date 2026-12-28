@@ -51,6 +51,7 @@ async function waitFor(what, check, ms = WAIT_MS) {
     }
     await sleep(50)
   }
+  if (browser) await picture('failed').catch(() => {})
   throw new Error(`timed out after ${ms} ms waiting for ${what}${last ? ` (last error: ${last.message})` : ''}`)
 }
 
@@ -80,6 +81,7 @@ function webdriver(port) {
     click: async (xpath) => call('POST', `/session/${session}/element/${await element(xpath)}/click`, {}),
     type: async (xpath, text) => call('POST', `/session/${session}/element/${await element(xpath)}/value`, { text }),
     clear: async (xpath) => call('POST', `/session/${session}/element/${await element(xpath)}/clear`, {}),
+    picture: () => call('GET', `/session/${session}/screenshot`),
     async stop() {
       if (session) await call('DELETE', `/session/${session}`).catch(() => {})
       session = null
@@ -99,7 +101,8 @@ let xts
 let broker
 
 const field = (label) => `//*[@data-slot='field'][.//label[normalize-space()='${label}']]//input`
-const button = (words) => `//button[normalize-space()='${words}' and not(@disabled)]`
+/** Not one in a dialog that is still closing: a press there does nothing. */
+const button = (words) => `//button[normalize-space()='${words}' and not(@disabled) and not(ancestor::*[@data-closed])]`
 const pageText = () => browser.script('return document.body.innerText')
 const see = (words) =>
   waitFor(`“${words}” on the page`, async () => {
@@ -110,10 +113,27 @@ const see = (words) =>
   })
 /** Presses it as soon as it is there and can be pressed. */
 const press = (words) => waitFor(`the button “${words}”`, () => browser.click(button(words)).then(() => true))
+/** Leaves the dialog in front. One that is still sliding in moves its buttons, and a press can miss. */
+async function cancel() {
+  const front = () => browser.script("return [...document.querySelectorAll('[role=dialog]:not([data-closed])')].at(-1)?.querySelector('h2')?.innerText ?? ''")
+  const left = await front()
+  await waitFor(`the closed dialog “${left}”`, async () => {
+    if ((await front()) !== left) return true
+    await browser.click(`(${button('Cancel')})[last()]`)
+    await sleep(100)
+  })
+}
 const openPage = (name) => waitFor(`the page ${name}`, () => browser.click(`//nav//a[normalize-space()='${name}']`).then(() => true))
 async function fill(label, text) {
   await waitFor(`the field “${label}”`, () => browser.clear(field(label)).then(() => true))
   await browser.type(field(label), text)
+}
+/** Keeps a picture of the window for the papers, when E2E_PICTURES names a folder. */
+async function picture(name) {
+  if (!process.env.E2E_PICTURES) return
+  // A dialog or a panel that is still sliding in is not a picture of the page.
+  await sleep(400)
+  writeFileSync(join(process.env.E2E_PICTURES, `${name}.png`), await browser.picture(), 'base64')
 }
 async function logIn(id, password) {
   await see('Forgot your password?')
@@ -212,9 +232,9 @@ test('the first start asks for the first admin, who then sees the Dashboard', as
   await fill('Password again', ADMIN.password)
   await press('Create admin and log in')
   await see('1 user, 1 of them admin')
+  await see('Mirroring is stopped')
   const text = await see(new RegExp(`Latest\\s+\\d\\d:\\d\\d:\\d\\d IST · ${ADMIN.name}`))
   assert.match(text, /TEST/)
-  assert.match(text, /Mirroring is stopped\. Nothing is sent to any client\./)
 })
 
 test('the admin adds a user; the last admin cannot be deleted', async () => {
@@ -236,8 +256,8 @@ test('the admin adds a user; the last admin cannot be deleted', async () => {
   await see(`Delete ${ADMIN.id}?`)
   await press('Delete user')
   await see('This was not done')
-  await press('Cancel')
-  await press('Cancel')
+  await cancel()
+  await cancel()
   // The keyboard is back where it was before the two dialogs.
   await waitFor('the focus', () => browser.script(`return document.activeElement.ariaLabel === 'Change ${ADMIN.id}'`))
   assert.equal((await rows('Users')).length, 2)
@@ -336,7 +356,7 @@ test('a second master stands beside the first one, and one without clients can b
   await press('Save and start reading')
   // Back in the form, beside the account code.
   await see('TESTM1 is already the master Dealer.')
-  await press('Cancel')
+  await cancel()
   await press('Name or delete')
   await press('Delete')
   await press('Delete the master')
@@ -380,6 +400,9 @@ test('a log in is saved after a test that worked, and a client after the broker 
   await waitFor('the client on', () => isOn('Mirror for Meera Iyer'))
 })
 
+/** A contract that is in the contract list, once there is one. */
+let listedContract
+
 test('Market Data gives the contract list and live prices of what the master holds', async (t) => {
   await openPage('Market Data')
   await see('Market Data is not set up')
@@ -410,12 +433,96 @@ test('Market Data gives the contract list and live prices of what the master hol
   const listed = await waitFor('the found contract', async () => (await rows('Contracts')).find(([name]) => /^NIFTY .* 26000 CE$/.test(name)))
   const [day, month, year] = listed[2].split(' ')
   const contract = { expiry: `${day.padStart(2, '0')}${month.toUpperCase()}${year}`, strike: 26000, type: 'CE', id: listed[6].replaceAll(',', '') }
-  appendFileSync(join(tradeFolder, 'NSEFO', ist().name), trade({ number: 5, side: 'buy', units: 65, contract }))
+  listedContract = { name: listed[0], ...contract }
+  masterTrades(5, 'buy', 65)
 
   await openPage('Market Data')
   const price = await waitFor('the live price', async () => (await rows('Live prices')).find(([name, , , , , , , state]) => name === listed[0] && state === 'Live'))
   assert.equal(price[2], '+65')
   assert.match(price[3], /^[\d,]+\.\d\d$/)
+})
+
+/** The dealer software writes one more trade of the master in the contract of the list. */
+const masterTrades = (number, side, units) =>
+  appendFileSync(join(tradeFolder, 'NSEFO', ist().name), trade({ number, side, units, contract: listedContract }))
+
+test('mirroring in TEST: a client gets the trades of its master, and a pause is told', async (t) => {
+  if (!listedContract) return t.skip('nothing can be mirrored without a contract list of today')
+  await openPage('Dashboard')
+  await see('Stopped. The trades of the masters are counted, nothing is mirrored.')
+  await press('Start')
+  const asked = await see('Start mirroring in TEST?')
+  assert.match(asked, /The masters already hold 2 positions/)
+  await picture('Start')
+  await press('Start in TEST')
+  await see('TEST: orders are pretend, nothing goes to the broker. Running since')
+
+  // What the master held before the start is not mirrored; what it opens after it was flat is.
+  const newest = async () => (await rows('Latest master trades'))[0]?.slice(1).join(' ')
+  masterTrades(6, 'sell', 65)
+  await waitFor('the exit of the master', async () => /^SELL\s+65 .* No orders$/.test(await newest()))
+  masterTrades(7, 'buy', 130)
+  await waitFor('the filled trade', async () => /^BUY\s+130 .* 1 filled$/.test(await newest()))
+  const [client] = await rows('Result today')
+  assert.match(client[0], /^Meera Iyer/)
+  assert.match(client[2], /^Same/)
+  await picture('Dashboard')
+
+  await openPage('Orders')
+  const [bought, sold] = await waitFor('the trades', async () => {
+    const all = await rows('What each client received')
+    return all.length > 1 ? all : null
+  })
+  assert.match(bought[2], /^130\s+Filled/)
+  assert.match(sold[2], /^No order/)
+  await picture('Orders')
+  await browser.click("//table[@aria-label='What each client received']/tbody/tr[1]//button")
+  assert.match(await see('Pretend order: buy 130, limit'), /Filled 130 at/)
+  await picture('One-trade')
+  await press('Close')
+
+  await press('Pause')
+  await see('Pause mirroring?')
+  await picture('Pause')
+  await press('Pause now')
+  await see('Mirroring is paused')
+  masterTrades(8, 'sell', 130)
+  await waitFor('the exit that was not sent', async () => (await rows('What each client received'))[0]?.[2]?.includes('Left open'))
+  await openPage('Dashboard')
+  await see('Mirroring is paused: exits are not sent either')
+  await waitFor('the bell', () => browser.click("//button[@aria-label='1 open problem']").then(() => true))
+  await picture('Bell')
+  await waitFor('the way to all problems', () => browser.click("//a[normalize-space()='All problems']").then(() => true))
+  await waitFor('the problem', async () => (await rows('Problems')).length === 1)
+  await picture('Problems')
+  await press('Resume')
+  await press('Resume now')
+  await see('Mirroring is running')
+
+  // A client that holds something is not switched off by a slip.
+  await openPage('Dashboard')
+  masterTrades(9, 'buy', 65)
+  await waitFor('the next filled trade', async () => /^BUY\s+65 .* 1 filled$/.test(await newest()))
+  await openPage('Accounts')
+  await browser.click("//*[@role='switch'][@aria-label='Mirror for Meera Iyer']")
+  await see('Switch off Meera Iyer?')
+  await cancel()
+  await waitFor('the client still on', () => isOn('Mirror for Meera Iyer'))
+  await openPage('Dashboard')
+  await press('Stop')
+  await press('Stop now')
+  await see('Mirroring is stopped')
+})
+
+test('the rules of the orders are changed on Settings', async () => {
+  await openPage('Settings')
+  await fill('Limit, percent past the last price', '200')
+  await press('Save')
+  await see('Use 0.1 to 10 percent with at most two decimals.')
+  await fill('Limit, percent past the last price', '3')
+  await press('Save')
+  await waitFor('the saved rules', () => browser.script(`return [...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Undo changes' && b.disabled)`))
+  await picture('Settings')
 })
 
 test('five wrong passwords lock the user, and an admin unlocks', async () => {
@@ -448,9 +555,9 @@ test('the user chooses an own password at the first log in, and does not see Use
   await fill('New password again', USER.own)
   await press('Save and open the app')
   // The admin left Users open; everyone starts on the Dashboard.
-  await see('Getting ready')
+  await see('Result today')
   const pages = await browser.script("return [...document.querySelectorAll('nav a')].map((a) => a.innerText.trim())")
-  assert.deepEqual(pages, ['Dashboard', 'Logs and actions', 'Accounts', 'Master source', 'Market Data', 'Instruments'])
+  assert.deepEqual(pages, ['Dashboard', 'Orders', 'Logs and actions', 'Accounts', 'Master source', 'Market Data', 'Instruments', 'Settings'])
 
   const buttonsOn = async () => browser.script("return [...document.querySelectorAll('main button')].map((b) => b.innerText.trim()).filter(Boolean)")
   await openPage('Accounts')
@@ -466,6 +573,7 @@ test('the user chooses an own password at the first log in, and does not see Use
 
 test('every action is in the records, and no password is anywhere', async () => {
   await openPage('Logs and actions')
+  await waitFor('the Actions tab', () => browser.click("//*[@role='tab'][normalize-space()='Actions']").then(() => true))
   const actions = await waitFor('the actions', async () => {
     const all = await rows('Actions')
     return all.length > 0 ? all : null
@@ -487,6 +595,8 @@ test('every action is in the records, and no password is anywhere', async () => 
     `${ADMIN.id}: Added a client: Done`,
     `${ADMIN.id}: Switched on a client: Done`,
     `${ADMIN.id}: Changed the Market Data log in: Done`,
+    ...(listedContract ? ['Started mirroring', 'Paused mirroring', 'Resumed mirroring', 'Stopped mirroring'].map((what) => `${ADMIN.id}: ${what}: Done`) : []),
+    `${ADMIN.id}: Changed the rules of mirroring: Done`,
     `${USER.id}: Log in refused: Refused`,
     `${ADMIN.id}: Unlocked a user: Done`,
     `${USER.id}: Chose an own password: Done`,

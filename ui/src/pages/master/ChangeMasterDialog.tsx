@@ -28,7 +28,7 @@ export function ChangeMasterDialog({ master, onClose }: { master: MasterView; on
     versions: Object.fromEntries(sources.map((source) => [source.kind, source.version])),
   }
   const { lines, button } = changeWords(sources, accounts)
-  const canPress = canSave && master.can_change_master && lines.length > 0
+  const canPress = canSave && !master.in_the_way && lines.length > 0
   const testRead = () => run(async () => setReads(await engine.testReadChange(master.id, change)))
   const save = async () => {
     if (!canPress) return
@@ -64,13 +64,13 @@ export function ChangeMasterDialog({ master, onClose }: { master: MasterView; on
         </>
       }
     >
-      {master.can_change_master ? (
-        <Banner tone="ok" title="The master can be changed now">
-          Mirroring is stopped and no client holds a position.
+      {master.in_the_way ? (
+        <Banner tone="warning" title="The master cannot be changed now">
+          {master.in_the_way}
         </Banner>
       ) : (
-        <Banner tone="warning" title="The master cannot be changed now">
-          Stop mirroring and close every client’s positions first.
+        <Banner tone="ok" title="The master can be changed now">
+          Mirroring is stopped and no client holds a position of it.
         </Banner>
       )}
       <Refusal error={refusal} title="The master was not changed" />

@@ -63,10 +63,30 @@ export function AppDialog({
   )
 }
 
+/** A panel at the right edge for something long that belongs to one line of the page behind it. */
+export function SidePanel({ title, about, onClose, children }: { title: string; about: ReactNode; onClose: () => void; children: ReactNode }) {
+  useReturnFocus()
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        finalFocus={false}
+        className="top-0 right-0 left-auto h-dvh w-[560px] max-w-full translate-x-0 translate-y-0 content-start gap-3 overflow-y-auto rounded-none p-5 sm:max-w-full data-closed:zoom-out-100 data-open:zoom-in-100"
+      >
+        <DialogHeader className="gap-0.5 pr-8">
+          <DialogTitle className="text-base leading-[22px] font-semibold">{title}</DialogTitle>
+          <DialogDescription>{about}</DialogDescription>
+        </DialogHeader>
+        {children}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 export function AskDialog({
   title,
   about,
   action,
+  kind = 'danger',
   keep = 'Cancel',
   onAction,
   onClose,
@@ -76,6 +96,8 @@ export function AskDialog({
   title: string
   about: ReactNode
   action: string
+  /** Red unless it takes nothing away. */
+  kind?: 'danger' | 'primary'
   keep?: string
   onAction: () => Promise<unknown>
   onClose: () => void
@@ -98,7 +120,7 @@ export function AskDialog({
           <AppButton disabled={busy} onClick={onClose}>
             {keep}
           </AppButton>
-          <AppButton kind="danger" busy={busy} onClick={() => void act()}>
+          <AppButton kind={kind} busy={busy} onClick={() => void act()}>
             {action}
           </AppButton>
         </>

@@ -10,7 +10,8 @@ Plan and part 1 (Base) approved 2026-12-28. Part 1 built the same day; its state
 Windows are in TASK_TRACKER.txt and the last PROGRESS_LOG.txt entry. Part 2 (mirroring rules) and part 3 (master trade
 files) and part 4 (accounts, prices, contract list) approved and built and pushed 2026-12-28 (the repository is
 public on purpose, decision 0031).
-The app logs in to XTS and reads; it cannot send an order. Parts 5 to 10 follow without an approval first (decision 0032);
+Part 5 (mirroring in TEST with pretend orders, and its screens) built 2026-12-28; whole market days as tests are still to come.
+The app logs in to XTS and reads; it cannot send an order to a broker. Parts 5 to 10 follow without an approval first (decision 0032);
 7, 8 and 9 are made side by side in threads of their own.
 
 STACK
@@ -20,7 +21,7 @@ of AlgoTrade 0.3.7 (window, tray, start check, own database, logs, installer); c
 
 ARCHITECTURE
 crates/domain     pure rules: user IDs, passwords, rights and who may do what, Indian time; mirroring/ says what each
-                  client buys or sells (brief of part 2; no caller before part 5); the reading of a trade file line
+                  client buys or sells (brief of part 2); the reading of a trade file line
 crates/engine     users, sessions, the permission gate, the record of actions, log reading, health, own database, start-up;
                   brokers/xts the calls to XTS (docs/xts/XTS_NOTES.txt); accounts/ log ins, clients, funds; market_data/
                   prices and the daily contract list; masters.rs the

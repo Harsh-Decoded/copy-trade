@@ -86,6 +86,12 @@ const DONE: Record<string, (subject: string) => string> = {
   market_data_logged_in: () => 'logged in to Market Data',
   market_data_logged_out: () => 'logged out of Market Data',
   contracts_loaded: () => 'loaded the contract list',
+  mirroring_started: () => 'started mirroring',
+  mirroring_paused: () => 'paused mirroring',
+  mirroring_resumed: () => 'resumed mirroring',
+  mirroring_stopped: () => 'stopped mirroring',
+  mirror_rules_changed: () => 'changed the rules of mirroring',
+  problem_done: () => 'marked a problem as done',
   admin_password_reset: (user) => `reset the password of ${user}`,
 }
 

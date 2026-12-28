@@ -5,6 +5,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { listen } from '@tauri-apps/api/event'
 import { colours } from '../colours'
 import { toMs } from '../format'
+import { playAlert } from '../sound'
 import { createStore, useStore } from '../store'
 import { engine } from './api'
 import type { AppState, DatabaseHealth, EngineEvent, Me } from './types'
@@ -66,6 +67,7 @@ function onEvent(event: EngineEvent) {
       return
     case 'accounts_changed':
       void queries.invalidateQueries({ queryKey: ['accounts'] })
+      void queries.invalidateQueries({ queryKey: ['mirroring', 'dashboard'] })
       return
     case 'market_data_changed':
       void queries.invalidateQueries({ queryKey: ['market-data'] })
@@ -73,6 +75,20 @@ function onEvent(event: EngineEvent) {
       return
     case 'prices_changed':
       void queries.invalidateQueries({ queryKey: ['market-data'] })
+      void queries.invalidateQueries({ queryKey: ['mirroring', 'dashboard'] })
+      return
+    case 'mirroring_changed':
+      void queries.invalidateQueries({ queryKey: ['mirroring'] })
+      // Whether a master can be changed.
+      void queries.invalidateQueries({ queryKey: ['master', 'overview'] })
+      return
+    case 'problems_changed':
+      void queries.invalidateQueries({ queryKey: ['problems'] })
+      void queries.invalidateQueries({ queryKey: ['mirroring', 'dashboard'] })
+      return
+    case 'alert':
+      // The message of Windows brings its own sound.
+      if (event.plays_sound && !event.shows_message) playAlert()
   }
 }
 

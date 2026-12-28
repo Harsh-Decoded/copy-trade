@@ -1,0 +1,32 @@
+DECISION 0036: TEST mirroring: how a pretend order fills, what is told, one new library
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Claude, on Smit's standing word of 2026-12-28 18:26 UTC (decision 0032). Each point can still be changed.
+
+DECISION:
+1. A pretend order fills at once and whole: a buy at the best seller, a sale at the best buyer, else at the last price known,
+   else at the master's price. So TEST shows sizes, rules and speed, not whether a real order would have filled.
+2. What a client was to hold and what was filled are two numbers of one position (client_position). The master is part of the
+   position, so a client could later follow two masters (0035).
+3. An order is written before it is sent, and a state of its own says "sent". After a power cut nothing is sent a second time.
+4. What a person must know is a problem with a name, details and what to do. It stays until a person marks it as done or its
+   cause is gone. The message of Windows shows only the name of the problem.
+5. tauri-plugin-notification shows the message of Windows (MIT or Apache-2.0, made by the Tauri project, the same line as the
+   shell). The sound without a message is made by the window itself.
+6. The market is open from 09:15 to 15:45: futures and options trade until 15:45 since 2026-12-07; contracts that expire that day
+   stop at 15:30, and so does continuous trading of shares.
+
+OPTIONS CONSIDERED:
+- Filling a pretend order only when the price crosses its limit: closer to LIVE, but a missing price would leave clients behind
+  for a reason that LIVE would not have. LIVE itself (part 6) deals with orders that do not fill.
+- A message with the client's name: shown on a locked screen it tells too much.
+
+CONSEQUENCES:
+Results in TEST are a little better than in LIVE: no order waits, no order is refused.
+
+SOURCES FOR 6:
+https://www.kotakneo.com/news/regulations/nse-new-closing-auction-and-f-and-o-trading-rules-from-7-december/
+https://freepressjournal.in/business/nse-extends-fo-trading-till-345-pm-for-most-contracts-new-settlement-rules-take-effect
+
+REVISIT WHEN:
+Whole market days are compared with the Python OneTrade (Q-2).

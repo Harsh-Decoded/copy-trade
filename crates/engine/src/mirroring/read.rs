@@ -13,11 +13,12 @@ use sqlx::{PgPool, Row};
 use super::problems_of::LEFT_OPEN;
 use super::store::moment;
 use super::view::DayView;
-use crate::platform::codes::{read_contract, read_product, read_segment};
+use crate::platform::codes::{read_contract, read_product, read_segment, unreadable};
 use crate::platform::config::Mode;
 
 pub(super) struct StepRow {
     pub id: i64,
+    pub mode: Mode,
     pub master: String,
     pub contract: String,
     pub segment: &'static str,
@@ -76,6 +77,7 @@ fn step(row: &PgRow) -> Result<StepRow, sqlx::Error> {
     let segment = read_segment(row.try_get("segment")?)?;
     Ok(StepRow {
         id: row.try_get("step_id")?,
+        mode: Mode::parse(row.try_get("mode")?).ok_or_else(|| unreadable("mode"))?,
         master: row.try_get("master")?,
         contract: read_contract(row, segment)?.to_string(),
         segment: segment.words(),
@@ -90,7 +92,7 @@ fn step(row: &PgRow) -> Result<StepRow, sqlx::Error> {
     })
 }
 
-const STEP_COLUMNS: &str = "SELECT s.step_id, m.name AS master, s.segment::text AS segment, s.symbol, s.series, s.expiry, \
+const STEP_COLUMNS: &str = "SELECT s.step_id, s.mode::text AS mode, m.name AS master, s.segment::text AS segment, s.symbol, s.series, s.expiry, \
      s.strike, s.option_type::text AS option_type, s.product::text AS product, s.bought, s.sold, s.units_before, \
      s.units_after, s.price, s.traded_at, s.read_at FROM master_step s JOIN master m USING (master_id)";
 

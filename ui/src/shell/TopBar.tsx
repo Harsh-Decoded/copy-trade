@@ -1,6 +1,8 @@
 import { ChevronDownIcon, CircleCheckIcon, CircleMinusIcon, CircleXIcon, InfoIcon, KeyRoundIcon, LogOutIcon, SunIcon, TriangleAlertIcon } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
-import { ModeBadge } from '@/components/app/badges'
+import { ModeBadge, StateBadge } from '@/components/app/badges'
+import { RunButtons } from '@/components/run/RunButtons'
+import { RUN } from '@/components/run/words'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,11 +18,13 @@ import {
 import { COLOURS } from '@/lib/colours'
 import { engine } from '@/lib/engine/api'
 import { useCanSave, useDatabase, useMe } from '@/lib/engine/live'
+import { runQuery } from '@/lib/engine/mirroring'
 import { accountsQuery, marketDataQuery, mastersQuery } from '@/lib/engine/queries'
 import type { Colours } from '@/lib/engine/types'
 import { initials, rightWords, xtsLight } from '@/lib/engine/words'
 import { toastFailure } from '@/lib/toast'
 import { cn } from '@/lib/utils'
+import { Bell } from './Bell'
 import type { OpenDialog } from './Frame'
 
 const LIGHT = {
@@ -100,15 +104,20 @@ export function TopBar({ onOpen }: { onOpen: (dialog: OpenDialog) => void }) {
   const database = useDatabase()
   const up = database?.state === 'up'
   const master = useQuery(mastersQuery).data
+  const run = useQuery(runQuery).data?.run
   const xts = xtsLight(useQuery(accountsQuery).data, useQuery(marketDataQuery).data)
   return (
     <header className="flex min-h-11 flex-wrap items-center gap-x-2.5 gap-y-1.5 pr-2.5 pl-1">
       <span className="text-2xs text-muted-foreground">{master?.title ?? 'No master set yet'}</span>
       <div className="ml-auto flex flex-wrap items-center gap-x-2 gap-y-1">
+        {run && <StateBadge tone={RUN[run].tone}>Mirroring is {RUN[run].words.toLowerCase()}</StateBadge>}
+        <RunButtons run={run} size="small" only={['pause', 'resume']} />
+        <span className="h-5 w-px bg-border" />
         <Light name="Master" state={master?.light.light ?? 'none'} words={master?.light.words ?? 'not known'} />
         <Light name="XTS" state={xts.light} words={xts.words} />
         <Light name="Database" state={up ? 'ok' : 'bad'} words={up ? 'up' : 'stopped'} />
         <ModeBadge />
+        <Bell />
         <span className="h-5 w-px bg-border" />
         <YourMenu onOpen={onOpen} />
       </div>

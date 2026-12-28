@@ -3,7 +3,7 @@
 
 mod support;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -17,7 +17,7 @@ use engine::accounts::forms::{ClientDraft, LogInDraft, RoundingChoice, SizeKind}
 use engine::clock::Clock;
 use engine::market_data::{FeedDraft, FeedTest};
 use engine::master::view::Notice;
-use engine::master::{Choice, Decision};
+use engine::master::{Choice, Decision, MasterChange};
 use engine::mirroring::view::{DashboardView, OrdersQuery, OrdersView, StepLine};
 use engine::mirroring::{Mirroring, RulesDraft, Run};
 use engine::problem::Problem;
@@ -343,6 +343,19 @@ async fn rule_3_what_the_master_held_before_the_start_is_not_mirrored_until_it_i
 }
 
 #[tokio::test]
+async fn rule_3_a_trade_in_the_second_of_the_start_is_mirrored() {
+    let mut floor = Floor::new(&[KIRAN]).await;
+    // The file writes the trade without the part of the second at which the start was pressed.
+    floor.app.clock.advance(Duration::from_millis(400));
+    floor.mirroring().start(floor.asha).await.unwrap();
+    let line = floor.line(26000, 65);
+    floor.write(&line);
+    floor.until_read().await;
+    assert_eq!(floor.positions().await, [held("Kiran Rao", 26000, 65)]);
+    floor.end().await;
+}
+
+#[tokio::test]
 async fn rule_4_a_pause_sends_nothing_and_nothing_is_sent_for_it_later() {
     let mut floor = Floor::running(&[KIRAN, MEERA]).await;
     floor.trade(26000, 65).await;
@@ -528,6 +541,28 @@ async fn a_client_goes_to_another_master_only_while_it_holds_nothing() {
     floor.trade(26000, 65).await;
     assert!(floor.positions().await.iter().all(|one| one.held == 0), "{:?}", floor.positions().await);
     assert!(floor.newest().await.is_empty(), "the first master has no client any more");
+    floor.end().await;
+}
+
+#[tokio::test]
+async fn another_account_becomes_the_master_only_while_mirroring_is_stopped_and_nobody_holds_anything() {
+    let mut floor = Floor::running(&[KIRAN]).await;
+    let change = MasterChange {
+        accounts: BTreeMap::from([(FileKind::Xts, "TESTM2".to_owned())]),
+        count_from: domain::ist::ist_day(floor.app.clock.now()),
+        versions: BTreeMap::from([(FileKind::Xts, 1)]),
+    };
+    let master = floor.app.master(floor.asha).await;
+    let in_the_way = async |floor: &Floor| {
+        let words = floor.app.engine.masters().overview(floor.asha).await.unwrap().masters[0].in_the_way;
+        let refused = master.change_master(floor.asha, &change).await.unwrap_err();
+        assert_eq!((refused.code.as_str(), Some(refused.detail.as_str())), ("master.in_use", words));
+        words.unwrap()
+    };
+    floor.trade(26000, 130).await;
+    assert_eq!(in_the_way(&floor).await, "Mirroring is running or paused. Stop it first.");
+    floor.mirroring().stop(floor.asha).await.unwrap();
+    assert_eq!(in_the_way(&floor).await, "Clients still hold positions of this master. Close them first.");
     floor.end().await;
 }
 

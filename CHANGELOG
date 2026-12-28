@@ -2,8 +2,14 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
 
 ## Unreleased
 ### Added
-- The mirroring rules: size, rounding, limits, closing before opening, missed trades, splitting and limit price. Nothing uses
-  them yet; they start working with TEST mirroring.
+- Mirroring in TEST: Start looks at everything first, then every client gets the master's trades in its own size as pretend
+  orders at the live prices. Pause, Resume and Stop; after closing the app it is stopped until a person presses Start.
+- The Dashboard shows what mirroring does, the result of each client today and the newest trades of the masters.
+- The page Orders: each trade of a master with what every client received and why not, any earlier day, and the whole path of
+  one trade from the line in the file to the fill.
+- Problems, in plain words with what to do: a list, a bell on every page, a message of Windows and a sound.
+- The page Settings: limit price, brake for opening orders, last time for intraday, and how a person hears of a problem.
+- Size, rounding, limits, closing before opening, missed trades and splitting by freeze quantity, for each client.
 - The page Master source: reads the master's trades from the trade files of the dealer software (XTS and GETS, NSE and BSE F&O,
   NSE cash), five times a second, and shows positions, trades of today and lines that could not be read. Test read before
   saving; a warning when a folder is gone or a file was written again; change of master. The files are only read.
@@ -13,9 +19,10 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
   their size, limits, segments and products. Funds are read once a minute. Every client starts switched off.
 - The pages Market Data and Instruments: live prices of the contracts the master trades, and the contract list of the day with
   lot, freeze quantity and price step.
-- The app cannot send an order yet.
+- The app cannot send an order to a broker yet.
   This version adds tables to the database.
 ### Fixed
+- The market counts as open until 15:45, as futures and options trade since 2026-12-07.
 - Long lists on a page were cut off at the bottom of a small window.
 - The papers name the market hours of NSE F&O up to 15:45.
 

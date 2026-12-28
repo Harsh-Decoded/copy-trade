@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { LogLine, WhoFilter } from '@/lib/engine/types'
-import { detailWords, levelWords, totalWords, whoFilter, whoValue } from './words'
+import { detailWords, doneWords, levelWords, openWords, totalWords, whoFilter, whoValue } from './words'
 
 it('keeps the person filter through the list and back', () => {
   const filters: (WhoFilter | null)[] = [null, { kind: 'system' }, { kind: 'person', user_id: 'asha' }, { kind: 'person', user_id: 'system' }]
@@ -37,4 +37,11 @@ it('names the levels, and shows an unknown one as it is', () => {
   expect(levelWords('WARN')).toEqual({ words: 'Warning', tone: 'warning' })
   expect(levelWords('FATAL')).toEqual({ words: 'FATAL', tone: null })
   expect(levelWords(null).words).toBe('Not known')
+})
+
+it('says who marked a problem as done, or that it was solved by itself', () => {
+  const problem = { id: 1, at: '2026-12-28T04:00:00Z', mark: { light: 'warn', words: 'Low funds' }, title: '', details: null, to_do: '', step_id: null, done_at: '2026-12-28T04:32:11Z', done_by: 'Vikram Shah' } as const
+  expect(doneWords(problem, '2026-12-28')).toBe('Vikram Shah, 10:02:11 IST')
+  expect(doneWords({ ...problem, done_by: null }, '2026-12-29')).toBe('By itself, 28 Dec, 10:02:11 IST')
+  expect([0, 1, 2].map((n) => openWords(n).split('.')[0])).toEqual(['None is open', '1 is open', '2 are open'])
 })

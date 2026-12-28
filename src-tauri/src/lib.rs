@@ -11,7 +11,7 @@ use engine::VersionInfo;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use crate::brand::Brand;
-use crate::commands::{accounts, market_data, master, users};
+use crate::commands::{accounts, market_data, master, mirroring, users};
 use crate::state::{Folders, Shared};
 
 /// The window's first size, as in the approved pictures; it cannot shrink below 1024 × 640.
@@ -111,6 +111,20 @@ pub fn run() {
             market_data::market_data_test,
             market_data::market_data_cancel_test,
             market_data::market_data_save,
+            mirroring::mirroring_now,
+            mirroring::mirroring_dashboard,
+            mirroring::mirroring_orders,
+            mirroring::mirroring_path,
+            mirroring::mirroring_start_check,
+            mirroring::mirroring_start,
+            mirroring::mirroring_pause,
+            mirroring::mirroring_resume,
+            mirroring::mirroring_stop,
+            mirroring::mirroring_rules,
+            mirroring::mirroring_save_rules,
+            mirroring::mirroring_try_alert,
+            mirroring::problems_list,
+            mirroring::problems_mark_done,
         ])
         .setup(move |app| {
             let handle = app.handle();

@@ -51,7 +51,8 @@ export class EngineError extends Error {
 const isProblem = (v: unknown): v is Problem =>
   typeof v === 'object' && v !== null && 'detail' in v && typeof v.detail === 'string' && 'code' in v
 
-async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+/** The commands of a part may stand in a file of their own beside this one. */
+export async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   try {
     return await invoke<T>(command, args)
   } catch (e) {

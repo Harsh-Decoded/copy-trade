@@ -19,6 +19,8 @@ export type Column<Row, Sort extends string = never> = {
   id: string
   /** Empty for a column of buttons. */
   head: string
+  /** A second line in the head, such as the size of a client. */
+  under?: string
   width?: string
   /** Numbers stand at the right. */
   right?: boolean
@@ -40,6 +42,7 @@ export function DataTable<Row, Sort extends string = never>({
   rowKey,
   sort,
   onSort,
+  onRow,
   minWidth = 600,
 }: {
   label: string
@@ -48,6 +51,8 @@ export function DataTable<Row, Sort extends string = never>({
   rowKey: (row: Row) => string | number
   sort?: SortState<Sort>
   onSort?: (by: Sort) => void
+  /** A press anywhere on a row. For the keyboard the row needs a button of its own; its press comes here too. */
+  onRow?: (row: Row) => void
   minWidth?: number
 }) {
   return (
@@ -66,7 +71,10 @@ export function DataTable<Row, Sort extends string = never>({
                 className={cn('h-8 px-4 text-2xs font-medium text-muted-foreground', c.right && 'text-right')}
               >
                 {c.sort === undefined || !onSort ? (
-                  c.head || <span className="sr-only">Buttons</span>
+                  <>
+                    {c.head || <span className="sr-only">Buttons</span>}
+                    {c.under && <div className="font-normal">{c.under}</div>}
+                  </>
                 ) : (
                   <button
                     type="button"
@@ -84,7 +92,7 @@ export function DataTable<Row, Sort extends string = never>({
       </TableHeader>
       <TableBody>
         {rows.map((row) => (
-          <TableRow key={rowKey(row)}>
+          <TableRow key={rowKey(row)} className={cn(onRow && 'cursor-pointer')} onClick={onRow && (() => onRow(row))}>
             {columns.map((c) => (
               <TableCell key={c.id} className={cn('h-9 px-4 py-1.5 whitespace-normal', c.right && 'text-right')}>
                 {c.cell(row)}

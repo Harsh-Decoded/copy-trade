@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import type { Permission } from '@/lib/engine/types'
 
-export type PagePath = '/' | '/logs' | '/accounts' | '/master' | '/market-data' | '/instruments' | '/users'
+export type PagePath = '/' | '/orders' | '/settings' | '/logs' | '/accounts' | '/master' | '/market-data' | '/instruments' | '/users'
 export type Page = { name: string; icon: LucideIcon; path?: PagePath; needs?: Permission }
 
 export const PAGES: { group: string; pages: Page[] }[] = [
@@ -24,7 +24,7 @@ export const PAGES: { group: string; pages: Page[] }[] = [
     pages: [
       { name: 'Dashboard', icon: LayoutDashboardIcon, path: '/' },
       { name: 'Positions', icon: TextAlignStartIcon },
-      { name: 'Orders', icon: ReceiptTextIcon },
+      { name: 'Orders', icon: ReceiptTextIcon, path: '/orders' },
       { name: 'Risk', icon: ShieldAlertIcon },
     ],
   },
@@ -41,7 +41,7 @@ export const PAGES: { group: string; pages: Page[] }[] = [
   {
     group: 'Settings',
     pages: [
-      { name: 'Settings', icon: SlidersHorizontalIcon },
+      { name: 'Settings', icon: SlidersHorizontalIcon, path: '/settings' },
       { name: 'Users', icon: UserIcon, path: '/users', needs: 'manage_users' },
     ],
   },

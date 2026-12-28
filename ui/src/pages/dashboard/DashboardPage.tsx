@@ -1,19 +1,24 @@
-// What the app does right now, what is still needed before it can mirror, and what was done today.
+// What the app does right now, what each client made today, and the newest trades of the masters.
 import type { ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { CircleCheckIcon, CircleMinusIcon } from 'lucide-react'
 import { markTone, StateBadge, type Tone } from '@/components/app/badges'
 import { AppButton } from '@/components/app/button'
-import { Refusal } from '@/components/app/note'
+import { Banner, Refusal } from '@/components/app/note'
+import { Num, Rupees, Units } from '@/components/app/numbers'
 import { Loading, Nothing, PageHead, TitledPanel } from '@/components/app/page'
 import { DataTable, type Column } from '@/components/app/table'
+import { MarkBadge, SideTag, Two } from '@/components/run/parts'
+import { RunButtons } from '@/components/run/RunButtons'
+import { RUN, runNote, runSentence, seconds } from '@/components/run/words'
 import { useToday } from '@/hooks/use-today'
-import { useDatabase, useMe } from '@/lib/engine/live'
-import { accountsQuery, dashboardQuery, marketDataQuery, mastersQuery } from '@/lib/engine/queries'
-import type { ActionRow, Dashboard } from '@/lib/engine/types'
+import { useDatabase } from '@/lib/engine/live'
+import { mirroringQuery, problemsQuery, type ClientResult, type MirroringView, type StepLine } from '@/lib/engine/mirroring'
+import { dashboardQuery, marketDataQuery, mastersQuery } from '@/lib/engine/queries'
+import type { ActionRow } from '@/lib/engine/types'
 import { whoWords } from '@/lib/engine/words'
-import { capital, count, fmtTime } from '@/lib/format'
+import { capital, fmtTime } from '@/lib/format'
+import { GettingReady } from './GettingReady'
 
 function Chip({ name, tone, children }: { name: string; tone: Tone; children: ReactNode }) {
   return (
@@ -24,25 +29,42 @@ function Chip({ name, tone, children }: { name: string; tone: Tone; children: Re
   )
 }
 
-function Step({ done, title, about, end }: { done: boolean; title: string; about: string; end?: ReactNode }) {
-  const Icon = done ? CircleCheckIcon : CircleMinusIcon
-  return (
-    <li className="flex items-center gap-3 border-t px-4 py-2.5">
-      <Icon role="img" aria-label={done ? 'Done' : 'Open'} className={`size-[18px] shrink-0 ${done ? 'text-success' : 'text-muted-foreground'}`} />
-      <div className="min-w-0 flex-1">
-        <strong className="font-medium">{title}</strong>
-        <div className="text-2xs text-muted-foreground">{about}</div>
-      </div>
-      {end}
-    </li>
-  )
-}
+const RESULT: Column<ClientResult>[] = [
+  { id: 'client', head: 'Client', cell: (c) => <Two first={<strong className="font-medium">{c.name}</strong>} second={c.account} /> },
+  { id: 'size', head: 'Size', right: true, cell: (c) => <Num>{c.size}</Num> },
+  { id: 'against', head: 'Against the master', cell: (c) => <Two first={<MarkBadge mark={c.against} />} second={c.master} /> },
+  {
+    id: 'result',
+    head: 'Result',
+    right: true,
+    cell: (c) => <Two first={<Rupees exact={c.total} />} second={c.is_complete ? null : 'a price is missing'} />,
+  },
+]
 
-const usersWords = ({ users, admins }: Dashboard): string =>
-  `${count(users, 'user')}, ${admins} of them ${admins === 1 ? 'admin' : 'admins'}`
+const STEPS: Column<StepLine>[] = [
+  { id: 'time', head: 'Time (IST)', width: '100px', cell: (s) => <Num>{fmtTime(s.traded_at)}</Num> },
+  {
+    id: 'trade',
+    head: 'Trade',
+    cell: (s) => (
+      <>
+        <SideTag side={s.side} /> <Units n={s.units} /> {s.contract}
+      </>
+    ),
+  },
+  {
+    id: 'clients',
+    head: 'Clients',
+    cell: (s) => (
+      <>
+        <MarkBadge mark={s.summary} /> {s.not_mirrored > 0 && s.results.length > s.not_mirrored && <span className="text-muted-foreground">{s.not_mirrored} not mirrored</span>}
+      </>
+    ),
+  },
+]
 
-const COLUMNS: Column<ActionRow>[] = [
-  { id: 'time', head: 'Time', cell: (a) => <span className="font-mono text-[0.78125rem] whitespace-nowrap">{fmtTime(a.at)}</span> },
+const ACTIONS: Column<ActionRow>[] = [
+  { id: 'time', head: 'Time', cell: (a) => <Num>{fmtTime(a.at)}</Num> },
   { id: 'who', head: 'Who', cell: whoWords },
   {
     id: 'what',
@@ -55,112 +77,132 @@ const COLUMNS: Column<ActionRow>[] = [
   },
 ]
 
-export function DashboardPage() {
-  const me = useMe()
-  const database = useDatabase()
-  const { data, error, isPending, refetch } = useQuery(dashboardQuery(useToday()))
-  const master = useQuery(mastersQuery).data
-  const clients = useQuery(accountsQuery).data?.clients
-  const prices = useQuery(marketDataQuery).data
-  const on = clients?.filter((c) => c.is_on).length ?? 0
-  const up = database?.state === 'up'
-  const disk = data?.free_disk
+/** The worst open problem, and what the state of mirroring means for the clients. */
+function Notes({ view }: { view: MirroringView }) {
+  const today = useToday()
+  const note = runNote(view, today)
+  const problem = useInfiniteQuery(problemsQuery(true)).data?.pages[0]?.rows.find((p) => p.mark.light === 'bad')
   return (
     <>
-      <PageHead title="Dashboard" about="Mirroring is stopped. Nothing is sent to any client." />
-      {up && <Refusal error={error} title="The dashboard could not be read" onRetry={() => void refetch()} />}
-      <div className="flex flex-wrap gap-2">
-        <Chip name="Mirroring" tone="neutral">
-          Stopped
+      {note && (
+        <Banner tone={note.tone} title={note.title}>
+          {note.text}
+        </Banner>
+      )}
+      {problem && (
+        <Banner
+          tone="bad"
+          title={problem.title}
+          end={
+            <AppButton size="small" kind="primary" nativeButton={false} render={<Link to="/logs" search={{ tab: 'problems' }} />}>
+              See the problem
+            </AppButton>
+          }
+        >
+          {problem.details ?? problem.to_do}
+        </Banner>
+      )}
+    </>
+  )
+}
+
+function Results({ view }: { view: MirroringView }) {
+  return (
+    <TitledPanel title="Result today" about="All clients, open and closed, at the last prices." end={<Rupees exact={view.total} className="text-xl font-semibold" />}>
+      <DataTable label="Result today" columns={RESULT} rows={view.clients} rowKey={(c) => c.id} minWidth={430} />
+    </TitledPanel>
+  )
+}
+
+function Trades({ view }: { view: MirroringView }) {
+  return (
+    <TitledPanel
+      title="Latest master trades"
+      about={`${view.counts.steps} today, newest first`}
+      end={
+        <AppButton size="small" nativeButton={false} render={<Link to="/orders" />}>
+          All orders
+        </AppButton>
+      }
+    >
+      {view.steps.length > 0 ? <DataTable label="Latest master trades" columns={STEPS} rows={view.steps} rowKey={(s) => s.id} minWidth={520} /> : <Nothing>No master has traded yet today.</Nothing>}
+    </TitledPanel>
+  )
+}
+
+function Actions({ latest }: { latest: ActionRow[] | undefined }) {
+  return (
+    <TitledPanel
+      title="Latest actions"
+      about="Today, newest first"
+      end={
+        <AppButton size="small" nativeButton={false} render={<Link to="/logs" search={{ tab: 'actions' }} />}>
+          All actions
+        </AppButton>
+      }
+    >
+      {!latest && <Loading />}
+      {latest && (latest.length > 0 ? <DataTable label="Latest actions" columns={ACTIONS} rows={latest} rowKey={(a) => a.action_id} minWidth={420} /> : <Nothing>Nothing was done yet today.</Nothing>)}
+    </TitledPanel>
+  )
+}
+
+function Chips({ view }: { view: MirroringView | undefined }) {
+  const disk = useQuery(dashboardQuery(useToday())).data?.free_disk
+  const master = useQuery(mastersQuery).data?.light
+  const prices = useQuery(marketDataQuery).data?.light
+  const problems = useInfiniteQuery(problemsQuery(true)).data?.pages[0]
+  const state = view && RUN[view.run.run]
+  const readAfter = view?.read_after_ms ?? null
+  const isRead = master?.light === 'ok' && readAfter !== null
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Chip name="Mirroring" tone={state?.tone ?? 'neutral'}>
+        {state?.words ?? 'Not known'}
+      </Chip>
+      <Chip name="Clients" tone="neutral">
+        {view?.clients.length ? `${view.clients_on} of ${view.clients.length} on` : 'None yet'}
+      </Chip>
+      <Chip name="Master" tone={markTone(master)}>
+        {isRead ? `read ${seconds(readAfter)} after the trade` : capital(master?.words ?? 'not known')}
+      </Chip>
+      <Chip name="Market Data" tone={markTone(prices)}>
+        {capital(prices?.words ?? 'not known')}
+      </Chip>
+      <Chip name="Open problems" tone={!problems ? 'neutral' : problems.open === 0 ? 'ok' : markTone({ light: problems.light, words: '' })}>
+        {problems?.open || 'None'}
+      </Chip>
+      {disk?.low && (
+        <Chip name="Free disk space" tone="bad">
+          {disk.words}
         </Chip>
-        <Chip name="Database" tone={up ? 'ok' : 'bad'}>
-          {up ? 'Up' : 'Stopped'}
-        </Chip>
-        <Chip name="Master" tone={markTone(master?.light)}>
-          {capital(master?.light.words ?? 'not known')}
-        </Chip>
-        <Chip name="Clients" tone="neutral">
-          {clients?.length ? `${on} of ${clients.length} on` : 'None yet'}
-        </Chip>
-        <Chip name="Market Data" tone={markTone(prices?.light)}>
-          {capital(prices?.light.words ?? 'not known')}
-        </Chip>
-        <Chip name="Free disk space" tone={disk?.words ? (disk.low ? 'bad' : 'ok') : 'neutral'}>
-          {disk?.words ?? 'Not known'}
-        </Chip>
-      </div>
-      <div className="flex flex-wrap items-start gap-4">
-        <div className="min-w-0 flex-[1_1_380px]">
-          <TitledPanel title="Getting ready" about="What is needed before mirroring can start">
-            <ol>
-              <Step
-                done
-                title="Users"
-                about={data ? usersWords(data) : 'Who can log in'}
-                end={
-                  me.may.includes('manage_users') && (
-                    <AppButton size="small" nativeButton={false} render={<Link to="/users" />}>
-                      Open Users
-                    </AppButton>
-                  )
-                }
-              />
-              <Step
-                done={!!master?.title}
-                title="Master source"
-                about={master?.title ?? 'XTS and GETS trade files'}
-                end={
-                  <AppButton size="small" nativeButton={false} render={<Link to="/master" />}>
-                    Open Master source
-                  </AppButton>
-                }
-              />
-              <Step
-                done={!!clients?.length}
-                title="Accounts"
-                about={clients?.length ? `${count(clients.length, 'client')}, ${on} of them on` : 'The clients, their size and the XTS log ins'}
-                end={
-                  <AppButton size="small" nativeButton={false} render={<Link to="/accounts" />}>
-                    Open Accounts
-                  </AppButton>
-                }
-              />
-              <Step
-                done={!!prices?.feed}
-                title="Market Data"
-                about={prices?.feed ? `Log in ${prices.feed.user_id}` : 'Live prices and the daily contract list'}
-                end={
-                  <AppButton size="small" nativeButton={false} render={<Link to="/market-data" />}>
-                    Open Market Data
-                  </AppButton>
-                }
-              />
-              <Step done={false} title="Start in TEST" about="Mirrors with pretend orders. Not built yet" />
-            </ol>
-          </TitledPanel>
+      )}
+    </div>
+  )
+}
+
+export function DashboardPage() {
+  const today = useToday()
+  const isUp = useDatabase()?.state === 'up'
+  const { data: view, error, isPending, refetch } = useQuery(mirroringQuery)
+  const old = useQuery(dashboardQuery(today)).data
+  const master = useQuery(mastersQuery).data
+  const prices = useQuery(marketDataQuery).data
+  return (
+    <>
+      <PageHead title="Dashboard" about={view ? runSentence(view.run, today) : 'What the app does right now.'}>
+        <RunButtons run={view?.run.run} />
+      </PageHead>
+      {isUp && !view && <Refusal error={error} title="The dashboard could not be read" onRetry={() => void refetch()} />}
+      <Chips view={view} />
+      {view && <Notes view={view} />}
+      {isPending && <Loading rows={8} />}
+      {view && (
+        <div className="flex flex-wrap items-start gap-4">
+          <div className="min-w-0 flex-[5_1_400px]">{view.clients.length > 0 ? <Results view={view} /> : <GettingReady data={old} master={master} prices={prices} />}</div>
+          <div className="min-w-0 flex-[6_1_440px]">{view.clients.length > 0 ? <Trades view={view} /> : <Actions latest={old?.latest} />}</div>
         </div>
-        <div className="min-w-0 flex-[1.15_1_420px]">
-          <TitledPanel
-            title="Latest actions"
-            about="Today, newest first"
-            end={
-              <AppButton size="small" nativeButton={false} render={<Link to="/logs" />}>
-                All actions
-              </AppButton>
-            }
-          >
-            {data ? (
-              data.latest.length > 0 ? (
-                <DataTable label="Latest actions" columns={COLUMNS} rows={data.latest} rowKey={(a) => a.action_id} minWidth={420} />
-              ) : (
-                <Nothing>Nothing was done yet today.</Nothing>
-              )
-            ) : (
-              isPending && <Loading />
-            )}
-          </TitledPanel>
-        </div>
-      </div>
+      )}
     </>
   )
 }

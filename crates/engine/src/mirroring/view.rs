@@ -68,6 +68,8 @@ pub struct ClientResult {
     pub master: Option<String>,
     pub is_on: bool,
     pub size: String,
+    /// Positions it holds from this app.
+    pub holds: usize,
     pub against: Mark,
     pub closed: String,
     pub open: String,
@@ -176,6 +178,7 @@ enum Outcome {
 /// The whole path of one master trade.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PathView {
+    pub mode: Mode,
     pub step: StepLine,
     pub read_at: Timestamp,
     pub trades: Vec<TradeLine>,
@@ -465,6 +468,7 @@ impl Mirroring {
                 master: client.master_id.and_then(|id| masters.get(&id).cloned()),
                 is_on: client.settings.is_on,
                 size: size_words(client.settings.size),
+                holds: mine.iter().filter(|position| position.is_held()).count(),
                 against: against(client, &mine, left_open.get(&client.id).copied().unwrap_or(0)),
                 closed: rupees(closed),
                 open: rupees(open),
@@ -558,6 +562,6 @@ impl Mirroring {
             .collect();
         let step = step_line(&row, clients.iter().map(|client| client.result.clone()).collect());
         let trades = read::trades(pool, step_id).await?.into_iter().map(trade_line).collect();
-        Ok(Some(PathView { step, read_at: row.read_at, trades, clients }))
+        Ok(Some(PathView { mode: row.mode, step, read_at: row.read_at, trades, clients }))
     }
 }
