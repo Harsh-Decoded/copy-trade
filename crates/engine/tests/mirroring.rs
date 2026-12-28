@@ -3,6 +3,9 @@
 
 mod support;
 
+#[path = "mirroring_days/mod.rs"]
+mod whole_days;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::PathBuf;
