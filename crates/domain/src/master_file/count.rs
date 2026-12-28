@@ -7,7 +7,7 @@ use jiff::civil::{Date, DateTime};
 use rust_decimal::Decimal;
 
 use super::{FileKind, FileTrade, TradedContract};
-use crate::mirroring::Side;
+use crate::mirroring::{Product, Side};
 
 /// The exchange's number tells a trade apart within its contract and side.
 fn by_number(trade: &FileTrade) -> Option<(&TradedContract, Side, &str)> {
@@ -60,54 +60,93 @@ pub fn also_in(these: &[&FileTrade], other_file: &[&FileTrade]) -> Vec<Option<us
     pair(these, other_file)
 }
 
-/// What the master holds in one contract, and how it came there today.
+/// Who said that the master holds something that no counted trade shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum AdjustedBy {
+    /// The broker's list of a master that is an XTS account: positions of the days before the app counted.
+    Account,
+    /// A person who took over a difference by hand.
+    Person,
+}
+
+/// A change of the master's position without a trade. It is no step for the clients, and it stays when a file is counted
+/// again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Adjustment {
+    pub contract: TradedContract,
+    pub product: Product,
+    /// What is added to the position: above zero bought, below zero sold. Not the new position.
+    pub units: i64,
+    pub day: Date,
+    pub by: AdjustedBy,
+}
+
+/// What the master holds in one contract and one way of holding it, and how it came there today.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Held {
     pub contract: TradedContract,
-    /// The files its trades stand in.
+    pub product: Product,
+    /// The files its trades stand in. Empty for a master that is an XTS account.
     pub from: BTreeSet<FileKind>,
+    /// Trades of the days before today, and every adjustment.
     pub earlier_days: i64,
     pub bought_today: i64,
     pub sold_today: i64,
-    pub last_trade: DateTime,
+    /// None when only an adjustment tells of it.
+    pub last_trade: Option<DateTime>,
 }
 
 impl Held {
+    fn nothing(contract: &TradedContract, product: Product) -> Self {
+        Self {
+            contract: contract.clone(),
+            product,
+            from: BTreeSet::new(),
+            earlier_days: 0,
+            bought_today: 0,
+            sold_today: 0,
+            last_trade: None,
+        }
+    }
+
     pub fn now(&self) -> i64 {
         self.earlier_days + self.bought_today - self.sold_today
     }
 }
 
-/// Position = from earlier days + bought - sold (rule 8). `trades` are the ones that count, each once with the files it
-/// stands in; `last_session` is today, or the last trading day when today is none: a contract that expired before it is
-/// gone (rule 10). A contract that was closed on an earlier day is not listed.
+/// Position = from earlier days + bought - sold (rule 8), for each contract and way of holding. `trades` are the ones
+/// that count, each once with the files it stands in; `last_session` is today, or the last trading day when today is
+/// none: a contract that expired before it is gone (rule 10). A contract that was closed on an earlier day is not listed.
 pub fn positions<'t>(
     trades: impl IntoIterator<Item = (&'t [FileKind], &'t FileTrade)>,
+    adjustments: impl IntoIterator<Item = &'t Adjustment>,
     today: Date,
     last_session: Date,
 ) -> Vec<Held> {
-    let mut held: BTreeMap<&TradedContract, Held> = BTreeMap::new();
+    let is_gone = |contract: &TradedContract| contract.expiry().is_some_and(|expiry| expiry < last_session);
+    let mut held: BTreeMap<(&TradedContract, Product), Held> = BTreeMap::new();
     for (files, trade) in trades {
-        if trade.contract.expiry().is_some_and(|expiry| expiry < last_session) {
+        if is_gone(&trade.contract) {
             continue;
         }
-        let row = held.entry(&trade.contract).or_insert_with(|| Held {
-            contract: trade.contract.clone(),
-            from: BTreeSet::new(),
-            earlier_days: 0,
-            bought_today: 0,
-            sold_today: 0,
-            last_trade: trade.at,
-        });
+        let row = held
+            .entry((&trade.contract, trade.product))
+            .or_insert_with(|| Held::nothing(&trade.contract, trade.product));
         row.from.extend(files);
-        row.last_trade = row.last_trade.max(trade.at);
+        row.last_trade = row.last_trade.max(Some(trade.at));
         match trade.side {
             side if trade.at.date() < today => row.earlier_days += side.signed(trade.units),
             Side::Buy => row.bought_today += trade.units,
             Side::Sell => row.sold_today += trade.units,
         }
     }
-    held.into_values().filter(|row| row.earlier_days != 0 || row.last_trade.date() >= today).collect()
+    for adjustment in adjustments.into_iter().filter(|adjustment| !is_gone(&adjustment.contract)) {
+        let Adjustment { contract, product, units, .. } = adjustment;
+        let row = held.entry((contract, *product)).or_insert_with(|| Held::nothing(contract, *product));
+        row.earlier_days += units;
+    }
+    let is_traded_today = |row: &Held| row.last_trade.is_some_and(|at| at.date() >= today);
+    held.into_values().filter(|row| row.earlier_days != 0 || is_traded_today(row)).collect()
 }
 
 /// One contract whose position is not the same in the new file.
@@ -206,6 +245,7 @@ mod tests {
             number: (!number.is_empty()).then(|| number.to_owned()),
             order: Some("5100087".to_owned()),
             contract: nifty(),
+            product: Product::Nrml,
             side,
             units,
             price: Decimal::new(2_594_820, 2),
@@ -255,19 +295,19 @@ mod tests {
             trade("2", Side::Sell, 130, MONDAY, 2),
         ];
         let files: [&[FileKind]; 3] = [&[FileKind::Gets], &[FileKind::Gets], &[FileKind::Xts]];
-        let held = positions(files.into_iter().zip(&trades), MONDAY, MONDAY);
+        let held = positions(files.into_iter().zip(&trades), [], MONDAY, MONDAY);
         assert_eq!(held.len(), 1);
         assert_eq!((held[0].earlier_days, held[0].bought_today, held[0].sold_today), (195, 65, 130));
         assert_eq!(held[0].now(), 130);
         assert_eq!(held[0].from, BTreeSet::from(FileKind::ALL));
-        assert_eq!(held[0].last_trade, trades[2].at);
+        assert_eq!(held[0].last_trade, Some(trades[2].at));
     }
 
     #[test]
     fn a_contract_closed_on_an_earlier_day_is_not_listed_and_one_closed_today_is() {
         let friday = date(2026, 12, 24);
         let closed = [trade("1", Side::Buy, 65, friday, 0), trade("2", Side::Sell, 65, friday, 1)];
-        let list = |trades: &[FileTrade]| positions(in_xts(trades), MONDAY, MONDAY).len();
+        let list = |trades: &[FileTrade]| positions(in_xts(trades), [], MONDAY, MONDAY).len();
         assert_eq!(list(&closed), 0);
         assert_eq!(list(&[trade("1", Side::Buy, 65, MONDAY, 0), trade("2", Side::Sell, 65, MONDAY, 1)]), 1);
     }
@@ -276,7 +316,7 @@ mod tests {
     fn rule_10_an_expired_contract_leaves_on_the_next_trading_day() {
         let (expiry, day_after) = (date(2026, 12, 29), date(2026, 12, 30));
         let trades = [trade("1", Side::Buy, 65, MONDAY, 0)];
-        let list = |today, session| positions(in_xts(&trades), today, session).len();
+        let list = |today, session| positions(in_xts(&trades), [], today, session).len();
         assert_eq!(list(expiry, expiry), 1);
         assert_eq!(list(day_after, day_after), 0);
         assert_eq!(list(day_after, expiry), 1, "the day after is a holiday: still listed");
@@ -330,6 +370,33 @@ mod tests {
             trade
         };
         let trades = [option(25900), option(26000)];
-        assert_eq!(positions(in_xts(&trades), MONDAY, MONDAY).len(), 2);
+        assert_eq!(positions(in_xts(&trades), [], MONDAY, MONDAY).len(), 2);
+    }
+
+    #[test]
+    fn part_8_rule_10_each_way_of_holding_a_contract_is_a_position_of_its_own() {
+        let mut trades = [trade("1", Side::Buy, 130, MONDAY, 0), trade("2", Side::Sell, 65, MONDAY, 1)];
+        trades[1].product = Product::Mis;
+        let held = positions(in_xts(&trades), [], MONDAY, MONDAY);
+        let now: Vec<_> = held.iter().map(|row| (row.product, row.now())).collect();
+        assert_eq!(now, [(Product::Nrml, 130), (Product::Mis, -65)]);
+    }
+
+    #[test]
+    fn part_8_rule_12_an_adjustment_counts_with_the_earlier_days_until_the_contract_is_gone() {
+        let of = |product, units, by| Adjustment { contract: nifty(), product, units, day: MONDAY, by };
+        let adjustments = [
+            of(Product::Nrml, -650, AdjustedBy::Account),
+            of(Product::Nrml, 65, AdjustedBy::Person),
+            of(Product::Mis, 65, AdjustedBy::Person),
+        ];
+        let trades = [trade("1", Side::Buy, 130, MONDAY, 0)];
+        let held = positions(in_xts(&trades), &adjustments, MONDAY, MONDAY);
+        assert_eq!((held[0].earlier_days, held[0].bought_today, held[0].now()), (-585, 130, -455));
+        assert_eq!((held[1].product, held[1].now(), held[1].last_trade), (Product::Mis, 65, None));
+        assert!(held[1].from.is_empty(), "no file tells of it");
+        let (expiry, day_after) = (date(2026, 12, 29), date(2026, 12, 30));
+        assert_eq!(positions([], &adjustments, expiry, expiry).len(), 2);
+        assert_eq!(positions([], &adjustments, day_after, day_after).len(), 0);
     }
 }

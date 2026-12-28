@@ -132,7 +132,8 @@ pub(super) fn run(source: &Source, today: Date, at: Timestamp, listed: &Contract
     not_read.truncate(MOST_LINES_SHOWN);
     // Everything counts as today's, whatever day the newest file is of, and nothing has expired.
     let first_day = Date::MIN;
-    let held = positions(all_trades.iter().map(|trade| (&FileKind::ALL[..1], &trade.trade)), first_day, first_day);
+    let trades = all_trades.iter().map(|trade| (&FileKind::ALL[..1], &trade.trade));
+    let held = positions(trades, [], first_day, first_day);
     TestRead {
         kind: source.kind,
         account: source.account.as_str().to_owned(),

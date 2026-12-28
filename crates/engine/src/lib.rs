@@ -14,6 +14,7 @@ pub mod events;
 pub mod health;
 pub mod market_data;
 pub mod master;
+pub mod masters;
 pub mod platform;
 pub mod problem;
 pub mod status;

@@ -1,5 +1,5 @@
 // The sentences of the Accounts page.
-import type { AccountsNotice, ClientDraft, ClientView, LogInView, Product } from '@/lib/engine/types'
+import type { AccountsNotice, ClientDraft, ClientView, LogInView, MasterView, Product } from '@/lib/engine/types'
 import { count, fmtWhen, price } from '@/lib/format'
 
 export const PRODUCTS: { value: Product; words: string }[] = [
@@ -35,15 +35,26 @@ export function noticeWords(notice: AccountsNotice, today: string): NoticeWords 
   }
 }
 
+export type ClientGroup = { master: Pick<MasterView, 'id' | 'name'> | null; clients: ClientView[] }
+
+/** The clients under their master, in the order of the masters. The ones without a master come last. */
+export function byMaster(clients: ClientView[], masters: Pick<MasterView, 'id' | 'name'>[]): ClientGroup[] {
+  const under = (id: number | null) => clients.filter((c) => c.draft.master_id === id)
+  const groups: ClientGroup[] = masters.map((master) => ({ master, clients: under(master.id) }))
+  const without = under(null)
+  return without.length > 0 ? [...groups, { master: null, clients: without }] : groups
+}
+
 /** Every typed word is in the name, the code or the name of the log in. */
 export function findClients(clients: ClientView[], text: string): ClientView[] {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean)
   return clients.filter((c) => words.every((word) => `${c.name} ${c.account} ${c.log_in}`.toLowerCase().includes(word)))
 }
 
-export const newClient = (log_in_id: number): ClientDraft => ({
+export const newClient = (log_in_id: number, master_id: number | null): ClientDraft => ({
   id: null,
   log_in_id,
+  master_id,
   name: '',
   is_pro: false,
   code: '',

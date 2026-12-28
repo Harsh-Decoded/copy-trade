@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ClientView } from '@/lib/engine/types'
-import { accountOf, asTyped, findClients, kindWords, newClient, noticeWords } from './words'
+import { accountOf, asTyped, byMaster, findClients, kindWords, newClient, noticeWords } from './words'
 
 const TODAY = '2026-12-28'
 
@@ -36,14 +36,26 @@ it('finds a client by name, code and log in, in any order', () => {
   expect(findClients(all, 'nobody')).toEqual([])
 })
 
+it('puts every client under its master, and the ones without a master last', () => {
+  const client = (id: number, master_id: number | null) => ({ id, draft: { master_id } }) as ClientView
+  const [dealer, desk] = [{ id: 1, name: 'Dealer' }, { id: 2, name: 'Options desk' }]
+  const all = [client(7, null), client(8, 2), client(9, 2)]
+  expect(byMaster(all, [dealer, desk])).toEqual([
+    { master: dealer, clients: [] },
+    { master: desk, clients: [all[1], all[2]] },
+    { master: null, clients: [all[0]] },
+  ])
+  expect(byMaster([], [dealer])).toHaveLength(1)
+})
+
 it('counts a test only for the account it was made for', () => {
-  const draft = { ...newClient(1), code: ' tc0103 ' }
+  const draft = { ...newClient(1, null), code: ' tc0103 ' }
   expect(accountOf(draft)).toBe(accountOf({ ...draft, code: 'TC0103', name: 'Another name', size: '2' }))
   expect(accountOf(draft)).not.toBe(accountOf({ ...draft, log_in_id: 2 }))
   expect(accountOf({ ...draft, is_pro: true })).toBe(accountOf({ ...draft, is_pro: true, code: '' }))
 })
 
 it('shows saved numbers as a person writes them', () => {
-  const saved = { ...newClient(1), largest_position: '1950', largest_order: '', low_funds: '250000.5' }
+  const saved = { ...newClient(1, null), largest_position: '1950', largest_order: '', low_funds: '250000.5' }
   expect(asTyped(saved)).toMatchObject({ largest_position: '1,950', largest_order: '', low_funds: '₹2,50,000.5' })
 })

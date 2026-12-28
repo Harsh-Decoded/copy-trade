@@ -260,7 +260,7 @@ pub(super) fn instruments(
         holdings.iter().filter(|h| list.find(&h.contract).is_none()).map(|h| h.contract.to_string()).collect();
     let held: HashMap<(Segment, u64), i64> = holdings
         .iter()
-        .filter(|holding| holding.now != 0)
+        .filter(|holding| holding.is_held)
         .filter_map(|holding| Some((list.find(&holding.contract)?, holding.now)))
         .map(|(one, now)| ((one.contract.segment, one.number), now))
         .collect();

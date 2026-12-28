@@ -9,7 +9,7 @@ use super::contract::{BadName, Kind, OptionType, TradedContract};
 use super::layout::{Layout, PriceUnit, Separator, Value};
 use super::moment;
 use crate::contract_list::ContractList;
-use crate::mirroring::{Segment, Side};
+use crate::mirroring::{Product, Segment, Side};
 
 /// The state of an ordinary trade in XTS files. Any other state is a changed or cancelled one.
 const TRADED: &str = "11";
@@ -43,7 +43,7 @@ impl AccountCode {
     }
 }
 
-/// A trade of the master as it stands in the file.
+/// A trade of the master as it stands in the file, or in the broker's list for a master that is an XTS account.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileTrade {
     /// The exchange's number of the trade. None where the file has none.
@@ -51,6 +51,8 @@ pub struct FileTrade {
     /// The order the trade belongs to. None where the file has none.
     pub order: Option<String>,
     pub contract: TradedContract,
+    /// How it is held. Files do not say it ([`Segment::product_of_files`]), the broker's list does.
+    pub product: Product,
     pub side: Side,
     pub units: i64,
     pub price: Decimal,
@@ -240,6 +242,7 @@ fn trade(
         number: cells.optional(Value::TradeNumber),
         order: cells.optional(order),
         contract: contract(cells, segment, listed)?,
+        product: segment.product_of_files(),
         side,
         units: units(cells)?,
         price: price.normalize(),

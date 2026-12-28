@@ -35,4 +35,5 @@ One line per decision; the full records are in docs/decisions/. Records are neve
 0030 | 2026-12-28 | Prices follow the master; only today's contract list is used | accepted
 0031 | 2026-12-28 | The repository stays public; what may never be in it | accepted
 0032 | 2026-12-28 | Screens and open choices go ahead without an approval | accepted
+0035 | 2026-12-28 | Several masters, each with its own clients; one master at a time for a client | accepted
 Numbers of the parts that are built side by side: 0035- part 5, 0040- part 6, 0070- part 7, 0080- part 8, 0090- part 9.

@@ -7,6 +7,8 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
 - The page Master source: reads the master's trades from the trade files of the dealer software (XTS and GETS, NSE and BSE F&O,
   NSE cash), five times a second, and shows positions, trades of today and lines that could not be read. Test read before
   saving; a warning when a folder is gone or a file was written again; change of master. The files are only read.
+- Several masters, each with its own trade files and its own clients. A client follows one master at a time and can be put under
+  another one later.
 - The page Accounts: XTS log ins of dealers and clients with key and secret, tested before they are saved, and the clients with
   their size, limits, segments and products. Funds are read once a minute. Every client starts switched off.
 - The pages Market Data and Instruments: live prices of the contracts the master trades, and the contract list of the day with

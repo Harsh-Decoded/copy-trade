@@ -135,22 +135,23 @@ fn others(number: u32) -> String {
 
 /// Looks at the files until the page shows what `is_so` waits for.
 async fn until(app: &TestApp, session: SessionId, what: &str, is_so: impl Fn(&MasterView) -> bool) -> MasterView {
-    let master = app.engine.master();
+    let master = app.master(session).await;
     for _ in 0..500 {
-        let view = master.overview(session).await.unwrap();
+        let view = app.master_view(session).await;
         if is_so(&view) {
             return view;
         }
         let _ = FileKind::ALL.map(|kind| master.try_now(session, kind).unwrap());
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    panic!("never: {what}\n{:#?}", master.overview(session).await.unwrap());
+    panic!("never: {what}\n{:#?}", app.master_view(session).await);
 }
 
 /// Lets the files be looked at a few more times: for what must not happen.
 async fn looks(app: &TestApp, session: SessionId) {
+    let master = app.master(session).await;
     for _ in 0..5 {
-        let _ = FileKind::ALL.map(|kind| app.engine.master().try_now(session, kind).unwrap());
+        let _ = FileKind::ALL.map(|kind| master.try_now(session, kind).unwrap());
         tokio::time::sleep(Duration::from_millis(40)).await;
     }
 }
@@ -164,11 +165,11 @@ async fn positions(app: &TestApp, session: SessionId) -> Vec<String> {
     let words = |row: PositionView| {
         format!("{}: {} + {} - {} = {}", row.contract, row.earlier_days, row.bought_today, row.sold_today, row.now)
     };
-    app.engine.master().positions(session).await.unwrap().into_iter().map(words).collect()
+    app.master(session).await.positions(session).await.unwrap().into_iter().map(words).collect()
 }
 
 async fn reasons(app: &TestApp, session: SessionId) -> Vec<String> {
-    app.engine.master().lines(session).await.unwrap().into_iter().map(|line| line.reason).collect()
+    app.master(session).await.lines(session).await.unwrap().into_iter().map(|line| line.reason).collect()
 }
 
 fn written_again(view: &MasterView) -> Option<WrittenAgain> {
@@ -187,7 +188,7 @@ async fn reading(lines: &[String]) -> (TestApp, SessionId, Files) {
     let (app, asha) = TestApp::with_admin().await;
     let files = Files::new(FileKind::Xts);
     files.write(Segment::NseFo, MONDAY, lines);
-    app.engine.master().save(asha, &files.draft(&[Segment::NseFo])).await.unwrap();
+    app.master(asha).await.save(asha, &files.draft(&[Segment::NseFo])).await.unwrap();
     (app, asha, files)
 }
 
@@ -208,7 +209,7 @@ async fn rule_1_new_lines_are_read_and_the_file_is_never_changed() {
     assert_eq!(positions(&app, asha).await, ["NIFTY 29 Dec 2026 26000 CE: 0 + 130 - 65 = 65"]);
     let written = std::fs::read_to_string(files.path(Segment::NseFo, MONDAY)).unwrap();
     assert_eq!(written, [FO.xts(), others(2), sold].concat());
-    let rows = app.engine.master().trades(asha).await.unwrap();
+    let rows = app.master(asha).await.trades(asha).await.unwrap();
     assert_eq!((rows[0].units, rows[0].is_buy, rows[0].price.as_str()), (65, false, "84.35"));
     // Read at 10:40:00, traded at 10:20:05.
     assert_eq!(rows[0].read_after_tenths, 11_950);
@@ -223,7 +224,7 @@ async fn rule_2_a_half_last_line_waits() {
     let (first, second) = line.split_at(20);
     files.append(Segment::NseFo, MONDAY, first);
     looks(&app, asha).await;
-    let view = app.engine.master().overview(asha).await.unwrap();
+    let view = app.master_view(asha).await;
     assert_eq!((view.trades_today, view.lines_not_read), (1, 0));
     files.append(Segment::NseFo, MONDAY, second);
     trades(&app, asha, 2).await;
@@ -253,18 +254,18 @@ async fn rule_3_a_trade_in_both_files_counts_once() {
     let gets = Files::new(FileKind::Gets);
     let line = |fo: Fo| Fo { account: "TM01", ..fo }.line(FileKind::Gets);
     gets.write(Segment::NseFo, MONDAY, &[line(FO), line(Fo { number: 3, side: 'S', ..FO })]);
-    app.engine.master().save(asha, &gets.draft(&[Segment::NseFo])).await.unwrap();
+    app.master(asha).await.save(asha, &gets.draft(&[Segment::NseFo])).await.unwrap();
     let view = trades(&app, asha, 3).await;
     assert_eq!(view.title.as_deref(), Some("Master TESTM1 (XTS files), TM01 (GETS files)"));
     assert_eq!(positions(&app, asha).await, ["NIFTY 29 Dec 2026 26000 CE: 0 + 195 - 130 = 65"]);
-    let rows = app.engine.master().trades(asha).await.unwrap();
+    let rows = app.master(asha).await.trades(asha).await.unwrap();
     let both = rows.iter().find(|row| row.from == FileKind::ALL).expect("one trade stands in both files");
     assert_eq!((both.units, both.is_buy), (130, true));
 
     // Switched off, its trades still count: the position did not go away.
-    app.engine.master().switch(asha, FileKind::Gets, false).await.unwrap();
-    assert_eq!(app.last_record().await, "asha | Switched off master files | GETS files");
-    let view = app.engine.master().overview(asha).await.unwrap();
+    app.master(asha).await.switch(asha, FileKind::Gets, false).await.unwrap();
+    assert_eq!(app.last_record().await, "asha | Switched off master files | Dealer: GETS files");
+    let view = app.master_view(asha).await;
     assert_eq!((view.trades_today, view.title.as_deref()), (3, Some("Master TESTM1 (XTS files)")));
     app.end().await;
 }
@@ -295,7 +296,7 @@ async fn rules_5_6_and_7_lines_not_read_wait_until_a_person_has_seen_them() {
     assert_eq!(view.sources[0].segments[0].mark.words, "Reading, 3 lines unread");
     assert_eq!(view.notices, [Notice::LinesNotRead { count: 3 }]);
 
-    let master = app.engine.master();
+    let master = app.master(asha).await;
     let lines = master.lines(asha).await.unwrap();
     let words: Vec<_> = lines.iter().map(|line| (line.line, line.reason.as_str(), line.more)).collect();
     assert_eq!(
@@ -316,12 +317,12 @@ async fn rules_5_6_and_7_lines_not_read_wait_until_a_person_has_seen_them() {
     }
     assert_eq!(
         app.last_record().await,
-        "vikram | Marked a line as seen | XTS, NSE F&O: line 2: Quantity is not above zero"
+        "vikram | Marked a line as seen | Dealer: XTS, NSE F&O: line 2: Quantity is not above zero"
     );
     let records = app.records().await.len();
     master.mark_seen(asha, lines[0].id).await.unwrap();
     assert_eq!(app.records().await.len(), records, "it was seen already");
-    let view = master.overview(asha).await.unwrap();
+    let view = app.master_view(asha).await;
     assert_eq!((view.light.light, view.lines_not_read), (Light::Ok, 0));
     assert_eq!(master.lines(asha).await.unwrap()[0].seen_by.as_deref(), Some("Name of vikram"));
     app.end().await;
@@ -333,7 +334,7 @@ async fn rules_8_and_9_earlier_days_count_from_the_chosen_day() {
     let files = Files::new(FileKind::Xts);
     files.write(Segment::NseFo, THURSDAY, &[Fo { at: "24 Dec 2026 11:00:00", ..FO }.xts()]);
     files.write(Segment::NseFo, MONDAY, &[Fo { side: 'S', units: 65, ..FO }.xts()]);
-    let master = app.engine.master();
+    let master = app.master(asha).await;
     // Friday was Christmas, and nobody trades on a weekend: only Wednesday's file is missing.
     let draft = SourceDraft { count_from: date(2026, 12, 23), ..files.draft(&[Segment::NseFo]) };
     master.save(asha, &draft).await.unwrap();
@@ -392,10 +393,10 @@ async fn rule_12_a_lost_folder_is_red_and_what_was_missed_is_read_when_it_is_bac
     let records = app.records().await;
     let folder: Vec<_> = records.iter().filter(|line| line.contains("folder of the master")).collect();
     assert_eq!(folder.len(), 2, "lost once and back once: {folder:?}");
-    assert!(folder[0].starts_with("system | Lost the folder of the master files | XTS files: "));
+    assert!(folder[0].starts_with("system | Lost the folder of the master files | Dealer: XTS files: "));
     assert_eq!(
         folder[1],
-        "system | Reached the folder of the master files again | XTS files, lost since 10:40 IST; what was missed is read"
+        "system | Reached the folder of the master files again | Dealer: XTS files, lost since 10:40 IST; what was missed is read"
     );
     app.end().await;
 }
@@ -405,14 +406,14 @@ async fn rule_13_a_missing_file_is_a_warning_from_0930_on_a_trading_day() {
     let (app, asha) = TestApp::with_admin().await;
     let files = Files::new(FileKind::Xts);
     files.write(Segment::NseFo, THURSDAY, &[Fo { at: "24 Dec 2026 11:00:00", ..FO }.xts()]);
-    let master = app.engine.master();
+    let master = app.master(asha).await;
     app.clock.set_time_of_day("2026-12-28T03:59:59Z".parse().unwrap());
     master.save(asha, &files.draft(&[Segment::NseFo])).await.unwrap();
     let state = |view: &MasterView| view.sources[0].segments[0].mark.clone();
     let view = until(&app, asha, "looked at", |view| state(view).words == "No file yet").await;
     assert_eq!((state(&view).light, view.light.light), (Light::None, Light::Ok));
     app.clock.advance(Duration::from_secs(1));
-    let view = master.overview(asha).await.unwrap();
+    let view = app.master_view(asha).await;
     assert_eq!((state(&view).light, view.light.light), (Light::Warn, Light::Warn));
     assert_eq!(view.notices, [Notice::NoFile { kind: FileKind::Xts, segments: vec!["NSE F&O"] }]);
 
@@ -420,7 +421,7 @@ async fn rule_13_a_missing_file_is_a_warning_from_0930_on_a_trading_day() {
     files.write(Segment::NseFo, MONDAY, &[FO.xts()]);
     files.last_written(Segment::NseFo, MONDAY, SystemTime::now() - Duration::from_hours(24 * 365));
     looks(&app, asha).await;
-    assert_eq!(state(&master.overview(asha).await.unwrap()).words, "No file yet");
+    assert_eq!(state(&app.master_view(asha).await).words, "No file yet");
 
     app.clock.set_time_of_day("2027-01-02T06:00:00Z".parse().unwrap());
     until(&app, asha, "a Saturday", |view| state(view).words == "No trading today").await;
@@ -437,7 +438,7 @@ async fn rule_14_a_file_written_again_with_the_same_positions_goes_on_by_itself(
     let waiting = |view: &MasterView| view.sources[0].segments[0].mark.words == "Written again, counting";
     until(&app, asha, "written again", waiting).await;
     looks(&app, asha).await;
-    let view = app.engine.master().overview(asha).await.unwrap();
+    let view = app.master_view(asha).await;
     assert!(waiting(&view) && view.trades_today == 2, "it gets 10 seconds to be complete, and the count stays");
     let later = Fo { number: 93, side: 'S', units: 65, at: "28 Dec 2026 10:39:00", ..FO };
     files.append(Segment::NseFo, MONDAY, &[unnumbered(&FO.xts()), unnumbered(&later.xts())].concat());
@@ -446,7 +447,7 @@ async fn rule_14_a_file_written_again_with_the_same_positions_goes_on_by_itself(
     trades(&app, asha, 3).await;
     assert_eq!(positions(&app, asha).await, ["NIFTY 29 Dec 2026 26000 CE: 0 + 260 - 65 = 195"]);
     let expected =
-        "system | A master file was written again | XTS, NSE F&O: the positions are the same, reading goes on";
+        "system | A master file was written again | Dealer: XTS, NSE F&O: the positions are the same, reading goes on";
     assert_eq!(app.last_record().await, expected);
     files.append(Segment::NseFo, MONDAY, &Fo { number: 94, ..FO }.xts());
     trades(&app, asha, 4).await;
@@ -510,7 +511,7 @@ fn decision(again: &WrittenAgain, choice: Choice) -> Decision {
 #[tokio::test]
 async fn rule_14_a_person_says_that_the_new_file_is_right() {
     let (app, asha, files, again) = waiting_for_a_decision().await;
-    let master = app.engine.master();
+    let master = app.master(asha).await;
     let looker = app.add(asha, "neha", AccessRight::OnlyLook).await;
     assert_eq!(code(master.decide(looker, decision(&again, Choice::NewFile)).await), "access.not_allowed");
 
@@ -526,7 +527,8 @@ async fn rule_14_a_person_says_that_the_new_file_is_right() {
     assert_eq!(code(master.decide(asha, decision(&again, Choice::NewFile)).await), "master.file_changed");
     let again = written_again(&view).unwrap();
     master.decide(asha, decision(&again, Choice::NewFile)).await.unwrap();
-    let expected = "asha | Decided about a file written again | XTS, NSE F&O, 28 Dec 2026: the new file is right";
+    let expected =
+        "asha | Decided about a file written again | Dealer: XTS, NSE F&O, 28 Dec 2026: the new file is right";
     assert_eq!(app.last_record().await, expected);
     assert_eq!(positions(&app, asha).await, ["NIFTY 29 Dec 2026 26000 CE: 0 + 130 - 130 = 0"]);
     let mut conn = app.connection().await;
@@ -543,7 +545,7 @@ async fn rule_14_a_person_says_that_the_new_file_is_right() {
 #[tokio::test]
 async fn rule_14_a_person_says_that_the_earlier_count_is_right() {
     let (app, asha, files, again) = waiting_for_a_decision().await;
-    app.engine.master().decide(asha, decision(&again, Choice::EarlierCount)).await.unwrap();
+    app.master(asha).await.decide(asha, decision(&again, Choice::EarlierCount)).await.unwrap();
     assert_eq!(positions(&app, asha).await, ["NIFTY 29 Dec 2026 26000 CE: 0 + 195 - 0 = 195"]);
     files.append(Segment::NseFo, MONDAY, &Fo { number: 4, side: 'S', ..FO }.xts());
     let view = trades(&app, asha, 3).await;
@@ -555,13 +557,13 @@ async fn rule_14_a_person_says_that_the_earlier_count_is_right() {
 #[tokio::test]
 async fn rule_15_settings_are_saved_only_when_a_line_can_be_read() {
     let (app, asha) = TestApp::with_admin().await;
-    let master = app.engine.master();
+    let master = app.master(asha).await;
     let files = Files::new(FileKind::Xts);
     let draft = files.draft(&[Segment::NseFo]);
     assert_eq!(code(master.save(asha, &draft).await), "master.nothing_readable");
     files.write(Segment::NseFo, MONDAY, &["not,a,trade\r\n".into()]);
     assert_eq!(code(master.save(asha, &draft).await), "master.nothing_readable");
-    let view = master.overview(asha).await.unwrap();
+    let view = app.master_view(asha).await;
     assert_eq!((view.sources.len(), view.light.words.as_str(), view.title), (0, "not set up", None));
 
     let empty = SourceDraft { account: " ".into(), folder: "files".into(), segments: vec![], ..draft.clone() };
@@ -577,13 +579,12 @@ async fn rule_15_settings_are_saved_only_when_a_line_can_be_read() {
     assert_eq!((segment.lines, segment.trades, segment.other_lines, segment.not_read), (3, 1, 1, 1));
     assert_eq!((segment.day, segment.first.as_deref()), (Some(MONDAY), Some("10:20:05")));
     assert_eq!((read.positions[0].net, read.not_read.len(), read.can_save), (130, 1, true));
-    assert_eq!(master.overview(asha).await.unwrap().sources.len(), 0, "a test read changes nothing");
-    let expected =
-        "asha | Test read of master files | XTS files, account TESTM1: 3 lines, 1 trades of the master, 1 not read";
+    assert_eq!(app.master_view(asha).await.sources.len(), 0, "a test read changes nothing");
+    let expected = "asha | Test read of master files | Dealer: XTS files, account TESTM1: 3 lines, 1 trades of the master, 1 not read";
     assert_eq!(app.last_record().await, expected);
 
     master.save(asha, &draft).await.unwrap();
-    assert_eq!(app.last_record().await, "asha | Set up master files | XTS files, account TESTM1");
+    assert_eq!(app.last_record().await, "asha | Set up master files | Dealer: XTS files, account TESTM1");
     assert_eq!(code(master.save(asha, &draft).await), "form.changed_meanwhile", "someone else set it up first");
     app.end().await;
 }
@@ -591,7 +592,7 @@ async fn rule_15_settings_are_saved_only_when_a_line_can_be_read() {
 #[tokio::test]
 async fn the_newest_file_is_test_read_when_today_has_none_and_other_columns_can_be_chosen() {
     let (app, asha) = TestApp::with_admin().await;
-    let master = app.engine.master();
+    let master = app.master(asha).await;
     let files = Files::new(FileKind::Xts);
     // The price stands in column 17 instead of 16.
     let moved = Fo { at: "24 Dec 2026 11:00:00", ..FO }.xts().replace("84.35,,", ",84.35,");
@@ -624,7 +625,7 @@ async fn rule_16_another_account_becomes_the_master_and_the_old_trades_stay_in_t
     let second = Fo { number: 2, account: "TESTM2", units: 65, ..FO };
     let (app, asha, _) = reading(&[FO.xts(), second.xts()]).await;
     trades(&app, asha, 1).await;
-    let master = app.engine.master();
+    let master = app.master(asha).await;
     let change = |code: &str, version: i64| MasterChange {
         accounts: BTreeMap::from([(FileKind::Xts, code.to_owned())]),
         count_from: MONDAY,
@@ -635,7 +636,7 @@ async fn rule_16_another_account_becomes_the_master_and_the_old_trades_stay_in_t
     assert_eq!(code(master.change_master(asha, &change("TESTM2", 7)).await), "form.changed_meanwhile");
     assert_eq!(master.test_read_change(asha, &change("TESTM2", 1)).await.unwrap()[0].positions[0].net, 65);
     master.change_master(asha, &change("testm2", 1)).await.unwrap();
-    assert_eq!(app.last_record().await, "asha | Changed the master | The master is now TESTM2 (XTS files)");
+    assert_eq!(app.last_record().await, "asha | Changed the master | Dealer: the master is now TESTM2 (XTS files)");
     let view = trades(&app, asha, 1).await;
     assert_eq!(view.title.as_deref(), Some("Master TESTM2 (XTS files)"));
     assert_eq!(positions(&app, asha).await, ["NIFTY 29 Dec 2026 26000 CE: 0 + 65 - 0 = 65"]);
@@ -654,7 +655,7 @@ async fn another_folder_is_searched_for_the_days_that_had_no_file() {
     small.write(Segment::NseFo, MONDAY, &[FO.xts()]);
     whole.write(Segment::NseFo, MONDAY, &[FO.xts()]);
     whole.write(Segment::NseFo, THURSDAY, &[thursday]);
-    let master = app.engine.master();
+    let master = app.master(asha).await;
     let draft = SourceDraft { count_from: THURSDAY, ..small.draft(&[Segment::NseFo]) };
     master.save(asha, &draft).await.unwrap();
     until(&app, asha, "read", |view| view.lines_not_read == 1 && view.trades_today == 1).await;
@@ -668,7 +669,7 @@ async fn another_folder_is_searched_for_the_days_that_had_no_file() {
 #[tokio::test]
 async fn rule_17_only_the_right_people_change_the_master_and_a_refused_press_is_recorded() {
     let (app, asha, files) = reading(&[FO.xts()]).await;
-    let master = app.engine.master();
+    let master = app.master(asha).await;
     let vikram = app.add(asha, "vikram", AccessRight::DailyWork).await;
     let neha = app.add(asha, "neha", AccessRight::OnlyLook).await;
     let draft = SourceDraft { version: Some(1), ..files.draft(&[Segment::NseFo]) };
@@ -679,7 +680,7 @@ async fn rule_17_only_the_right_people_change_the_master_and_a_refused_press_is_
         assert_eq!(code(master.switch(session, FileKind::Xts, false).await), "access.not_allowed");
         assert_eq!(code(master.change_master(session, &change).await), "access.not_allowed");
         assert_eq!(code(master.look_at(session, FileKind::Xts, "/tmp").await), "access.not_allowed");
-        assert!(master.overview(session).await.is_ok() && master.trades(session).await.is_ok());
+        assert!(app.engine.masters().overview(session).await.is_ok() && master.trades(session).await.is_ok());
     }
     let refused = "neha | Change of the master refused | The right “Only look” does not allow it";
     assert_eq!(app.last_record().await, refused);

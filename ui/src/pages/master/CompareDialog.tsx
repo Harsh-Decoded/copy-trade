@@ -12,18 +12,20 @@ import { useCanSave } from '@/lib/engine/live'
 import type { Decision, WrittenAgain } from '@/lib/engine/types'
 import { count, fmtClock } from '@/lib/format'
 import { Signed } from '@/components/app/numbers'
+import { useChosenMaster } from './chosen'
 import { holdsWords, kindWords } from './words'
 
 type Difference = WrittenAgain['differences'][number]
 
 /** `again` is always the newest comparison; its number goes with the decision, so the engine refuses an older one. */
 export function CompareDialog({ again, onClose }: { again: WrittenAgain; onClose: () => void }) {
+  const chosen = useChosenMaster()
   const [choice, setChoice] = useState<Decision['choice']>('new_file')
   const { busy, refusal, run } = useSubmit()
   const canSave = useCanSave()
   const { kind, segment, day, id, differences } = again
   const decide = async () => {
-    if (await run(() => engine.decideWrittenAgain({ kind, segment, day, id, choice }))) onClose()
+    if (await run(() => engine.decideWrittenAgain(chosen, { kind, segment, day, id, choice }))) onClose()
   }
   const columns: Column<Difference>[] = [
     { id: 'contract', head: 'Contract', cell: (d) => <strong className="font-medium">{d.contract}</strong> },

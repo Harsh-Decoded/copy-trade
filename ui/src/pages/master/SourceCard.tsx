@@ -9,6 +9,7 @@ import { engine } from '@/lib/engine/api'
 import type { SegmentView, SourceView } from '@/lib/engine/types'
 import { toastFailure } from '@/lib/toast'
 import { Num } from '@/components/app/numbers'
+import { useChosenMaster } from './chosen'
 import { kindWords, readWords } from './words'
 
 const COLUMNS: Column<SegmentView>[] = [
@@ -19,10 +20,11 @@ const COLUMNS: Column<SegmentView>[] = [
 ]
 
 export function SourceCard({ source, maySet, canSave, onChange }: { source: SourceView; maySet: boolean; canSave: boolean; onChange: () => void }) {
+  const chosen = useChosenMaster()
   const now = useNow(1000)
   const name = `${kindWords(source.kind)} files`
   const flip = (on: boolean) =>
-    void engine.switchSource(source.kind, on).catch((e: unknown) => toastFailure(`${name} were not switched ${on ? 'on' : 'off'}`, e))
+    void engine.switchSource(chosen, source.kind, on).catch((e: unknown) => toastFailure(`${name} were not switched ${on ? 'on' : 'off'}`, e))
   return (
     <Panel aria-label={name}>
       <div className="flex items-center gap-2.5 px-3.5 py-2.5">

@@ -123,12 +123,12 @@ async fn plan(shared: &Shared) -> Option<Ask> {
         }
         Arc::clone(state.lists.of(today)?)
     };
-    let holdings = shared.master.holdings().await;
+    let holdings = shared.masters.holdings().await;
     let instrument = |segment: Segment, number| InstrumentRef { segment, instrument_id: number };
     let (mut held, mut traded) = (Vec::new(), Vec::new());
     for holding in holdings {
         let Some(contract) = listed.find(&holding.contract) else { continue };
-        let list = if holding.now == 0 { &mut traded } else { &mut held };
+        let list = if holding.is_held { &mut held } else { &mut traded };
         list.push(instrument(contract.contract.segment, contract.number));
     }
     let mut state = shared.state.lock().await;

@@ -14,7 +14,9 @@ use domain::rights::AccessRight;
 use engine::access::SessionId;
 use engine::actions::read::{ActionRow, ActionsQuery};
 use engine::clock::{Clock, ManualClock};
-use engine::master::SourceDraft;
+use engine::master::view::MasterView;
+use engine::master::{Master, SourceDraft};
+use engine::masters::MasterName;
 use engine::platform::config::{EXAMPLE_SETTINGS, Secret};
 use engine::platform::keystore::{KeyStore, KeyStoreKind};
 use engine::problem::Problem;
@@ -116,6 +118,26 @@ pub struct TestApp {
 }
 
 impl TestApp {
+    /// Adds a master without files.
+    pub async fn add_master(&self, session: SessionId, name: &str) -> Master {
+        let draft = MasterName { id: None, name: name.into(), version: None };
+        let id = self.engine.masters().save(session, &draft).await.unwrap();
+        self.engine.masters().get(id).unwrap()
+    }
+
+    /// The first master, added when there is none.
+    pub async fn master(&self, session: SessionId) -> Master {
+        match self.engine.masters().all().into_iter().next() {
+            Some(master) => master,
+            None => self.add_master(session, "Dealer").await,
+        }
+    }
+
+    /// What the page shows of the first master.
+    pub async fn master_view(&self, session: SessionId) -> MasterView {
+        self.engine.masters().overview(session).await.unwrap().masters.swap_remove(0)
+    }
+
     /// A new, empty app: it still waits for its first admin.
     pub async fn start() -> Self {
         let database = format!("mirroring_test_{}", Uuid::new_v4().simple());

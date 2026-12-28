@@ -48,6 +48,9 @@ pub enum ActionCode {
     MasterFileWrittenAgain,
     MasterFolderLost,
     MasterFolderBack,
+    MasterAdded,
+    MasterRenamed,
+    MasterDeleted,
     XtsLogInAdded,
     XtsLogInChanged,
     XtsLogInDeleted,
@@ -70,7 +73,7 @@ pub enum ActionCode {
 }
 
 impl ActionCode {
-    pub const ALL: [ActionCode; 47] = [
+    pub const ALL: [ActionCode; 50] = [
         ActionCode::Started,
         ActionCode::Stopped,
         ActionCode::FirstAdmin,
@@ -99,6 +102,9 @@ impl ActionCode {
         ActionCode::MasterFileWrittenAgain,
         ActionCode::MasterFolderLost,
         ActionCode::MasterFolderBack,
+        ActionCode::MasterAdded,
+        ActionCode::MasterRenamed,
+        ActionCode::MasterDeleted,
         ActionCode::XtsLogInAdded,
         ActionCode::XtsLogInChanged,
         ActionCode::XtsLogInDeleted,
@@ -165,6 +171,9 @@ impl ActionCode {
             ActionCode::MasterFolderBack => {
                 ("master_folder_back", "Reached the folder of the master files again", "Folder refused")
             }
+            ActionCode::MasterAdded => ("master_added", "Added a master", "New master refused"),
+            ActionCode::MasterRenamed => ("master_renamed", "Renamed a master", "New name refused"),
+            ActionCode::MasterDeleted => ("master_deleted", "Deleted a master", "Delete refused"),
             ActionCode::XtsLogInAdded => ("xts_log_in_added", "Added an XTS log in", "New log in refused"),
             ActionCode::XtsLogInChanged => {
                 ("xts_log_in_changed", "Changed an XTS log in", "Change of the log in refused")

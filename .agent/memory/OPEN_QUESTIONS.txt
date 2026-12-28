@@ -16,3 +16,5 @@ Q-11 | 2026-12-28 | Approve parts 2 to 10 one at a time, or a standing approval 
 Q-12 | 2026-12-28 | Is the brief of part 2 (mirroring rules) approved? | yes | answered | yes (card, 14:37 UTC) | 2026-12-28 | -
 Q-13 | 2026-12-28 | Is the brief of part 3 (master trade file) approved, with the daily contract list moved to part 4? | yes; yes with the list in part 3; change something | answered | yes, the list moves to part 4 (card, 15:00 UTC) | 2026-12-28 | -
 Q-14 | 2026-12-28 | Is the brief of part 4 (accounts) approved? | yes | answered | yes, as written | 2026-12-28 | brief
+Q-20 | 2026-12-28 | Can one client account follow more than one master at the same time? | one master for each client; several | answered | "One master for each client but the thing is later under another master that client could be added again" | 2026-12-28 | 0035
+Q-21 | 2026-12-28 | Did "added again under another master" mean a move, or both masters at the same moment? | a move | open; built as a move, ready for both | - | - | 0035

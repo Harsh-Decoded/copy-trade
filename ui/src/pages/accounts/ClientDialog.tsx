@@ -8,7 +8,7 @@ import { Banner, Refusal } from '@/components/app/note'
 import { useSubmit } from '@/hooks/use-submit'
 import { engine } from '@/lib/engine/api'
 import { useCanSave } from '@/lib/engine/live'
-import type { ClientDraft, ClientTest, ClientView, LogInView, Product } from '@/lib/engine/types'
+import type { ClientDraft, ClientTest, ClientView, LogInView, MasterView, Product } from '@/lib/engine/types'
 import { SEGMENTS } from '@/lib/engine/words'
 import { rupees } from '@/lib/format'
 import { accountOf, asTyped, newClient, PRODUCTS } from './words'
@@ -38,11 +38,20 @@ export function DeleteClientDialog({ client, onDeleted, onClose }: { client: Cli
   )
 }
 
-export function ClientDialog({ client, logIns, onClose }: { client?: ClientView; logIns: LogInView[]; onClose: () => void }) {
+export type ClientDialogProps = {
+  client?: ClientView
+  /** The master that a new client goes under. */
+  under?: number
+  masters: MasterView[]
+  logIns: LogInView[]
+  onClose: () => void
+}
+
+export function ClientDialog({ client, under, masters, logIns, onClose }: ClientDialogProps) {
   const canSave = useCanSave()
   // The values the dialog opened with: a change by someone else meanwhile is refused by the engine, never written over.
   const [seen] = useState(client)
-  const [first] = useState<ClientDraft>(() => (seen ? asTyped(seen.draft) : newClient(logIns[0]?.id ?? 0)))
+  const [first] = useState<ClientDraft>(() => (seen ? asTyped(seen.draft) : newClient(logIns[0]?.id ?? 0, under ?? (masters.length === 1 ? (masters[0]?.id ?? null) : null))))
   const [draft, setDraft] = useState(first)
   const [tested, setTested] = useState<{ of: string; answer: ClientTest } | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
@@ -117,6 +126,13 @@ export function ClientDialog({ client, logIns, onClose }: { client?: ClientView;
           error={fields.log_in_id}
         />
       </div>
+      <SelectField
+        label="Master"
+        value={draft.master_id === null ? 'none' : String(draft.master_id)}
+        onChange={(id) => set({ master_id: id === 'none' ? null : Number(id) })}
+        choices={[{ value: 'none', words: 'No master yet' }, ...masters.map((m) => ({ value: String(m.id), words: m.name }))]}
+        error={fields.master_id}
+      />
       <ChoiceCards
         legend="Account"
         beside

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use domain::master_file::{FileKind, FileTrade, also_in};
+use domain::master_file::{Adjustment, FileKind, FileTrade, also_in};
 use domain::mirroring::Segment;
 use jiff::Timestamp;
 use jiff::civil::Date;
@@ -34,6 +34,8 @@ pub(super) struct Counted<'b> {
 #[derive(Debug, Default)]
 pub(super) struct Book {
     files: BTreeMap<FileId, Vec<BookTrade>>,
+    /// Changes of the position that no trade shows. A new count of the files keeps them.
+    pub adjustments: Vec<Adjustment>,
 }
 
 impl Book {

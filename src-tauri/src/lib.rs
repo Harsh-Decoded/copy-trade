@@ -88,6 +88,8 @@ pub fn run() {
             master::master_save,
             master::master_switch,
             master::master_change,
+            master::master_save_name,
+            master::master_delete,
             accounts::accounts_overview,
             accounts::accounts_log_in,
             accounts::accounts_log_out,

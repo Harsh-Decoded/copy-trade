@@ -10,7 +10,7 @@ import { Loading, Nothing, PageHead, TitledPanel } from '@/components/app/page'
 import { DataTable, type Column } from '@/components/app/table'
 import { useToday } from '@/hooks/use-today'
 import { useDatabase, useMe } from '@/lib/engine/live'
-import { accountsQuery, dashboardQuery, marketDataQuery, masterQuery } from '@/lib/engine/queries'
+import { accountsQuery, dashboardQuery, marketDataQuery, mastersQuery } from '@/lib/engine/queries'
 import type { ActionRow, Dashboard } from '@/lib/engine/types'
 import { whoWords } from '@/lib/engine/words'
 import { capital, count, fmtTime } from '@/lib/format'
@@ -59,7 +59,7 @@ export function DashboardPage() {
   const me = useMe()
   const database = useDatabase()
   const { data, error, isPending, refetch } = useQuery(dashboardQuery(useToday()))
-  const master = useQuery(masterQuery).data
+  const master = useQuery(mastersQuery).data
   const clients = useQuery(accountsQuery).data?.clients
   const prices = useQuery(marketDataQuery).data
   const on = clients?.filter((c) => c.is_on).length ?? 0

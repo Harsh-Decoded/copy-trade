@@ -21,7 +21,7 @@ use crate::dashboard::{self, DashboardView};
 use crate::events::{EngineEvent, EventBus};
 use crate::health::{DatabaseHealth, Health};
 use crate::market_data::MarketData;
-use crate::master::Master;
+use crate::masters::Masters;
 use crate::platform::config::Mode;
 use crate::platform::db;
 use crate::platform::logfile::read::{self as log_read, LogPage, LogQuery};
@@ -63,7 +63,7 @@ struct Inner {
     about: About,
     access: Access,
     users: Users,
-    master: Master,
+    masters: Masters,
     accounts: Accounts,
     market_data: MarketData,
     /// The app's own database (an installed copy), stopped last.
@@ -94,7 +94,7 @@ pub(crate) struct Parts {
     pub about: About,
     pub access: Access,
     pub users: Users,
-    pub master: Master,
+    pub masters: Masters,
     pub accounts: Accounts,
     pub market_data: MarketData,
     pub own_database: Option<OwnDatabase>,
@@ -105,8 +105,7 @@ pub(crate) struct Parts {
 
 impl Engine {
     pub(crate) fn assemble(parts: Parts) -> Self {
-        let mut service_tasks = Vec::from(parts.master.spawn(&parts.stop));
-        service_tasks.push(parts.accounts.spawn(&parts.stop));
+        let mut service_tasks = vec![parts.masters.spawn(&parts.stop), parts.accounts.spawn(&parts.stop)];
         service_tasks.extend(parts.market_data.spawn(&parts.stop));
         let running = Running {
             health_task: parts.health_task,
@@ -125,7 +124,7 @@ impl Engine {
                 about: parts.about,
                 access: parts.access,
                 users: parts.users,
-                master: parts.master,
+                masters: parts.masters,
                 accounts: parts.accounts,
                 market_data: parts.market_data,
                 own_database: parts.own_database,
@@ -153,9 +152,9 @@ impl Engine {
         &self.inner.users
     }
 
-    /// The master's trade files.
-    pub fn master(&self) -> &Master {
-        &self.inner.master
+    /// The masters and their trade files.
+    pub fn masters(&self) -> &Masters {
+        &self.inner.masters
     }
 
     /// The client accounts and the XTS log ins.

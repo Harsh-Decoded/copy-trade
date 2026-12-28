@@ -87,15 +87,12 @@ export function TestReadDialog({
   busy = false,
   back = 'Back',
   onBack,
-  refusal,
   action,
 }: {
   reads: TestRead[]
   busy?: boolean
   back?: string
   onBack: () => void
-  /** Why the action was refused. */
-  refusal?: ReactNode
   /** The button that goes on with what was read. */
   action?: ReactNode
 }) {
@@ -123,7 +120,6 @@ export function TestReadDialog({
         </>
       }
     >
-      {refusal}
       {reads.map((read) => (
         <OneRead key={read.kind} read={read} />
       ))}

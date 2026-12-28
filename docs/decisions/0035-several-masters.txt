@@ -1,0 +1,32 @@
+DECISION 0035: Several masters, each with its own clients
+DATE: 2026-12-28
+STATUS: accepted; widens parts 2 to 4, which were written for one master
+DECIDED BY: Smit
+
+DECISION:
+There can be many masters. A master is one account, of one of two types: an account code inside the trade files of the dealer
+software, or one XTS account that is read through its log in (part 8). They stand side by side and do not replace each other.
+Clients are added under a master. One master has many clients; a client follows one master at a time and can be put under
+another one later. Each time is a row of its own (table client_master, from when to when).
+An account is a master only once, so no trade is mirrored twice. A master's account is never a client, of any master.
+An account that is in the trade files is read from the files, not through its log in: the files win.
+
+WHY / SOURCE:
+Smit, 18:34 UTC: "Master could be multiple and Two types ... they are source and child would be added under them they do not
+replace each other but yes master file is superior".
+Smit, 18:45 UTC: "One master for each client but the thing is later under another master that client could be added again We
+are ensuring One to many with flexibility".
+
+CHOICES MADE WITHOUT ASKING (0032):
+- "Later under another master" is read as a move. Following two masters at the same moment is refused by one index of
+  client_master; the positions of part 5 carry the master, so taking the index away later needs no new design.
+- A client changes its master only while it holds nothing from the app.
+- A master is deleted only when no client follows it. It stays in the records and its files are no longer read.
+- A client may have no master yet; nothing is mirrored for it.
+
+CONSEQUENCES:
+Every master has its own count of the files, also when two read the same folder. Migration 0004 makes the files that were set
+up before the first master, "Master 1", and puts all clients under it.
+
+REVISIT WHEN:
+Smit wants one client to follow two masters at the same moment.

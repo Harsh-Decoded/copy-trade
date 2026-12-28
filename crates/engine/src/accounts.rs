@@ -34,6 +34,7 @@ use crate::brokers::xts::interactive::{InteractiveClient, KeyKind};
 use crate::brokers::xts::rest::XtsError;
 use crate::command::{Commands, Fields, same_version, wrong_field};
 use crate::events::EngineEvent;
+use crate::master;
 use crate::platform::config::Secret;
 use crate::platform::keystore::{KeyStore, KeyStoreError};
 use crate::problem::Problem;
@@ -581,14 +582,14 @@ impl Accounts {
         let tested = state.tested_accounts.get(&(client.log_in_id, client.account.to_string())).copied();
         let is_same_account =
             before.as_ref().is_some_and(|b| b.account == client.account && b.log_in_id == client.log_in_id);
-        if !is_same_account {
-            if let Some(before) = &before {
-                holds_nothing(before)?;
-            }
-            if tested.is_none() {
-                let words = "Press Test first: a client is saved only after a test that worked.";
-                return Err(Problem::new(422, "client.not_tested", words, Uuid::new_v4()));
-            }
+        if let Some(before) = &before
+            && (!is_same_account || before.master_id != client.master_id)
+        {
+            holds_nothing(before)?;
+        }
+        if !is_same_account && tested.is_none() {
+            let words = "Press Test first: a client is saved only after a test that worked.";
+            return Err(Problem::new(422, "client.not_tested", words, Uuid::new_v4()));
         }
         let details = client.words();
         let client = self.write_client(&state, before, client, &person, code, details).await?;
@@ -666,6 +667,11 @@ impl Accounts {
         let mut tx = self.commands().pool.begin().await.map_err(database)?;
         store::lock_codes(&mut tx).await.map_err(database)?;
         self.not_the_master(&mut tx, &client.account).await?;
+        if let Some(id) = client.master_id
+            && !master::store::is_there(&mut *tx, id).await.map_err(database)?
+        {
+            return Err(wrong_field("master_id", "This master is not there any more. Choose another one."));
+        }
         client.id = store::save_client(&mut tx, &client, &person.user_id, now).await.map_err(database)?;
         actions::save(&mut tx, &action).await.map_err(database)?;
         tx.commit().await.map_err(database)?;
@@ -679,7 +685,7 @@ impl Accounts {
     /// Rule 11: the trade files hold this app's own trades too, so a master that is a client would follow itself.
     async fn not_the_master(&self, conn: &mut PgConnection, account: &Account) -> Result<(), Problem> {
         if store::is_master(conn, account).await.map_err(|e| self.commands().database_problem(&e))? {
-            return Err(wrong_field("code", "This is the master. It cannot be a client."));
+            return Err(wrong_field("code", "This is a master. It cannot be a client."));
         }
         Ok(())
     }

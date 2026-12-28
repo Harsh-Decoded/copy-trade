@@ -4,14 +4,14 @@ import { CircleXIcon, InfoIcon } from 'lucide-react'
 import { useNow } from '@/hooks/use-now'
 import { useToday } from '@/hooks/use-today'
 import { useDatabase, useDatabaseBack } from '@/lib/engine/live'
-import { accountsQuery, dashboardQuery, marketDataQuery, masterQuery } from '@/lib/engine/queries'
+import { accountsQuery, dashboardQuery, marketDataQuery, mastersQuery } from '@/lib/engine/queries'
 import { actionSentence } from '@/lib/engine/words'
 import { fmtClock, fmtDate, istDay, toMs } from '@/lib/format'
 
 function Latest() {
   const today = useToday()
   const action = useQuery(dashboardQuery(today)).data?.latest[0]
-  const engineNews = [useQuery(masterQuery).data?.latest, useQuery(accountsQuery).data?.latest, useQuery(marketDataQuery).data?.latest]
+  const engineNews = [useQuery(mastersQuery).data?.latest, useQuery(accountsQuery).data?.latest, useQuery(marketDataQuery).data?.latest]
   const back = useDatabaseBack()
   const news = [
     action && { at: action.at, words: actionSentence(action) },

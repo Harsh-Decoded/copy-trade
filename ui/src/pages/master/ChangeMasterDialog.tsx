@@ -29,17 +29,19 @@ export function ChangeMasterDialog({ master, onClose }: { master: MasterView; on
   }
   const { lines, button } = changeWords(sources, accounts)
   const canPress = canSave && master.can_change_master && lines.length > 0
-  const testRead = () => run(async () => setReads(await engine.testReadChange(change)))
+  const testRead = () => run(async () => setReads(await engine.testReadChange(master.id, change)))
   const save = async () => {
-    if (canPress && (await run(() => engine.changeMaster(change)))) onClose()
+    if (!canPress) return
+    if (await run(() => engine.changeMaster(master.id, change))) onClose()
+    // Why it was refused stands beside the fields.
+    else setReads(null)
   }
   const go = (
     <AppButton kind="primary" busy={busy} disabled={!canPress} onClick={() => void save()}>
       {button}
     </AppButton>
   )
-  const why = <Refusal error={refusal} title="The master was not changed" />
-  if (reads) return <TestReadDialog reads={reads} busy={busy} onBack={() => setReads(null)} refusal={why} action={go} />
+  if (reads) return <TestReadDialog reads={reads} busy={busy} onBack={() => setReads(null)} action={go} />
   return (
     <AppDialog
       title="Change the master"
@@ -71,7 +73,7 @@ export function ChangeMasterDialog({ master, onClose }: { master: MasterView; on
           Stop mirroring and close every client’s positions first.
         </Banner>
       )}
-      {why}
+      <Refusal error={refusal} title="The master was not changed" />
       <div className="grid grid-cols-2 items-start gap-3">
         {sources.map(({ kind, account, is_on }, place) => (
           <TextField

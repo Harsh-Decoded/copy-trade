@@ -6,13 +6,15 @@ import { Refusal } from '@/components/app/note'
 import { engine } from '@/lib/engine/api'
 import { useCanSave, useMe } from '@/lib/engine/live'
 import type { MasterLine } from '@/lib/engine/types'
+import { useChosenMaster } from './chosen'
 
 export function LineDialog({ line, onClose }: { line: MasterLine; onClose: () => void }) {
+  const chosen = useChosenMaster()
   const { busy, refusal, run } = useSubmit()
   const canSave = useCanSave()
   const may = useMe().may.includes('daily_work')
   const mark = async () => {
-    if (await run(() => engine.markLineSeen(line.id))) onClose()
+    if (await run(() => engine.markLineSeen(chosen, line.id))) onClose()
   }
   return (
     <AppDialog

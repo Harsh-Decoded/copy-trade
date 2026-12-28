@@ -39,3 +39,6 @@ CHANGE TO THE PLAN, ASKED: the daily contract list (5.6) moves to part 4, becaus
 Market Data key.
 NOT IN THIS PART: BSE cash of XTS (no sample, part 9), an XTS account as master (part 8), orders (5, 6), comparing with
 the broker (7).
+
+CHANGED LATER (decision 0035, 2026-12-28): there can be several masters. Everything above holds for each master on its own; the page
+shows the list of masters at the top. An account is a master only once.

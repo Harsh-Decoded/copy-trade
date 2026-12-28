@@ -1,18 +1,21 @@
-// The Master source page: which trade files are the master, whether they are read, and what they say.
+// The Master source page: the masters, which trade files each one has, whether they are read, and what they say.
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeftRightIcon, FileTextIcon, FolderIcon } from 'lucide-react'
+import { ArrowLeftRightIcon, FileTextIcon, FolderIcon, PencilIcon, PlusIcon } from 'lucide-react'
 import { AppButton } from '@/components/app/button'
 import { Banner, Refusal } from '@/components/app/note'
 import { Loading, PageHead, Panel } from '@/components/app/page'
 import { engine } from '@/lib/engine/api'
 import { useCanSave, useMe } from '@/lib/engine/live'
-import { masterQuery } from '@/lib/engine/queries'
+import { accountsQuery, mastersQuery } from '@/lib/engine/queries'
 import type { FileKind, MasterView, Notice, TestRead, WrittenAgain } from '@/lib/engine/types'
 import { toastFailure } from '@/lib/toast'
 import { ChangeMasterDialog } from './ChangeMasterDialog'
+import { ChosenMaster, useChosenMaster } from './chosen'
 import { CompareDialog } from './CompareDialog'
+import { MasterList } from './MasterList'
 import { MasterRecords, type RecordsTab } from './MasterRecords'
+import { NameDialog } from './NameDialog'
 import { SourceCard } from './SourceCard'
 import { SourceDialog } from './SourceDialog'
 import { TestReadDialog } from './TestReadDialog'
@@ -24,20 +27,40 @@ const AGAIN_MS = 1_000
 type Open =
   | { dialog: 'source'; kind: FileKind }
   | { dialog: 'change' }
+  | { dialog: 'name'; master?: MasterView }
   | { dialog: 'read'; reads: TestRead[] }
   | { dialog: 'compare'; file: string }
 
 const fileOf = (again: WrittenAgain): string => `${again.kind} ${again.segment} ${again.day}`
 
-function NoMaster({ maySet, onSetUp }: { maySet: boolean; onSetUp: (kind: FileKind) => void }) {
+function NoMaster({ maySet, onAdd }: { maySet: boolean; onAdd: () => void }) {
   const canSave = useCanSave()
   return (
     <Panel aria-label="No master yet" className="flex flex-col items-center gap-2.5 px-5 py-12 text-center">
       <FolderIcon aria-hidden="true" className="size-[34px] text-muted-foreground" />
       <h2 className="text-base font-semibold">No master yet</h2>
       <p className="max-w-[460px] text-muted-foreground">
-        Choose where the master’s trades come from. You can use one kind of file or both. The app reads them, shows the positions, and sends nothing.
+        A master is the account whose trades are mirrored. You can add several, each with its own clients. The app reads the trades, shows the positions, and sends nothing.
       </p>
+      {maySet ? (
+        <AppButton kind="primary" className="mt-1.5" disabled={!canSave} onClick={onAdd}>
+          <PlusIcon />
+          Add a master
+        </AppButton>
+      ) : (
+        <p className="pt-1.5 text-muted-foreground">A person with the right “Everything” sets it up.</p>
+      )}
+    </Panel>
+  )
+}
+
+/** A master that was only named. */
+function NoFiles({ maySet, onSetUp }: { maySet: boolean; onSetUp: (kind: FileKind) => void }) {
+  const canSave = useCanSave()
+  return (
+    <Panel aria-label="No trade files yet" className="flex flex-col items-center gap-2.5 px-5 py-10 text-center">
+      <h2 className="text-base font-semibold">No trade files yet</h2>
+      <p className="max-w-[460px] text-muted-foreground">Choose where this master’s trades come from. You can use one kind of file or both.</p>
       {maySet ? (
         <div className="flex flex-wrap gap-2 pt-1.5">
           {KINDS.map((kind, place) => (
@@ -50,7 +73,6 @@ function NoMaster({ maySet, onSetUp }: { maySet: boolean; onSetUp: (kind: FileKi
       ) : (
         <p className="pt-1.5 text-muted-foreground">A person with the right “Everything” sets it up.</p>
       )}
-      <p className="mt-1.5 text-2xs text-muted-foreground">An XTS account as the master comes in part 8.</p>
     </Panel>
   )
 }
@@ -72,8 +94,9 @@ function SetUpOther({ kind, onSetUp }: { kind: FileKind; onSetUp: () => void }) 
 
 function NoticeBanner({ notice, may, onOpen, onLines }: { notice: Notice; may: boolean; onOpen: (open: Open) => void; onLines?: () => void }) {
   const canSave = useCanSave()
+  const chosen = useChosenMaster()
   const { tone, title, text } = noticeWords(notice)
-  const tryNow = (kind: FileKind) => void engine.tryMasterNow(kind).catch((e: unknown) => toastFailure('The folder was not tried', e))
+  const tryNow = (kind: FileKind) => void engine.tryMasterNow(chosen, kind).catch((e: unknown) => toastFailure('The folder was not tried', e))
   const end = () => {
     if (notice.about === 'lines_not_read') {
       return onLines && (
@@ -146,14 +169,17 @@ export function MasterPage() {
   const canSave = useCanSave()
   const [open, setOpen] = useState<Open | null>(null)
   const [isReading, setIsReading] = useState(false)
-  const { data: master, error, isPending, refetch } = useQuery({ ...masterQuery, refetchInterval: AGAIN_MS })
+  const [pressed, setPressed] = useState<number | null>(null)
+  const { data, error, isPending, refetch } = useQuery({ ...mastersQuery, refetchInterval: AGAIN_MS })
+  const clients = useQuery(accountsQuery).data?.clients ?? []
   const [maySet, may] = [me.may.includes('change_settings'), me.may.includes('daily_work')]
-  const close = () => setOpen(null)
+  const master = data?.masters.find((m) => m.id === pressed) ?? data?.masters[0]
   const isSetUp = !!master && master.sources.length > 0
-  const testRead = async () => {
+  const close = () => setOpen(null)
+  const testRead = async (id: number) => {
     setIsReading(true)
     try {
-      setOpen({ dialog: 'read', reads: await engine.testReadMaster() })
+      setOpen({ dialog: 'read', reads: await engine.testReadMaster(id) })
     } catch (e) {
       toastFailure('The test read was not done', e)
     } finally {
@@ -163,9 +189,9 @@ export function MasterPage() {
   const again = master?.notices.find((n) => n.about === 'written_again' && open?.dialog === 'compare' && fileOf(n) === open.file)
   return (
     <>
-      <PageHead title="Master source" about="The master’s own trades, read from the trade files of the dealer software. Files are only read, never changed.">
+      <PageHead title="Master source" about="The masters’ own trades, read from the trade files of the dealer software. Files are only read, never changed.">
         {isSetUp && may && (
-          <AppButton busy={isReading} disabled={!canSave} onClick={() => void testRead()}>
+          <AppButton busy={isReading} disabled={!canSave} onClick={() => void testRead(master.id)}>
             <FileTextIcon />
             Test read
           </AppButton>
@@ -176,15 +202,38 @@ export function MasterPage() {
             Change master
           </AppButton>
         )}
+        {master && maySet && (
+          <>
+            <AppButton disabled={!canSave} onClick={() => setOpen({ dialog: 'name', master })}>
+              <PencilIcon />
+              Name or delete
+            </AppButton>
+            <AppButton kind="primary" disabled={!canSave} onClick={() => setOpen({ dialog: 'name' })}>
+              <PlusIcon />
+              Add a master
+            </AppButton>
+          </>
+        )}
       </PageHead>
-      {canSave && !master && <Refusal error={error} title="The master could not be read" onRetry={() => void refetch()} />}
+      {canSave && !data && <Refusal error={error} title="The masters could not be read" onRetry={() => void refetch()} />}
       {isPending && <Loading />}
-      {master && !isSetUp && <NoMaster maySet={maySet} onSetUp={(kind) => setOpen({ dialog: 'source', kind })} />}
-      {master && isSetUp && <Sources master={master} maySet={maySet} may={may} onOpen={setOpen} />}
-      {master && open?.dialog === 'source' && <SourceDialog kind={open.kind} source={sourceOf(master, open.kind)} onClose={close} />}
-      {master && open?.dialog === 'change' && <ChangeMasterDialog master={master} onClose={close} />}
+      {data && !master && <NoMaster maySet={maySet} onAdd={() => setOpen({ dialog: 'name' })} />}
+      {data && master && (
+        // Its tables and dialogs start anew for another master.
+        <ChosenMaster key={master.id} value={master.id}>
+          <MasterList masters={data.masters} clientsOf={(id) => clients.filter((c) => c.draft.master_id === id).length} chosen={master.id} onChoose={setPressed} />
+          {isSetUp ? (
+            <Sources master={master} maySet={maySet} may={may} onOpen={setOpen} />
+          ) : (
+            <NoFiles maySet={maySet} onSetUp={(kind) => setOpen({ dialog: 'source', kind })} />
+          )}
+          {open?.dialog === 'source' && <SourceDialog kind={open.kind} source={sourceOf(master, open.kind)} onClose={close} />}
+          {open?.dialog === 'change' && <ChangeMasterDialog master={master} onClose={close} />}
+          {again?.about === 'written_again' && <CompareDialog again={again} onClose={close} />}
+        </ChosenMaster>
+      )}
       {open?.dialog === 'read' && <TestReadDialog reads={open.reads} back="Close" onBack={close} />}
-      {again?.about === 'written_again' && <CompareDialog again={again} onClose={close} />}
+      {open?.dialog === 'name' && <NameDialog master={open.master} onSaved={setPressed} onClose={close} />}
     </>
   )
 }

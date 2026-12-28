@@ -327,7 +327,7 @@ async fn read_on(
         return Ok(None);
     }
     let mut tx = shared.pool.begin().await?;
-    store::save_trades(&mut tx, file, source.count_no, &source.account, &parsed.trades).await?;
+    store::save_trades(&mut tx, state.master.id, file, source, &parsed.trades).await?;
     for line in &parsed.not_read {
         store::save_line(&mut tx, file, source.count_no, line, now).await?;
     }
@@ -363,7 +363,7 @@ pub(super) async fn read_named_again(shared: &Shared, state: &mut State) -> Resu
             }
             parsed.without_repeats(state.book.of_file(file));
             let mut tx = shared.pool.begin().await?;
-            store::save_trades(&mut tx, file, source.count_no, &source.account, &parsed.trades).await?;
+            store::save_trades(&mut tx, state.master.id, file, &source, &parsed.trades).await?;
             store::delete_lines(&mut tx, &found).await?;
             let new_lines = store::new_lines(&mut *tx, file.kind, source.count_no).await?;
             tx.commit().await?;
@@ -405,7 +405,7 @@ async fn settle(
     file: FileId,
     now: Timestamp,
 ) -> Result<(), sqlx::Error> {
-    let next_id = state.next_id + 1;
+    let (next_id, master) = (state.next_id + 1, state.master.clone());
     let Some(again) = state.file_mut(file).and_then(|known| known.again.as_mut()) else { return Ok(()) };
     let Some(compared) = again.compared.as_mut() else { return Ok(()) };
     let is_quiet = now.duration_since(again.changed_at) >= TIME_TO_COMPLETE;
@@ -413,7 +413,9 @@ async fn settle(
     let differences = compared.recount.differences.len();
     let name = file_words(file.kind, file.segment);
     let trace_id = Uuid::new_v4();
-    let written_again = |details| Action::done(now, Who::System, ActionCode::MasterFileWrittenAgain, details, trace_id);
+    let written_again = |details: String| {
+        Action::done(now, Who::System, ActionCode::MasterFileWrittenAgain, master.says(&details), trace_id)
+    };
     if compared.recount.is_complete || (differences == 0 && is_quiet) {
         let action = written_again(format!("{name}: the positions are the same, reading goes on"));
         let Some(compared) = again.compared.take() else { return Ok(()) };
@@ -473,7 +475,7 @@ pub(super) async fn accept(
     if choice == Choice::NewFile {
         store::withdraw_trades(&mut tx, file, source.count_no, action.at).await?;
     }
-    store::save_trades(&mut tx, file, source.count_no, &source.account, &trades).await?;
+    store::save_trades(&mut tx, state.master.id, file, source, &trades).await?;
     let known_lines = store::line_texts(&mut *tx, file, source.count_no).await?;
     for line in
         new_file.not_read.iter().filter(|line| line.text.as_ref().is_none_or(|text| !known_lines.contains(text)))
@@ -500,7 +502,7 @@ pub(super) async fn accept(
 /// The folder does not answer (rule 12). Written to the record once, when it starts.
 async fn lost(shared: &Shared, source: &Source, words: &str) {
     let now = shared.clock.now();
-    {
+    let master = {
         let mut state = shared.state.lock().await;
         let Some(running) = state.sources.get_mut(&source.kind).filter(|running| running.source == *source) else {
             return;
@@ -509,7 +511,8 @@ async fn lost(shared: &Shared, source: &Source, words: &str) {
             return;
         }
         running.unreachable = Some(Unreachable { since: now, words: words.to_owned() });
-    }
+        state.master.clone()
+    };
     tracing::warn!(
         event = "master.folder_lost",
         files = source.kind.words(),
@@ -518,19 +521,20 @@ async fn lost(shared: &Shared, source: &Source, words: &str) {
     );
     shared.bus.publish(EngineEvent::MasterChanged);
     let details = format!("{} files: {words}", source.kind.words());
-    record(shared, Action::done(now, Who::System, ActionCode::MasterFolderLost, details, Uuid::new_v4())).await;
+    record(shared, Action::done(now, Who::System, ActionCode::MasterFolderLost, master.says(&details), Uuid::new_v4()))
+        .await;
 }
 
 /// Everything was read.
 async fn reached(shared: &Shared, source: &Source) {
     let now = shared.clock.now();
-    let was_lost = {
+    let (was_lost, master) = {
         let mut state = shared.state.lock().await;
         let Some(running) = state.sources.get_mut(&source.kind).filter(|running| running.source == *source) else {
             return;
         };
         running.last_read_at = Some(now);
-        running.unreachable.take()
+        (running.unreachable.take(), state.master.clone())
     };
     if let Some(lost) = was_lost {
         tracing::info!(
@@ -541,7 +545,11 @@ async fn reached(shared: &Shared, source: &Source) {
         shared.bus.publish(EngineEvent::MasterChanged);
         let since = domain::ist::hour_and_minute(lost.since);
         let details = format!("{} files, lost since {since} IST; what was missed is read", source.kind.words());
-        record(shared, Action::done(now, Who::System, ActionCode::MasterFolderBack, details, Uuid::new_v4())).await;
+        record(
+            shared,
+            Action::done(now, Who::System, ActionCode::MasterFolderBack, master.says(&details), Uuid::new_v4()),
+        )
+        .await;
     }
 }
 

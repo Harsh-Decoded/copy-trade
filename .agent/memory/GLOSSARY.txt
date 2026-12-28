@@ -1,7 +1,7 @@
 GLOSSARY
 Updated: 2026-12-28
 
-Master            The one account whose executed trades are mirrored.
+Master            An account whose executed trades are mirrored to its clients. There can be several (0035).
 Client            An account that gets the same position, in its own size.
 Mirror            What the app does. Screens never say "copy".
 TEST / LIVE       TEST sends nothing to a broker. LIVE sends real orders; it does not exist before part 6.

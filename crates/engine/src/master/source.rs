@@ -19,7 +19,8 @@ pub(super) struct Source {
     pub segments: BTreeSet<Segment>,
     /// Only columns that a person changed.
     pub changed_layouts: BTreeMap<Segment, Vec<Layout>>,
-    /// Goes up when the files must be read again from the start: another account, other columns.
+    /// Another one when the files must be read again from the start: another account, other columns. Given when the
+    /// source is saved.
     pub count_no: i64,
     pub version: i64,
 }

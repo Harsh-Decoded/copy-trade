@@ -27,10 +27,10 @@ export const appLogQuery = (query: Omit<LogQuery, 'before'>) =>
 /** The engine tells about every new trade; the clock alone also changes the light, such as at 09:30 without a file. */
 const CLOCK_AGAIN_MS = 5_000
 
-export const masterQuery = queryOptions({ queryKey: ['master', 'overview'], queryFn: engine.master, refetchInterval: CLOCK_AGAIN_MS })
-export const masterPositionsQuery = queryOptions({ queryKey: ['master', 'positions'], queryFn: engine.masterPositions })
-export const masterTradesQuery = queryOptions({ queryKey: ['master', 'trades'], queryFn: engine.masterTrades })
-export const masterLinesQuery = queryOptions({ queryKey: ['master', 'lines'], queryFn: engine.masterLines })
+export const mastersQuery = queryOptions({ queryKey: ['master', 'overview'], queryFn: engine.masters, refetchInterval: CLOCK_AGAIN_MS })
+export const masterPositionsQuery = (master: number) => queryOptions({ queryKey: ['master', 'positions', master], queryFn: () => engine.masterPositions(master) })
+export const masterTradesQuery = (master: number) => queryOptions({ queryKey: ['master', 'trades', master], queryFn: () => engine.masterTrades(master) })
+export const masterLinesQuery = (master: number) => queryOptions({ queryKey: ['master', 'lines', master], queryFn: () => engine.masterLines(master) })
 
 /** The clock alone also changes the lights and what counts as old. */
 export const accountsQuery = queryOptions({ queryKey: ['accounts'], queryFn: engine.accounts, refetchInterval: CLOCK_AGAIN_MS })
@@ -39,10 +39,10 @@ export const instrumentsQuery = (query: InstrumentsQuery) =>
   queryOptions({ queryKey: ['instruments', query], queryFn: () => engine.instruments(query), placeholderData: keepPreviousData })
 
 /** What a folder holds, while a person sets a source up. Looked at again each time the form opens. */
-export const folderQuery = (kind: FileKind, folder: string) =>
+export const folderQuery = (master: number, kind: FileKind, folder: string) =>
   queryOptions({
-    queryKey: ['master-folder', kind, folder],
-    queryFn: () => engine.lookAtMasterFolder(kind, folder),
+    queryKey: ['master-folder', master, kind, folder],
+    queryFn: () => engine.lookAtMasterFolder(master, kind, folder),
     enabled: folder.trim() !== '',
     gcTime: 0,
   })

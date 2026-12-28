@@ -4,6 +4,7 @@
 //! Everything here is a plain function or type, so every rule has a fast test (standard 6.3).
 
 pub mod accounts;
+pub mod broker;
 pub mod contract_list;
 pub mod ist;
 pub mod log_in;

@@ -29,7 +29,7 @@ use crate::engine::{About, Engine, Parts};
 use crate::events::EventBus;
 use crate::health::DatabaseHealth;
 use crate::market_data::MarketData;
-use crate::master::Master;
+use crate::masters::Masters;
 use crate::users::Users;
 
 /// Version details shown in "About this version" and written on every log line.
@@ -329,17 +329,17 @@ async fn open(
         users.first_admin_needed().await.map_err(|problem| problem.detail)?;
         let tls = tls::client_config().map_err(|e| format!("Windows gives no certificates: {e}"))?;
         let services = async {
-            let master = Master::load(commands.clone()).await?;
+            let masters = Masters::load(commands.clone()).await?;
             let accounts = Accounts::load(commands.clone(), keys.clone(), Arc::clone(&tls)).await?;
-            let market_data = MarketData::load(commands.clone(), keys, tls, master.clone()).await?;
-            Ok::<_, sqlx::Error>((master, accounts, market_data))
+            let market_data = MarketData::load(commands.clone(), keys, tls, masters.clone()).await?;
+            Ok::<_, sqlx::Error>((masters, accounts, market_data))
         };
         let services = services.await.map_err(|e| db::describe(&e))?;
         let mut conn = pool.acquire().await.map_err(|e| db::describe(&e))?;
         actions::save(&mut conn, &first_action).await.map_err(|e| db::describe(&e))?;
         Ok::<_, String>(services)
     };
-    let (master, accounts, market_data) = match usable.await {
+    let (masters, accounts, market_data) = match usable.await {
         Ok(services) => services,
         Err(problem) => {
             pool.close().await;
@@ -384,7 +384,7 @@ async fn open(
         about,
         access,
         users,
-        master,
+        masters,
         accounts,
         market_data,
         own_database,

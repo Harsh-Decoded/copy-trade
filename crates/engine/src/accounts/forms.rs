@@ -95,6 +95,8 @@ pub struct ClientDraft {
     /// None for a new client.
     pub id: Option<i64>,
     pub log_in_id: i64,
+    /// The master it follows (decision 0035); None: not chosen yet.
+    pub master_id: Option<i64>,
     pub name: String,
     /// The dealer's own account, which has no code.
     pub is_pro: bool,
@@ -169,6 +171,7 @@ impl ClientDraft {
             (Some(account), Some(size), Some(low_funds)) if fields.is_right() => Ok(SavedClient {
                 id: self.id.unwrap_or_default(),
                 log_in_id: self.log_in_id,
+                master_id: self.master_id,
                 name,
                 account,
                 settings: ClientSettings {
@@ -204,6 +207,7 @@ impl From<&SavedClient> for ClientDraft {
         Self {
             id: Some(client.id),
             log_in_id: client.log_in_id,
+            master_id: client.master_id,
             name: client.name.clone(),
             is_pro: client.account == Account::Pro,
             code: client.account.code().unwrap_or_default().to_owned(),

@@ -16,12 +16,14 @@ import { count, fmtDayTime, fmtTime, istDay, price } from '@/lib/format'
 import { toastFailure } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { Num, Signed, Units } from '@/components/app/numbers'
+import { useChosenMaster } from './chosen'
 import { LineDialog } from './LineDialog'
 import { afterWords, fromWords, matching, seenWords } from './words'
 
 const POSITIONS: Column<MasterPosition>[] = [
   { id: 'contract', head: 'Contract', cell: (p) => <strong className="font-medium">{p.contract}</strong> },
   { id: 'segment', head: 'Segment', cell: (p) => p.segment },
+  { id: 'product', head: 'Product', cell: (p) => p.product.toUpperCase() },
   { id: 'from', head: 'From', cell: (p) => <span className="text-muted-foreground">{fromWords(p.from)}</span> },
   { id: 'earlier', head: 'From earlier days', right: true, cell: (p) => <Signed n={p.earlier_days} /> },
   { id: 'bought', head: 'Bought today', right: true, cell: (p) => <Units n={p.bought_today} /> },
@@ -32,7 +34,7 @@ const POSITIONS: Column<MasterPosition>[] = [
 const lastTrade = (today: string): Column<MasterPosition> => ({
   id: 'last',
   head: 'Last trade (IST)',
-  cell: (p) => <Num>{istDay(p.last_trade_at) === today ? fmtTime(p.last_trade_at) : fmtDayTime(p.last_trade_at)}</Num>,
+  cell: ({ last_trade_at: at }) => at && <Num>{istDay(at) === today ? fmtTime(at) : fmtDayTime(at)}</Num>,
 })
 
 const TRADES: Column<MasterTrade>[] = [
@@ -98,8 +100,8 @@ const NOT_YET = 'No trade of the master was read yet.'
 function PositionsTab({ search }: { search: string }) {
   const today = useToday()
   return (
-    <Rows query={useQuery(masterPositionsQuery)} search={search} words={(p) => `${p.contract} ${p.segment}`} what="contract" none={NOT_YET}>
-      {(rows) => <DataTable label="Positions of the master" columns={[...POSITIONS, lastTrade(today)]} rows={rows} rowKey={(p) => `${p.segment} ${p.contract}`} minWidth={900} />}
+    <Rows query={useQuery(masterPositionsQuery(useChosenMaster()))} search={search} words={(p) => `${p.contract} ${p.segment}`} what="contract" none={NOT_YET}>
+      {(rows) => <DataTable label="Positions of the master" columns={[...POSITIONS, lastTrade(today)]} rows={rows} rowKey={(p) => `${p.segment} ${p.contract} ${p.product}`} minWidth={900} />}
     </Rows>
   )
 }
@@ -107,7 +109,7 @@ function PositionsTab({ search }: { search: string }) {
 function TradesTab({ search }: { search: string }) {
   return (
     <Rows
-      query={useQuery(masterTradesQuery)}
+      query={useQuery(masterTradesQuery(useChosenMaster()))}
       search={search}
       words={(t) => `${t.contract} ${t.order ?? ''} ${t.is_buy ? 'buy' : 'sell'}`}
       what="trade"
@@ -127,7 +129,7 @@ function TradesTab({ search }: { search: string }) {
   )
 }
 
-const lineColumns = (today: string, may: boolean, canSave: boolean, onShow: (line: MasterLine) => void): Column<MasterLine>[] => [
+const lineColumns = (chosen: number, today: string, may: boolean, canSave: boolean, onShow: (line: MasterLine) => void): Column<MasterLine>[] => [
   { id: 'at', head: 'Read at (IST)', width: '13%', cell: (l) => <Num>{istDay(l.read_at) === today ? fmtTime(l.read_at) : fmtDayTime(l.read_at)}</Num> },
   { id: 'file', head: 'File', width: '12%', cell: (l) => l.file },
   { id: 'line', head: 'Line', width: '7%', right: true, cell: (l) => l.line !== null && <Units n={l.line} /> },
@@ -163,7 +165,7 @@ const lineColumns = (today: string, may: boolean, canSave: boolean, onShow: (lin
           <AppButton
             size="small"
             disabled={!canSave}
-            onClick={() => void engine.markLineSeen(l.id).catch((e: unknown) => toastFailure('The line was not marked as seen', e))}
+            onClick={() => void engine.markLineSeen(chosen, l.id).catch((e: unknown) => toastFailure('The line was not marked as seen', e))}
           >
             Mark as seen
           </AppButton>
@@ -174,13 +176,14 @@ const lineColumns = (today: string, may: boolean, canSave: boolean, onShow: (lin
 ]
 
 function LinesTab({ search, may }: { search: string; may: boolean }) {
+  const chosen = useChosenMaster()
   const today = useToday()
   const canSave = useCanSave()
   const [shown, setShown] = useState<MasterLine | null>(null)
   return (
     <>
-      <Rows query={useQuery(masterLinesQuery)} search={search} words={(l) => `${l.file} ${l.reason} ${l.text ?? ''}`} what="line" none="Every line was read.">
-        {(rows) => <DataTable label="Lines not read" columns={lineColumns(today, may, canSave, setShown)} rows={rows} rowKey={(l) => l.id} minWidth={900} />}
+      <Rows query={useQuery(masterLinesQuery(chosen))} search={search} words={(l) => `${l.file} ${l.reason} ${l.text ?? ''}`} what="line" none="Every line was read.">
+        {(rows) => <DataTable label="Lines not read" columns={lineColumns(chosen, today, may, canSave, setShown)} rows={rows} rowKey={(l) => l.id} minWidth={900} />}
       </Rows>
       {shown && <LineDialog line={shown} onClose={() => setShown(null)} />}
     </>

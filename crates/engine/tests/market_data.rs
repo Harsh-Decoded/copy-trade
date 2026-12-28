@@ -85,7 +85,7 @@ impl Desk {
     async fn read_master(&self, kind: FileKind, segment: Segment, text: String) {
         let account = if kind == FileKind::Xts { "TESTM1" } else { "TM01" };
         let draft = trade_files(kind, account, &[(segment, text)]);
-        self.app.engine.master().save(self.asha, &draft).await.unwrap();
+        self.app.master(self.asha).await.save(self.asha, &draft).await.unwrap();
     }
 
     fn feed(&self) -> &MarketData {
@@ -330,7 +330,7 @@ async fn rule_23_a_monthly_name_without_a_day_is_read_with_the_list() {
         |name: &str, order: u32| format!("||||1134396|{name}|B|360|2.35||||28/12/2026|09:15:02|||{order}|||TM01|\r\n");
     let lines = [line("SENSEX26D3185100CE", 1), line("SENSEX26DEC85000CE", 2)];
     desk.read_master(FileKind::Gets, Segment::BseFo, lines.concat()).await;
-    let master = desk.app.engine.master();
+    let master = desk.app.master(desk.asha).await;
     while master.lines(desk.asha).await.unwrap().is_empty() {
         // Without the list it cannot be read.
         tokio::time::sleep(Duration::from_millis(25)).await;

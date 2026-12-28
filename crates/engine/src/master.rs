@@ -1,4 +1,4 @@
-//! The master's trades, read from the trade files of the dealer software (brief of part 3; the rule numbers in this
+//! One master: its trades, read from the trade files of the dealer software (brief of part 3; the rule numbers in this
 //! module are its numbers). [`reader`] reads the files five times a second, [`view`] says what the page shows, and the
 //! commands here set everything up. Nothing here writes to a trade file or sends anything to a broker.
 
@@ -6,7 +6,7 @@ mod book;
 mod reader;
 mod source;
 mod state;
-mod store;
+pub(crate) mod store;
 mod tail;
 mod test_read;
 pub mod view;
@@ -33,6 +33,7 @@ use uuid::Uuid;
 pub use self::reader::Choice;
 use self::source::{Source, file_words};
 use self::state::State;
+use self::store::SavedMaster;
 pub use self::test_read::{SegmentLook, TestRead};
 use self::view::{LineView, MasterView, Now, PositionView, TradeView};
 use crate::access::{Person, SessionId};
@@ -60,6 +61,14 @@ struct Shared {
     state: Mutex<State>,
     wake_xts: Notify,
     wake_gets: Notify,
+    /// The readers, while they run.
+    running: std::sync::Mutex<Option<Readers>>,
+}
+
+#[derive(Debug)]
+struct Readers {
+    stop: watch::Sender<bool>,
+    tasks: [JoinHandle<()>; 2],
 }
 
 impl Shared {
@@ -71,7 +80,7 @@ impl Shared {
     }
 }
 
-/// The master's files. Cheap to clone; every clone is the same.
+/// A master and its files. Cheap to clone; every clone is the same.
 #[derive(Debug, Clone)]
 pub struct Master {
     shared: Arc<Shared>,
@@ -93,12 +102,14 @@ pub struct SourceDraft {
     pub version: Option<i64>,
 }
 
-/// A contract that the master holds or traded today.
+/// A contract that a master, or any of several, holds or traded today.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Holding {
     pub contract: TradedContract,
-    /// Units held now: above zero bought, below zero sold.
+    /// Units held now: above zero bought, below zero sold. The sum when several masters hold it.
     pub now: i64,
+    /// Two masters can hold the opposite of each other, so the sum does not say it.
+    pub is_held: bool,
 }
 
 /// Another account as the master (rule 16). An empty code switches that kind of file off.
@@ -122,18 +133,59 @@ pub struct Decision {
 }
 
 impl Master {
-    pub(crate) async fn load(commands: Commands) -> Result<Self, sqlx::Error> {
-        let state = Mutex::new(State::load(&commands.pool).await?);
+    pub(crate) async fn load(commands: Commands, saved: SavedMaster) -> Result<Self, sqlx::Error> {
+        let state = Mutex::new(State::load(&commands.pool, saved).await?);
         let Commands { pool, clock, bus, wake_health, .. } = commands.clone();
         let days = crate::calendar::trading_days();
-        let shared =
-            Shared { pool, clock, bus, wake_health, days, state, wake_xts: Notify::new(), wake_gets: Notify::new() };
+        let shared = Shared {
+            pool,
+            clock,
+            bus,
+            wake_health,
+            days,
+            state,
+            wake_xts: Notify::new(),
+            wake_gets: Notify::new(),
+            running: std::sync::Mutex::default(),
+        };
         Ok(Self { shared: Arc::new(shared), commands })
     }
 
     /// Starts reading: each kind of file on its own, so one that does not answer does not hold up the other.
-    pub(crate) fn spawn(&self, stop: &watch::Sender<bool>) -> [JoinHandle<()>; 2] {
-        FileKind::ALL.map(|kind| reader::spawn(Arc::clone(&self.shared), kind, stop.subscribe()))
+    pub(crate) fn start(&self) {
+        let stop = watch::Sender::new(false);
+        let tasks = FileKind::ALL.map(|kind| reader::spawn(Arc::clone(&self.shared), kind, stop.subscribe()));
+        *self.readers() = Some(Readers { stop, tasks });
+    }
+
+    /// Ends when nothing is read any more.
+    pub(crate) async fn stop(&self) {
+        let Some(readers) = self.readers().take() else { return };
+        let _ = readers.stop.send(true);
+        for task in readers.tasks {
+            let _ = task.await;
+        }
+    }
+
+    fn readers(&self) -> std::sync::MutexGuard<'_, Option<Readers>> {
+        self.shared.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(crate) async fn saved(&self) -> SavedMaster {
+        self.shared.state.lock().await.master.clone()
+    }
+
+    pub(crate) async fn renamed(&self, saved: SavedMaster) {
+        self.shared.state.lock().await.master = saved;
+    }
+
+    /// Today's contracts, for a master that is added later.
+    pub(crate) async fn contract_list(&self) -> Arc<ContractList> {
+        Arc::clone(&self.shared.state.lock().await.listed)
+    }
+
+    pub(crate) async fn view(&self) -> MasterView {
+        view::master(&*self.shared.state.lock().await, &self.now())
     }
 
     fn now(&self) -> Now<'_> {
@@ -159,11 +211,6 @@ impl Master {
 
     // --- What the page shows -------------------------------------------------------------------------------------
 
-    pub async fn overview(&self, session: SessionId) -> Result<MasterView, Problem> {
-        self.commands.access.allow(session, Permission::SeePages)?;
-        Ok(view::master(&*self.shared.state.lock().await, &self.now()))
-    }
-
     pub async fn positions(&self, session: SessionId) -> Result<Vec<PositionView>, Problem> {
         self.commands.access.allow(session, Permission::SeePages)?;
         Ok(view::position_rows(&*self.shared.state.lock().await, &self.now()))
@@ -179,7 +226,7 @@ impl Master {
     pub async fn lines(&self, session: SessionId) -> Result<Vec<LineView>, Problem> {
         self.commands.access.allow(session, Permission::SeePages)?;
         let since = start_of_day(ist_day(self.shared.clock.now()));
-        let lines = store::lines(&self.shared.pool, since, MOST_LINES_LISTED).await;
+        let lines = store::lines(&self.shared.pool, self.saved().await.id, since, MOST_LINES_LISTED).await;
         lines
             .map(|lines| lines.into_iter().map(LineView::from).collect())
             .map_err(|e| self.commands.database_problem(&e))
@@ -213,7 +260,7 @@ impl Master {
         let (now, trace_id) = (self.shared.clock.now(), Uuid::new_v4());
         let mut state = self.shared.state.lock().await;
         let mut tx = self.shared.pool.begin().await.map_err(|e| self.commands.database_problem(&e))?;
-        let marked = store::mark_seen(&mut tx, id, &person.user_id, now).await;
+        let marked = store::mark_seen(&mut tx, state.master.id, id, &person.user_id, now).await;
         let Some(line) = marked.map_err(|e| self.commands.database_problem(&e))? else {
             // Someone else was first: the page reads the list again and shows who.
             self.shared.bus.publish(EngineEvent::MasterChanged);
@@ -221,7 +268,8 @@ impl Master {
         };
         let place = line.line.map_or(String::new(), |line| format!(" line {line}:"));
         let details = format!("{}:{place} {}", file_words(line.file.kind, line.file.segment), line.reason);
-        let action = Action::done(now, (&person).into(), ActionCode::MasterLineSeen, details, trace_id);
+        let action =
+            Action::done(now, (&person).into(), ActionCode::MasterLineSeen, state.master.says(&details), trace_id);
         let count_no = state.sources.get(&line.file.kind).map_or(0, |running| running.source.count_no);
         let saved = async {
             actions::save(&mut tx, &action).await?;
@@ -261,9 +309,14 @@ impl Master {
             .map(|one| serde_json::json!({ "contract": one.contract.to_string(), "before": one.before, "new_file": one.now }))
             .collect();
         let details = format!("{}, {}: {chosen}", file_words(file.kind, file.segment), day_words(file.day));
-        let action =
-            Action::done(self.shared.clock.now(), (&person).into(), ActionCode::MasterFileDecided, details, trace_id)
-                .values(Some(serde_json::json!(numbers)), None);
+        let action = Action::done(
+            self.shared.clock.now(),
+            (&person).into(),
+            ActionCode::MasterFileDecided,
+            state.master.says(&details),
+            trace_id,
+        )
+        .values(Some(serde_json::json!(numbers)), None);
         let accepted =
             reader::accept(&self.shared, &mut state, &source, file, &compared, decision.choice, &action).await;
         if let Err(e) = accepted {
@@ -302,7 +355,7 @@ impl Master {
         let before = state.sources.get(&source.kind).map(|running| running.source.clone());
         same_version(before.as_ref().map(|before| before.version), draft.version)?;
         if let Some(before) = &before {
-            source.count_no = before.count_no + i64::from(!source.reads_the_same_as(before));
+            source.count_no = before.count_no;
             source.version = before.version + 1;
             if before.account != source.account {
                 may_change_master()?;
@@ -343,7 +396,7 @@ impl Master {
         }
         let on = sources.iter().filter(|source| source.is_on);
         let named: Vec<_> = on.map(|s| format!("{} ({} files)", s.account.as_str(), s.kind.words())).collect();
-        let details = format!("The master is now {}", named.join(", "));
+        let details = format!("the master is now {}", named.join(", "));
         let changes = before.into_iter().map(Some).zip(sources).collect();
         self.save_sources(&mut state, &person, ActionCode::MasterChanged, details, changes).await
     }
@@ -376,7 +429,6 @@ impl Master {
                 fields.check(&format!("account_{}", field_of(source.kind)), AccountCode::parse(typed))
             {
                 new = Source { is_on: true, account, count_from: change.count_from, ..new };
-                new.count_no += i64::from(new.account != source.account);
             }
             before.push(source.clone());
             after.push(new);
@@ -429,7 +481,7 @@ impl Master {
                 count_from: draft.count_from,
                 segments,
                 changed_layouts,
-                count_no: 1,
+                count_no: 0,
                 version: 1,
             }),
             _ => Err(fields.problem()),
@@ -448,7 +500,7 @@ impl Master {
 
     async fn recorded_test_read(&self, person: &Person, source: Source) -> Result<TestRead, Problem> {
         let read = self.run_test_read(source).await?;
-        let details = test_read::in_words(&read);
+        let details = self.saved().await.says(&test_read::in_words(&read));
         let action = Action::done(read.at, person.into(), ActionCode::MasterTestRead, details, Uuid::new_v4());
         self.commands.save_alone(&action).await?;
         Ok(read)
@@ -495,26 +547,42 @@ impl Master {
         person: &Person,
         code: ActionCode,
         details: String,
-        changes: Vec<(Option<Source>, Source)>,
+        mut changes: Vec<(Option<Source>, Source)>,
     ) -> Result<(), Problem> {
+        let master = state.master.id;
         let (now, trace_id) = (self.shared.clock.now(), Uuid::new_v4());
         let before: Vec<_> = changes.iter().filter_map(|(before, _)| before.as_ref().map(Source::visible)).collect();
         let after: Vec<_> = changes.iter().map(|(_, after)| after.visible()).collect();
         let values = |list: Vec<serde_json::Value>| (!list.is_empty()).then_some(serde_json::Value::Array(list));
-        let action = Action::done(now, person.into(), code, details, trace_id).values(values(before), values(after));
+        let action = Action::done(now, person.into(), code, state.master.says(&details), trace_id)
+            .values(values(before), values(after));
         let codes: Vec<String> =
             changes.iter().filter(|(_, s)| s.is_on).map(|(_, s)| s.account.as_str().to_ascii_uppercase()).collect();
         let mut tx = self.shared.pool.begin().await.map_err(|e| self.commands.database_problem(&e))?;
         let client = async {
             accounts::store::lock_codes(&mut tx).await?;
-            accounts::store::client_among(&mut *tx, &codes).await
+            let is_there = store::is_there(&mut *tx, master).await?;
+            Ok((is_there, accounts::store::client_among(&mut *tx, &codes).await?))
         };
-        if let Some((code, name)) = client.await.map_err(|e| self.commands.database_problem(&e))? {
-            return Err(is_client(&code, &name, &changes));
+        let (is_there, client) = client.await.map_err(|e| self.commands.database_problem(&e))?;
+        if !is_there {
+            return Err(no_such_master());
+        }
+        if let Some((code, name)) = client {
+            let words = format!("{code} is the client {name}. A client cannot be the master.");
+            return Err(is_taken("master.is_client", &code, words, &changes));
+        }
+        let other = store::other_master_among(&mut *tx, master, &codes).await;
+        if let Some((code, name)) = other.map_err(|e| self.commands.database_problem(&e))? {
+            let words = format!("{code} is already the master {name}.");
+            return Err(is_taken("master.is_master", &code, words, &changes));
         }
         let saved = async {
-            for (before, source) in &changes {
-                store::save_source(&mut tx, source, &person.user_id, now).await?;
+            for (before, source) in &mut changes {
+                if before.as_ref().is_none_or(|before| !source.reads_the_same_as(before)) {
+                    source.count_no = store::next_count(&mut tx).await?;
+                }
+                store::save_source(&mut tx, master, source, &person.user_id, now).await?;
                 if before.as_ref().is_some_and(|before| before.folder != source.folder) {
                     store::look_again(&mut tx, source.kind, source.count_no).await?;
                 }
@@ -540,15 +608,20 @@ impl Master {
     }
 }
 
-/// Rule 11 of part 4: the trade files hold this app's own trades too, so a client as the master would follow itself.
-fn is_client(code: &str, name: &str, changes: &[(Option<Source>, Source)]) -> Problem {
-    let words = format!("{code} is the client {name}. A client cannot be the master.");
+/// Another person deleted it meanwhile.
+pub(crate) fn no_such_master() -> Problem {
+    Problem::new(404, "master.unknown", "This master is not there any more.", Uuid::new_v4())
+}
+
+/// Rule 11 of part 4: the trade files hold this app's own trades too, so a client as the master would follow itself. An
+/// account is a master only once, or its trades would be mirrored twice.
+fn is_taken(problem: &'static str, code: &str, words: String, changes: &[(Option<Source>, Source)]) -> Problem {
     let mut fields = Fields::default();
     fields.wrong("account", words.clone());
     for (_, source) in changes.iter().filter(|(_, source)| source.account.as_str().eq_ignore_ascii_case(code)) {
         fields.wrong(&format!("account_{}", field_of(source.kind)), words.clone());
     }
-    fields.problem_as("master.is_client", words)
+    fields.problem_as(problem, words)
 }
 
 const fn field_of(kind: FileKind) -> &'static str {
@@ -576,6 +649,6 @@ fn check_folder(typed: &str) -> Result<String, &'static str> {
 
 /// Rule 16: only while mirroring is stopped and no client holds a position. Mirroring comes in part 5, which asks its
 /// own state here; until then nothing can be running or held.
-fn may_change_master() -> Result<(), Problem> {
+pub(crate) fn may_change_master() -> Result<(), Problem> {
     Ok(())
 }

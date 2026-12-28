@@ -40,3 +40,6 @@ Prices and contracts
 
 RIGHTS: see = all; log in, log out, load the list again = Daily work and Everything; log ins, clients, on and off = Everything.
 NOT IN THIS PART: orders (5, 6), broker positions (7), XTS account as master (8), Excel list (9).
+
+CHANGED LATER (decision 0035, 2026-12-28): there can be several masters. Each client follows one master, chosen in its
+window; the clients are listed under their master. "The master" above is the master of the client.

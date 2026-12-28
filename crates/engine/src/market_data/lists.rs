@@ -79,7 +79,7 @@ async fn use_list(shared: &Shared, day: Date, list: Arc<ContractList>, loaded: B
         state.lists.problems.retain(|segment, _| !loaded.contains_key(segment));
         state.lists.loaded.extend(loaded);
     }
-    shared.master.use_contract_list(list).await;
+    shared.masters.use_contract_list(&list).await;
     shared.changed();
     shared.wake_follower.notify_one();
 }
@@ -93,7 +93,7 @@ async fn load_when_due(shared: &Shared) {
             // Rule 22: yesterday's list is not used, also not for the names in the trade files.
             state.lists = super::state::Lists::default();
             drop(state);
-            shared.master.use_contract_list(Arc::default()).await;
+            shared.masters.use_contract_list(&Arc::default()).await;
             shared.changed();
             return;
         }

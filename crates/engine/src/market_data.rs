@@ -33,7 +33,7 @@ use crate::brokers::ServerAddress;
 use crate::brokers::xts::rest::XtsClient;
 use crate::command::{Commands, Fields, same_version, wrong_field};
 use crate::events::EngineEvent;
-use crate::master::Master;
+use crate::masters::Masters;
 use crate::platform::config::Secret;
 use crate::platform::keystore::KeyStore;
 use crate::problem::Problem;
@@ -45,7 +45,7 @@ struct Shared {
     days: TradingDays,
     keys: KeyStore,
     tls: Arc<ClientConfig>,
-    master: Master,
+    masters: Masters,
     state: Mutex<State>,
     prices: std::sync::Mutex<Prices>,
     /// Logging in and out take turns, so that a person and the app never do both at once.
@@ -114,7 +114,7 @@ impl MarketData {
         commands: Commands,
         keys: KeyStore,
         tls: Arc<ClientConfig>,
-        master: Master,
+        masters: Masters,
     ) -> Result<Self, sqlx::Error> {
         let state = State::new(store::feed(&commands.pool).await?);
         let shared = Shared {
@@ -122,7 +122,7 @@ impl MarketData {
             days: crate::calendar::trading_days(),
             keys,
             tls,
-            master,
+            masters,
             state: Mutex::new(state),
             prices: std::sync::Mutex::default(),
             turn: Mutex::new(()),
@@ -149,7 +149,7 @@ impl MarketData {
 
     pub async fn overview(&self, session: SessionId) -> Result<MarketDataView, Problem> {
         self.commands().access.allow(session, Permission::SeePages)?;
-        let holdings = self.shared.master.holdings().await;
+        let holdings = self.shared.masters.holdings().await;
         let state = self.shared.state.lock().await;
         let now = Now { at: self.commands().clock.now(), days: &self.shared.days };
         Ok(view::market_data(&state, &self.shared.prices(), &holdings, &now))
@@ -157,7 +157,7 @@ impl MarketData {
 
     pub async fn instruments(&self, session: SessionId, query: InstrumentsQuery) -> Result<InstrumentsView, Problem> {
         self.commands().access.allow(session, Permission::SeePages)?;
-        let holdings = self.shared.master.holdings().await;
+        let holdings = self.shared.masters.holdings().await;
         let day = ist_day(self.commands().clock.now());
         let (list, loaded_at) = {
             let state = self.shared.state.lock().await;

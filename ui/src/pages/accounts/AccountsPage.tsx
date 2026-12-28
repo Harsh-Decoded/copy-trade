@@ -14,15 +14,15 @@ import { useSubmit } from '@/hooks/use-submit'
 import { useToday } from '@/hooks/use-today'
 import { engine } from '@/lib/engine/api'
 import { useCanSave, useMe } from '@/lib/engine/live'
-import { accountsQuery } from '@/lib/engine/queries'
-import type { AccountsNotice, AccountsView, ClientView, LogInView } from '@/lib/engine/types'
-import { fmtDayTime, fmtHm, fmtTime, istDay, rupees } from '@/lib/format'
+import { accountsQuery, mastersQuery } from '@/lib/engine/queries'
+import type { AccountsNotice, AccountsView, ClientView, LogInView, MasterView } from '@/lib/engine/types'
+import { count, fmtDayTime, fmtHm, fmtTime, istDay, rupees } from '@/lib/format'
 import { toastFailure } from '@/lib/toast'
 import { ClientDialog } from './ClientDialog'
 import { LogInDialog } from './LogInDialog'
-import { findClients, kindWords, noticeWords } from './words'
+import { byMaster, findClients, kindWords, noticeWords } from './words'
 
-type Open = { dialog: 'log_in'; logIn?: LogInView } | { dialog: 'client'; client?: ClientView }
+type Open = { dialog: 'log_in'; logIn?: LogInView } | { dialog: 'client'; client?: ClientView; under?: number }
 
 function Two({ first, second }: { first: React.ReactNode; second: React.ReactNode }) {
   return (
@@ -116,7 +116,7 @@ function Funds({ client }: { client: ClientView }) {
   )
 }
 
-function Clients({ clients, maySet, onOpen }: { clients: ClientView[]; maySet: boolean; onOpen: (open: Open) => void }) {
+function Clients({ clients, masters, maySet, onOpen }: { clients: ClientView[]; masters: MasterView[]; maySet: boolean; onOpen: (open: Open) => void }) {
   const canSave = useCanSave()
   const [text, setText] = useState('')
   const found = findClients(clients, text)
@@ -153,11 +153,28 @@ function Clients({ clients, maySet, onOpen }: { clients: ClientView[]; maySet: b
   return (
     <TitledPanel
       title="Clients"
-      about="2x means twice the master, in whole lots. Only clients that are on will get trades."
+      about="Each client follows one master. 2x means twice that master, in whole lots. Only clients that are on will get trades."
       end={clients.length > 0 && <SearchBox label="Find a client" value={text} onChange={setText} className="w-[200px]" />}
     >
-      {found.length > 0 && <DataTable label="Clients" columns={maySet ? columns : columns.slice(0, -1)} rows={found} rowKey={(c) => c.id} minWidth={940} />}
-      {found.length === 0 && <Nothing>{clients.length > 0 ? 'No client has these words.' : 'No client yet.'}</Nothing>}
+      {byMaster(found, masters).map(({ master, clients: under }) => (
+        <section key={master?.id ?? 'none'} aria-label={master ? `Clients of ${master.name}` : 'Clients without a master'}>
+          <div className="flex min-h-9 items-center justify-between gap-2 border-t bg-muted/40 px-4 py-1">
+            <h3 className="text-xs font-medium">
+              {master?.name ?? 'No master yet'} <span className="font-normal text-muted-foreground">· {master ? count(under.length, 'client') : 'nothing is mirrored for these'}</span>
+            </h3>
+            {master && maySet && (
+              <AppButton size="small" disabled={!canSave} aria-label={`Add a client under ${master.name}`} onClick={() => onOpen({ dialog: 'client', under: master.id })}>
+                <PlusIcon />
+                Add under it
+              </AppButton>
+            )}
+          </div>
+          {under.length > 0 && (
+            <DataTable label={master ? `Clients of ${master.name}` : 'Clients without a master'} columns={maySet ? columns : columns.slice(0, -1)} rows={under} rowKey={(c) => c.id} minWidth={940} />
+          )}
+        </section>
+      ))}
+      {found.length === 0 && (clients.length > 0 || masters.length === 0) && <Nothing>{clients.length > 0 ? 'No client has these words.' : 'No client yet.'}</Nothing>}
     </TitledPanel>
   )
 }
@@ -199,14 +216,14 @@ function NoticeBanner({ notice, may }: { notice: AccountsNotice; may: boolean })
   )
 }
 
-function All({ accounts, may, maySet, isPressing, onOpen }: { accounts: AccountsView; may: boolean; maySet: boolean; isPressing: boolean; onOpen: (open: Open) => void }) {
+function All({ accounts, masters, may, maySet, isPressing, onOpen }: { accounts: AccountsView; masters: MasterView[]; may: boolean; maySet: boolean; isPressing: boolean; onOpen: (open: Open) => void }) {
   return (
     <>
       {accounts.notices.map((notice) => (
         <NoticeBanner key={`${notice.about} ${notice.id}`} notice={notice} may={may} />
       ))}
       <LogIns logIns={accounts.log_ins} may={may} maySet={maySet} isPressing={isPressing} onOpen={onOpen} />
-      <Clients clients={accounts.clients} maySet={maySet} onOpen={onOpen} />
+      <Clients clients={accounts.clients} masters={masters} maySet={maySet} onOpen={onOpen} />
     </>
   )
 }
@@ -218,6 +235,7 @@ export function AccountsPage() {
   const all = useSubmit()
   const [pressed, setPressed] = useState<'in' | 'out' | null>(null)
   const { data: accounts, error, isPending, refetch } = useQuery(accountsQuery)
+  const masters = useQuery(mastersQuery).data?.masters ?? []
   const [maySet, may] = [me.may.includes('change_settings'), me.may.includes('daily_work')]
   const isSetUp = !!accounts && accounts.log_ins.length > 0
   const close = () => setOpen(null)
@@ -250,9 +268,9 @@ export function AccountsPage() {
       {canSave && !accounts && <Refusal error={error} title="The accounts could not be read" onRetry={() => void refetch()} />}
       {isPending && <Loading />}
       {accounts && !isSetUp && <NoLogIn maySet={maySet} onAdd={() => setOpen({ dialog: 'log_in' })} />}
-      {accounts && isSetUp && <All accounts={accounts} may={may} maySet={maySet} isPressing={all.busy} onOpen={setOpen} />}
+      {accounts && isSetUp && <All accounts={accounts} masters={masters} may={may} maySet={maySet} isPressing={all.busy} onOpen={setOpen} />}
       {open?.dialog === 'log_in' && <LogInDialog logIn={open.logIn} onClose={close} />}
-      {accounts && open?.dialog === 'client' && <ClientDialog client={open.client} logIns={accounts.log_ins} onClose={close} />}
+      {accounts && open?.dialog === 'client' && <ClientDialog client={open.client} under={open.under} masters={masters} logIns={accounts.log_ins} onClose={close} />}
     </>
   )
 }

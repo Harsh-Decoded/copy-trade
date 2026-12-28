@@ -265,7 +265,7 @@ const CONTRACT = 'NIFTY 29 Dec 2099 26000 CE'
 const holds = (wanted) =>
   waitFor(`the position ${wanted}`, async () => {
     const found = (await rows('Positions of the master')).find(([contract]) => contract === CONTRACT)
-    return found && JSON.stringify(found.slice(3, 7)) === JSON.stringify(wanted)
+    return found && JSON.stringify(found.slice(4, 8)) === JSON.stringify(wanted)
   }).catch(async (error) => {
     throw new Error(`${error.message}; the page said:\n${await pageText()}`)
   })
@@ -276,6 +276,10 @@ test('the master’s trade files are test read, saved and read on', async () => 
   writeFileSync(file, first)
   await openPage('Master source')
   await see('No master yet')
+  await press('Add a master')
+  await fill('Name', 'Dealer')
+  await press('Add master')
+  await see('No trade files yet')
   await press('Set up XTS files')
   await fill('Folder', tradeFolder)
   await fill('Account code of the master', 'TESTM1')
@@ -319,6 +323,27 @@ test('the master’s trade files are test read, saved and read on', async () => 
   assert.equal(readFileSync(file, 'utf8'), first, 'the app never writes to a trade file')
 })
 
+test('a second master stands beside the first one, and one without clients can be deleted', async () => {
+  await press('Add a master')
+  await fill('Name', 'Options desk')
+  await press('Add master')
+  await see('No trade files yet')
+  await press('Set up XTS files')
+  await fill('Folder', tradeFolder)
+  await fill('Account code of the master', 'TESTM1')
+  await press('Test read')
+  await see('2 lines: 1 trade of TESTM1, 1 of other accounts, 0 not read')
+  await press('Save and start reading')
+  // Back in the form, beside the account code.
+  await see('TESTM1 is already the master Dealer.')
+  await press('Cancel')
+  await press('Name or delete')
+  await press('Delete')
+  await press('Delete the master')
+  await waitFor('one master', () => browser.script(`return document.querySelectorAll('[aria-label="Masters"] button').length === 1`))
+  await holds(['0', '130', '0', '+130'])
+})
+
 const isOn = (label) => browser.script('return document.querySelector(`[role=switch][aria-label="${arguments[0]}"]`)?.ariaChecked === "true"', [label])
 
 test('a log in is saved after a test that worked, and a client after the broker knows it', async () => {
@@ -342,12 +367,12 @@ test('a log in is saved after a test that worked, and a client after the broker 
   // The master's own code is never a client.
   await fill('Client code', 'TESTM1')
   await press('Test')
-  await see('This is the master. It cannot be a client.')
+  await see('This is a master. It cannot be a client.')
   await fill('Client code', 'TC0101')
   await press('Test')
   await see('TC0101 belongs to this log in')
   await press('Save')
-  const client = await waitFor('the client', async () => (await rows('Clients'))[0])
+  const client = await waitFor('the client', async () => (await rows('Clients of Dealer'))[0])
   assert.match(client[0], /^Meera Iyer\s+TC0101$/)
   assert.deepEqual(client.slice(1, 6), ['Off', 'Off', 'Office dealer', '1x', 'All'])
   assert.match(client[6], /^₹[\d,]+$/)
@@ -429,14 +454,14 @@ test('the user chooses an own password at the first log in, and does not see Use
 
   const buttonsOn = async () => browser.script("return [...document.querySelectorAll('main button')].map((b) => b.innerText.trim()).filter(Boolean)")
   await openPage('Accounts')
-  await waitFor('the client', async () => (await rows('Clients')).length === 1)
+  await waitFor('the client', async () => (await rows('Clients of Dealer')).length === 1)
   assert.deepEqual(await buttonsOn(), ['Log in all', 'Log out all', 'Log out'], 'daily work may log in and out, and set nothing up')
 
   await openPage('Master source')
   await see('XTS files · account TESTM1')
   const buttons = await buttonsOn()
   assert.ok(buttons.includes('Test read'), 'daily work may test read')
-  assert.ok(!buttons.includes('Change') && !buttons.includes('Change master'), 'daily work may not set up')
+  assert.ok(!buttons.includes('Change') && !buttons.includes('Change master') && !buttons.includes('Add a master'), 'daily work may not set up')
 })
 
 test('every action is in the records, and no password is anywhere', async () => {
@@ -452,6 +477,7 @@ test('every action is in the records, and no password is anywhere', async () => 
     `${ADMIN.id}: Added a user: Done`,
     `${ADMIN.id}: Delete refused: Refused`,
     `${ADMIN.id}: Test read of master files: Done`,
+    `${ADMIN.id}: Added a master: Done`,
     `${ADMIN.id}: Set up master files: Done`,
     `${ADMIN.id}: Marked a line as seen: Done`,
     `${PRODUCT}: A master file was written again: Done`,

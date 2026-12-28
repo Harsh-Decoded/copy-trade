@@ -207,6 +207,9 @@ export type Notice =
   | { about: 'no_holidays'; year: number }
 
 export type MasterView = {
+  id: number
+  name: string
+  version: number
   light: Mark
   title: string | null
   sources: SourceView[]
@@ -218,21 +221,39 @@ export type MasterView = {
   can_change_master: boolean
 }
 
+/** Every master; there can be many, each with its own clients. */
+export type MastersView = {
+  light: Mark
+  title: string | null
+  masters: MasterView[]
+  latest: Latest | null
+}
+
+/** A new master, or another name for one. */
+export type MasterName = {
+  id: number | null
+  name: string
+  version: number | null
+}
+
 export type MasterPosition = {
   contract: string
   segment: string
+  product: Product
   from: FileKind[]
   earlier_days: number
   bought_today: number
   sold_today: number
   now: number
-  last_trade_at: string
+  /** Null when no trade tells of the position. */
+  last_trade_at: string | null
 }
 
 export type MasterTrade = {
   at: string
   from: FileKind[]
   contract: string
+  product: Product
   is_buy: boolean
   units: number
   price: string
@@ -335,6 +356,8 @@ export type Product = 'nrml' | 'mis' | 'cnc'
 export type ClientDraft = {
   id: number | null
   log_in_id: number
+  /** The master it follows; null: not chosen yet. */
+  master_id: number | null
   name: string
   is_pro: boolean
   code: string

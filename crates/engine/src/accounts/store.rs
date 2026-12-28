@@ -151,10 +151,11 @@ pub(super) async fn delete_log_in(conn: &mut PgConnection, id: i64) -> Result<()
 
 pub(super) async fn clients(conn: impl PgExecutor<'_>) -> Result<Vec<SavedClient>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT client_id, log_in_id, name, code, is_on, multiple, fixed_lots, rounding::text AS rounding, \
-                at_least_one_lot, largest_position, largest_order, segments::text[] AS segments, \
+        "SELECT client_id, log_in_id, master_id, name, code, is_on, multiple, fixed_lots, \
+                rounding::text AS rounding, at_least_one_lot, largest_position, largest_order, segments::text[] AS segments, \
                 products::text[] AS products, other_product::text AS other_product, low_funds, version \
-         FROM client_account ORDER BY client_id",
+         FROM client_account LEFT JOIN (SELECT client_id, master_id FROM client_master WHERE until IS NULL) AS now \
+             USING (client_id) ORDER BY client_id",
     )
     .fetch_all(conn)
     .await?;
@@ -179,6 +180,7 @@ fn read_client(row: &PgRow) -> Result<SavedClient, sqlx::Error> {
     Ok(SavedClient {
         id: row.try_get("client_id")?,
         log_in_id: row.try_get("log_in_id")?,
+        master_id: row.try_get("master_id")?,
         name: row.try_get("name")?,
         account: Account::parse(code.is_none(), code.unwrap_or_default()).map_err(|_| unreadable("code"))?,
         settings: ClientSettings {
@@ -223,7 +225,7 @@ pub(super) async fn save_client(
              other_product = $14::trade_product, low_funds = $15, version = $16, updated_at = $17, updated_by = $18 \
          WHERE client_id = $1 RETURNING client_id"
     };
-    sqlx::query_scalar(sql)
+    let id = sqlx::query_scalar(sql)
         .bind(client.id)
         .bind(client.log_in_id)
         .bind(&client.name)
@@ -242,8 +244,43 @@ pub(super) async fn save_client(
         .bind(client.version)
         .bind(jiff_sqlx::Timestamp::from(at))
         .bind(by.as_str())
-        .fetch_one(conn)
-        .await
+        .fetch_one(&mut *conn)
+        .await?;
+    follow_master(conn, id, client.master_id, by, at).await?;
+    Ok(id)
+}
+
+/// Puts the client under this master from now on, when it does not follow it already.
+async fn follow_master(
+    conn: &mut PgConnection,
+    client: i64,
+    master: Option<i64>,
+    by: &UserId,
+    at: Timestamp,
+) -> Result<(), sqlx::Error> {
+    let at = jiff_sqlx::Timestamp::from(at);
+    sqlx::query(
+        "UPDATE client_master SET until = greatest(since, $3), ended_by = $4 \
+         WHERE client_id = $1 AND until IS NULL AND master_id IS DISTINCT FROM $2",
+    )
+    .bind(client)
+    .bind(master)
+    .bind(at)
+    .bind(by.as_str())
+    .execute(&mut *conn)
+    .await?;
+    let Some(master) = master else { return Ok(()) };
+    sqlx::query(
+        "INSERT INTO client_master (client_id, master_id, since, added_by) SELECT $1, $2, $3, $4 \
+         WHERE NOT EXISTS (SELECT FROM client_master WHERE client_id = $1 AND until IS NULL)",
+    )
+    .bind(client)
+    .bind(master)
+    .bind(at)
+    .bind(by.as_str())
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 pub(super) async fn delete_client(conn: &mut PgConnection, id: i64) -> Result<(), sqlx::Error> {
@@ -257,7 +294,18 @@ pub(crate) async fn lock_codes(conn: &mut PgConnection) -> Result<(), sqlx::Erro
     Ok(())
 }
 
-/// Whether the master's trades are read under this code (rule 11).
+/// The names of the clients that follow a master.
+pub(crate) async fn clients_of_master(conn: impl PgExecutor<'_>, master: i64) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT name FROM client_account JOIN client_master USING (client_id) \
+         WHERE master_id = $1 AND until IS NULL ORDER BY name",
+    )
+    .bind(master)
+    .fetch_all(conn)
+    .await
+}
+
+/// Whether the trades of a master are read under this code (rule 11).
 pub(super) async fn is_master(conn: impl PgExecutor<'_>, account: &Account) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar("SELECT EXISTS (SELECT FROM master_source WHERE is_on AND upper(account) = $1)")
         .bind(account.code())

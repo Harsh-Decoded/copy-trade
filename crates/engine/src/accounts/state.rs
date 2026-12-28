@@ -61,6 +61,8 @@ pub(crate) struct Out {
 pub(super) struct SavedClient {
     pub id: i64,
     pub log_in_id: i64,
+    /// The master it follows; None: not chosen yet.
+    pub master_id: Option<i64>,
     pub name: String,
     pub account: Account,
     pub settings: ClientSettings,

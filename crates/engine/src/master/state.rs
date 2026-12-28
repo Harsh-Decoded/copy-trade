@@ -12,7 +12,7 @@ use sqlx::PgPool;
 
 use super::book::{Book, BookTrade, FileId};
 use super::source::Source;
-use super::store::{self, NewLine, Progress};
+use super::store::{self, NewLine, Progress, SavedMaster};
 use super::tail::Cursor;
 
 /// What the last look at a file found.
@@ -88,8 +88,9 @@ pub(super) struct Unreachable {
     pub words: String,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct State {
+    pub master: SavedMaster,
     pub sources: BTreeMap<FileKind, Running>,
     pub book: Book,
     /// Today's contracts, for the names of BSE that leave the expiry day out. Empty until the list is loaded.
@@ -99,9 +100,11 @@ pub(super) struct State {
 
 impl State {
     /// Reads everything that was saved.
-    pub async fn load(pool: &PgPool) -> Result<Self, sqlx::Error> {
-        let mut state = Self::default();
-        for source in store::sources(pool).await? {
+    pub async fn load(pool: &PgPool, master: SavedMaster) -> Result<Self, sqlx::Error> {
+        let sources = store::sources(pool, master.id).await?;
+        let mut state =
+            Self { master, sources: BTreeMap::new(), book: Book::default(), listed: Arc::default(), next_id: 0 };
+        for source in sources {
             state.load_source(pool, source).await?;
         }
         Ok(state)

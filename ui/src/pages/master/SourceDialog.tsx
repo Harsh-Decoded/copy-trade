@@ -17,6 +17,7 @@ import { folderQuery } from '@/lib/engine/queries'
 import type { Columns, FileKind, Segment, SegmentLook, SourceDraft, SourceView, TestRead } from '@/lib/engine/types'
 import { SEGMENTS, segmentWords } from '@/lib/engine/words'
 import { toastFailure } from '@/lib/toast'
+import { useChosenMaster } from './chosen'
 import { changedSegments } from './columns'
 import { ColumnsDialog } from './ColumnsDialog'
 import { TestReadDialog } from './TestReadDialog'
@@ -43,6 +44,7 @@ function SegmentBox({ kind, segment, look, isLooking, checked, onChange }: { kin
 }
 
 export function SourceDialog({ kind, source, onClose }: { kind: FileKind; source?: SourceView; onClose: () => void }) {
+  const master = useChosenMaster()
   const today = useToday()
   const canSave = useCanSave()
   // The values the dialog opened with: a change by someone else meanwhile is refused by the engine, never written over.
@@ -58,7 +60,7 @@ export function SourceDialog({ kind, source, onClose }: { kind: FileKind; source
   const [read, setRead] = useState<{ of: string; result: TestRead } | null>(null)
   const reading = useSubmit()
   const saving = useSubmit()
-  const looks = useQuery(folderQuery(kind, looked))
+  const looks = useQuery(folderQuery(master, kind, looked))
   const name = `${kindWords(kind)} files`
 
   const lookOf = (segment: Segment) => looks.data?.find((look) => look.segment === segment)
@@ -73,12 +75,15 @@ export function SourceDialog({ kind, source, onClose }: { kind: FileKind; source
     const asked = draftWith(its)
     setColumns(its)
     saving.clear()
-    const done = await reading.run(async () => setRead({ of: JSON.stringify(asked), result: await engine.testReadSource(asked) }))
+    const done = await reading.run(async () => setRead({ of: JSON.stringify(asked), result: await engine.testReadSource(master, asked) }))
     // What is wrong with the other fields stands beside them, in the form.
     setStep((now) => (done ? 'read' : now))
   }
   const save = async () => {
-    if (isTested && canSave && (await saving.run(() => engine.saveSource(draft)))) onClose()
+    if (!isTested || !canSave) return
+    if (await saving.run(() => engine.saveSource(master, draft))) onClose()
+    // Why it was refused stands beside the fields.
+    else setStep('form')
   }
   const choose = async () => {
     try {
@@ -91,7 +96,7 @@ export function SourceDialog({ kind, source, onClose }: { kind: FileKind; source
     }
   }
 
-  const { account: wrongAccount, count_from: wrongDay, folder: wrongFolder, segments: wrongSegments, columns: wrongColumns } = reading.fields
+  const { account: wrongAccount, count_from: wrongDay, folder: wrongFolder, segments: wrongSegments, columns: wrongColumns } = { ...reading.fields, ...saving.fields }
   const folderProblem = looks.error instanceof EngineError ? looks.error.problem.fields?.folder : undefined
   const isElsewhere = [wrongAccount, wrongDay, wrongFolder, wrongSegments].some(Boolean)
 
@@ -101,7 +106,6 @@ export function SourceDialog({ kind, source, onClose }: { kind: FileKind; source
         reads={[read.result]}
         busy={saving.busy}
         onBack={() => setStep('form')}
-        refusal={<Refusal error={saving.refusal} title="The files were not saved" />}
         action={
           <AppButton kind="primary" busy={saving.busy} disabled={!isTested || !canSave} onClick={() => void save()}>
             Save and start reading

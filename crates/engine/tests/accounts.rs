@@ -42,6 +42,7 @@ fn client_draft(log_in_id: i64, name: &str, code: &str) -> ClientDraft {
     ClientDraft {
         id: None,
         log_in_id,
+        master_id: None,
         name: name.into(),
         is_pro: false,
         code: code.into(),
@@ -436,19 +437,19 @@ fn master(account: &str) -> SourceDraft {
 async fn rule_11_the_master_is_never_a_client_and_a_client_never_the_master() {
     let (desk, id) = Desk::with_dealer().await;
     let app = &desk.app;
-    app.engine.master().save(desk.asha, &master("TC0102")).await.unwrap();
+    app.master(desk.asha).await.save(desk.asha, &master("TC0102")).await.unwrap();
     let words = at("code", desk.accounts().test_client(desk.asha, &client_draft(id, "Copy", "tc0102")).await);
-    assert_eq!(words, "This is the master. It cannot be a client.");
+    assert_eq!(words, "This is a master. It cannot be a client.");
 
     desk.add_client(&client_draft(id, "Kiran Rao", "TC0101")).await;
     let change = SourceDraft { version: Some(1), ..master("tc0101") };
-    let words = at("account", app.engine.master().save(desk.asha, &change).await);
+    let words = at("account", app.master(desk.asha).await.save(desk.asha, &change).await);
     assert_eq!(words, "TC0101 is the client Kiran Rao. A client cannot be the master.");
 
     // Switched off, the files have no master; switched on again, a client may have taken the code meanwhile.
-    app.engine.master().switch(desk.asha, FileKind::Xts, false).await.unwrap();
+    app.master(desk.asha).await.switch(desk.asha, FileKind::Xts, false).await.unwrap();
     desk.add_client(&client_draft(id, "Copy", "TC0102")).await;
-    let switched = app.engine.master().switch(desk.asha, FileKind::Xts, true).await;
+    let switched = app.master(desk.asha).await.switch(desk.asha, FileKind::Xts, true).await;
     assert_eq!(code(switched), "master.is_client");
     desk.end().await;
 }
@@ -606,5 +607,43 @@ async fn rights_daily_work_logs_in_and_out_and_only_everything_changes_accounts(
     let refused = "vikram | New client refused | The right “Daily work” does not allow it";
     assert!(desk.app.records().await.contains(&refused.to_owned()));
     assert!(desk.app.log_in("vikram", OWN_PASSWORD).await.is_ok());
+    desk.end().await;
+}
+
+#[tokio::test]
+async fn a_client_follows_one_master_and_a_master_with_clients_is_not_deleted() {
+    let (desk, id) = Desk::with_dealer().await;
+    let masters = desk.app.engine.masters();
+    desk.app.add_master(desk.asha, "Dealer").await;
+    let master = masters.overview(desk.asha).await.unwrap().masters[0].id;
+    let client_id = desk.add_client(&client_draft(id, "Kiran Rao", "TC0101")).await;
+    assert_eq!(desk.client(client_id).await.draft.master_id, None, "no master is chosen by itself");
+
+    let draft = |master_id, version| ClientDraft {
+        id: Some(client_id),
+        version: Some(version),
+        master_id,
+        ..client_draft(id, "Kiran Rao", "TC0101")
+    };
+    let unknown = desk.accounts().save_client(desk.asha, &draft(Some(master + 100), 1)).await;
+    assert_eq!(at("master_id", unknown), "This master is not there any more. Choose another one.");
+    desk.accounts().save_client(desk.asha, &draft(Some(master), 1)).await.unwrap();
+    assert_eq!(desk.client(client_id).await.draft.master_id, Some(master));
+
+    let refused = masters.delete(desk.asha, master, 1).await.unwrap_err();
+    assert_eq!(refused.detail, "First give its clients another master: Kiran Rao.");
+    // Under another master, and back under the first one: every time is kept.
+    desk.app.add_master(desk.asha, "Options desk").await;
+    let other = masters.overview(desk.asha).await.unwrap().masters[1].id;
+    for (version, follows) in [(2, Some(other)), (3, Some(master)), (4, Some(master)), (5, None)] {
+        desk.accounts().save_client(desk.asha, &draft(follows, version)).await.unwrap();
+        assert_eq!(desk.client(client_id).await.draft.master_id, follows);
+    }
+    let times =
+        "SELECT array_agg(master_id ORDER BY link_id) FROM client_master WHERE client_id = $1 AND until IS NOT NULL";
+    let followed: Vec<i64> =
+        sqlx::query_scalar(times).bind(client_id).fetch_one(&mut desk.app.connection().await).await.unwrap();
+    assert_eq!(followed, [master, other, master]);
+    masters.delete(desk.asha, master, 1).await.unwrap();
     desk.end().await;
 }

@@ -2,7 +2,7 @@
 
 use domain::ist::{ist, ist_day};
 use domain::master_file::{FileKind, Layout, positions};
-use domain::mirroring::{Segment, Side};
+use domain::mirroring::{Product, Segment, Side};
 use domain::trading_days::TradingDays;
 use jiff::civil::{Date, Time, time};
 use jiff::{SignedDuration, Timestamp};
@@ -29,6 +29,10 @@ pub(super) const fn segment_words(segment: Segment) -> &'static str {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MasterView {
+    pub id: i64,
+    pub name: String,
+    /// Sent back with another name or Delete.
+    pub version: i64,
     /// The Master light at the top.
     pub light: Mark,
     /// Such as "Master TESTM1 (XTS files), TM01 (GETS files)".
@@ -126,12 +130,14 @@ pub struct DifferenceView {
 pub struct PositionView {
     pub contract: String,
     pub segment: &'static str,
+    pub product: Product,
     pub from: Vec<FileKind>,
     pub earlier_days: i64,
     pub bought_today: i64,
     pub sold_today: i64,
     pub now: i64,
-    pub last_trade_at: Timestamp,
+    /// None when no counted trade tells of the position.
+    pub last_trade_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -139,6 +145,7 @@ pub struct TradeView {
     pub at: Timestamp,
     pub from: Vec<FileKind>,
     pub contract: String,
+    pub product: Product,
     pub is_buy: bool,
     pub units: i64,
     pub price: String,
@@ -218,10 +225,13 @@ pub(super) fn master(state: &State, now: &Now<'_>) -> MasterView {
     let names: Vec<String> =
         named.map(|r| format!("{} ({} files)", r.source.account.as_str(), r.source.kind.words())).collect();
     MasterView {
+        id: state.master.id,
+        name: state.master.name.clone(),
+        version: state.master.version,
         light: light(state, &sources, &notices),
         title: (!names.is_empty()).then(|| format!("Master {}", names.join(", "))),
         sources,
-        positions: held(&counted, now).len(),
+        positions: held(state, &counted, now).len(),
         trades_today: counted.iter().filter(|one| one.trade.trade.at.date() == today).count(),
         lines_not_read,
         latest: latest(state, &counted),
@@ -432,34 +442,44 @@ fn latest_trade(state: &State, counted: &[Counted<'_>]) -> Option<Latest> {
     Some(Latest { at: last.trade.read_at, words })
 }
 
-fn held(counted: &[Counted<'_>], now: &Now<'_>) -> Vec<domain::master_file::Held> {
+fn held(state: &State, counted: &[Counted<'_>], now: &Now<'_>) -> Vec<domain::master_file::Held> {
     let today = now.today();
-    positions(counted.iter().map(|one| (one.files, &one.trade.trade)), today, now.days.session_of(today))
+    let trades = counted.iter().map(|one| (one.files, &one.trade.trade));
+    positions(trades, &state.book.adjustments, today, now.days.session_of(today))
 }
 
 pub(super) fn position_rows(state: &State, now: &Now<'_>) -> Vec<PositionView> {
     let counted = state.book.counted(|kind| state.counts_from(kind));
-    held(&counted, now)
+    held(state, &counted, now)
         .into_iter()
         .map(|row| PositionView {
             now: row.now(),
             contract: row.contract.to_string(),
             segment: segment_words(row.contract.segment),
+            product: row.product,
             from: row.from.into_iter().collect(),
             earlier_days: row.earlier_days,
             bought_today: row.bought_today,
             sold_today: row.sold_today,
-            last_trade_at: moment(row.last_trade),
+            last_trade_at: row.last_trade.map(moment),
         })
         .collect()
 }
 
-/// Held contracts first, then those that were only traded today; both in the order of the page.
+/// In the order of the page. A contract that is held in two ways has one price, so it is here once.
 pub(super) fn holdings(state: &State, now: &Now<'_>) -> Vec<Holding> {
     let counted = state.book.counted(|kind| state.counts_from(kind));
-    let mut holdings: Vec<Holding> =
-        held(&counted, now).into_iter().map(|row| Holding { now: row.now(), contract: row.contract }).collect();
-    holdings.sort_by_key(|holding| holding.now == 0);
+    let mut holdings: Vec<Holding> = Vec::new();
+    for row in held(state, &counted, now) {
+        let (now, is_held) = (row.now(), row.now() != 0);
+        match holdings.last_mut().filter(|last| last.contract == row.contract) {
+            Some(last) => {
+                last.now += now;
+                last.is_held |= is_held;
+            }
+            None => holdings.push(Holding { now, is_held, contract: row.contract }),
+        }
+    }
     holdings
 }
 
@@ -481,6 +501,7 @@ pub(super) fn trade_rows(state: &State, now: &Now<'_>) -> Vec<TradeView> {
                 at,
                 from: one.files.to_vec(),
                 contract: trade.contract.to_string(),
+                product: trade.product,
                 is_buy: trade.side == Side::Buy,
                 units: trade.units,
                 price: price_words(trade.price),

@@ -62,3 +62,13 @@ NOTES: faults found by the tests and the comparison with the pictures: an answer
   session that is in use; the price connection stayed open over midnight; half a refused request was lost; long lists were
   cut off at the bottom of a page (also Master source of part 3). All fixed, each with a test.
   Parts 7, 8 and 9 are built side by side in threads of their own (Smit, 18:16 UTC); this thread joins them.
+
+DATE: 2026-12-28   AGENT/PERSON: Claude   TASKS: P-5a
+DONE: several masters (0035): tables master and client_master (migration 0004, tried on a database with data of 0003), engine list
+  crates/engine/src/masters.rs with one Master each, list of masters on the page Master source, clients under their master on
+  Accounts. With it the positions by product and the adjustments of part 8 (crates/domain/src/{broker,master_file/count}.rs).
+IN PROGRESS: P-5. Written and tested: crates/domain/src/mirroring/{result,rules}.rs (result of a client, the settings that
+  hold for all). Nothing calls them yet. Brief: .agent/briefs/PART_5_TEST_MIRRORING.txt.
+NEXT STEP: migration 0005 and the engine of TEST mirroring, then its screens.
+BLOCKERS / WAITING ON: Q-2, Q-3, Q-5.
+DECISIONS MADE: 0035.

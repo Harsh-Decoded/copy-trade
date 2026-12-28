@@ -16,7 +16,7 @@ import {
 import { COLOURS } from '@/lib/colours'
 import { engine } from '@/lib/engine/api'
 import { useCanSave, useDatabase, useMe } from '@/lib/engine/live'
-import { accountsQuery, marketDataQuery, masterQuery } from '@/lib/engine/queries'
+import { accountsQuery, marketDataQuery, mastersQuery } from '@/lib/engine/queries'
 import type { Colours } from '@/lib/engine/types'
 import { initials, rightWords, xtsLight } from '@/lib/engine/words'
 import { toastFailure } from '@/lib/toast'
@@ -99,7 +99,7 @@ function YourMenu({ onOpen }: { onOpen: (dialog: OpenDialog) => void }) {
 export function TopBar({ onOpen }: { onOpen: (dialog: OpenDialog) => void }) {
   const database = useDatabase()
   const up = database?.state === 'up'
-  const master = useQuery(masterQuery).data
+  const master = useQuery(mastersQuery).data
   const xts = xtsLight(useQuery(accountsQuery).data, useQuery(marketDataQuery).data)
   return (
     <header className="flex min-h-11 flex-wrap items-center gap-x-2.5 gap-y-1.5 pr-2.5 pl-1">

@@ -1,4 +1,5 @@
-//! The tables of the master's files. Every function takes the caller's transaction or pool.
+//! The tables of the masters and their files. Every function takes the caller's transaction or pool. A count number
+//! belongs to one master, so what was read under it needs no other name.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,6 +18,21 @@ use super::book::{BookTrade, FileId};
 use super::source::Source;
 use super::tail::Cursor;
 use crate::platform::codes::{contract_columns, read_contract, read_segment, segment_code, unreadable};
+
+/// A master as it is saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SavedMaster {
+    pub id: i64,
+    pub name: String,
+    pub version: i64,
+}
+
+impl SavedMaster {
+    /// The words of the record of actions, with the master they are about in front.
+    pub(super) fn says(&self, details: &str) -> String {
+        format!("{}: {details}", self.name)
+    }
+}
 
 /// The most of a line that is kept.
 const LINE_TEXT_MAX: usize = 2000;
@@ -40,11 +56,100 @@ fn count(number: u64) -> i64 {
     i64::try_from(number).unwrap_or(i64::MAX)
 }
 
-pub(super) async fn sources(conn: impl PgExecutor<'_>) -> Result<Vec<Source>, sqlx::Error> {
+/// The masters that were not deleted, oldest first.
+pub(crate) async fn masters(conn: impl PgExecutor<'_>) -> Result<Vec<SavedMaster>, sqlx::Error> {
+    let rows: Vec<(i64, String, i64)> =
+        sqlx::query_as("SELECT master_id, name, version FROM master WHERE deleted_at IS NULL ORDER BY master_id")
+            .fetch_all(conn)
+            .await?;
+    Ok(rows.into_iter().map(|(id, name, version)| SavedMaster { id, name, version }).collect())
+}
+
+/// Adds a master of files and gives its number.
+pub(crate) async fn add_master(
+    conn: &mut PgConnection,
+    name: &str,
+    by: &UserId,
+    at: Timestamp,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "INSERT INTO master (name, kind, created_at, updated_at, updated_by) VALUES ($1, 'files', $2, $2, $3) \
+         RETURNING master_id",
+    )
+    .bind(name)
+    .bind(jiff_sqlx::Timestamp::from(at))
+    .bind(by.as_str())
+    .fetch_one(conn)
+    .await
+}
+
+pub(crate) async fn save_master(
+    conn: &mut PgConnection,
+    master: &SavedMaster,
+    by: &UserId,
+    at: Timestamp,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE master SET name = $2, version = $3, updated_at = $4, updated_by = $5 WHERE master_id = $1")
+        .bind(master.id)
+        .bind(&master.name)
+        .bind(master.version)
+        .bind(jiff_sqlx::Timestamp::from(at))
+        .bind(by.as_str())
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Its files are not read any more; what was read stays in the records.
+pub(crate) async fn delete_master(
+    conn: &mut PgConnection,
+    id: i64,
+    by: &UserId,
+    at: Timestamp,
+) -> Result<(), sqlx::Error> {
+    for sql in [
+        "UPDATE master SET deleted_at = $2, updated_at = $2, updated_by = $3 WHERE master_id = $1",
+        "UPDATE master_source SET is_on = false, updated_at = $2, updated_by = $3 WHERE master_id = $1",
+    ] {
+        sqlx::query(sql).bind(id).bind(jiff_sqlx::Timestamp::from(at)).bind(by.as_str()).execute(&mut *conn).await?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn is_there(conn: impl PgExecutor<'_>, master: i64) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT FROM master WHERE master_id = $1 AND deleted_at IS NULL)")
+        .bind(master)
+        .fetch_one(conn)
+        .await
+}
+
+/// The name of another master whose files are read under one of these codes.
+pub(super) async fn other_master_among(
+    conn: impl PgExecutor<'_>,
+    master: i64,
+    codes: &[String],
+) -> Result<Option<(String, String)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT s.account, m.name FROM master_source s JOIN master m USING (master_id) \
+         WHERE s.is_on AND master_id <> $1 AND upper(s.account) = ANY($2) ORDER BY master_id LIMIT 1",
+    )
+    .bind(master)
+    .bind(codes)
+    .fetch_optional(conn)
+    .await
+}
+
+/// A number for a new count, never used before.
+pub(super) async fn next_count(conn: &mut PgConnection) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT nextval('master_count_no')").fetch_one(conn).await
+}
+
+pub(super) async fn sources(conn: impl PgExecutor<'_>, master: i64) -> Result<Vec<Source>, sqlx::Error> {
     let rows = sqlx::query(
         "SELECT kind::text AS kind, is_on, account, folder, count_from, segments::text[] AS segments, layouts, count_no, \
-                version FROM master_source ORDER BY kind",
+                version FROM master_source WHERE master_id = $1 ORDER BY kind",
     )
+    .bind(master)
     .fetch_all(conn)
     .await?;
     rows.iter()
@@ -68,15 +173,16 @@ pub(super) async fn sources(conn: impl PgExecutor<'_>) -> Result<Vec<Source>, sq
 
 pub(super) async fn save_source(
     conn: &mut PgConnection,
+    master: i64,
     source: &Source,
     by: &UserId,
     at: Timestamp,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO master_source (kind, is_on, account, folder, count_from, segments, layouts, count_no, version, \
-                                    created_at, updated_at, updated_by) \
-         VALUES ($1::master_file_kind, $2, $3, $4, $5, $6::text[]::market_segment[], $7, $8, $9, $10, $10, $11) \
-         ON CONFLICT (kind) DO UPDATE SET is_on = $2, account = $3, folder = $4, count_from = $5, \
+                                    created_at, updated_at, updated_by, master_id) \
+         VALUES ($1::master_file_kind, $2, $3, $4, $5, $6::text[]::market_segment[], $7, $8, $9, $10, $10, $11, $12) \
+         ON CONFLICT (master_id, kind) DO UPDATE SET is_on = $2, account = $3, folder = $4, count_from = $5, \
              segments = $6::text[]::market_segment[], layouts = $7, count_no = $8, version = $9, updated_at = $10, \
              updated_by = $11",
     )
@@ -91,6 +197,7 @@ pub(super) async fn save_source(
     .bind(source.version)
     .bind(jiff_sqlx::Timestamp::from(at))
     .bind(by.as_str())
+    .bind(master)
     .execute(conn)
     .await?;
     Ok(())
@@ -179,9 +286,9 @@ pub(super) async fn look_again(conn: &mut PgConnection, kind: FileKind, count_no
 
 pub(super) async fn save_trades(
     conn: &mut PgConnection,
+    master: i64,
     file: FileId,
-    count_no: i64,
-    account: &AccountCode,
+    source: &Source,
     trades: &[BookTrade],
 ) -> Result<(), sqlx::Error> {
     for BookTrade { line, read_at, trade } in trades {
@@ -189,16 +296,17 @@ pub(super) async fn save_trades(
         let traded_at = trade.at.to_zoned_datetime(ist()).map_err(|e| sqlx::Error::Encode(e.into()))?.timestamp();
         sqlx::query(
             "INSERT INTO master_trade (kind, count_no, segment, day, line, account, trade_number, order_number, symbol, \
-                                       series, expiry, strike, option_type, side, units, price, traded_at, read_at) \
+                                       series, expiry, strike, option_type, side, units, price, traded_at, read_at, \
+                                       master_id) \
              VALUES ($1::master_file_kind, $2, $3::market_segment, $4, $5, $6, $7, $8, $9, $10, $11, $12, \
-                     $13::option_type, $14::trade_side, $15, $16, $17, $18)",
+                     $13::option_type, $14::trade_side, $15, $16, $17, $18, $19)",
         )
         .bind(kind_code(file.kind))
-        .bind(count_no)
+        .bind(source.count_no)
         .bind(segment_code(file.segment))
         .bind(jiff_sqlx::Date::from(file.day))
         .bind(count(*line))
-        .bind(account.as_str())
+        .bind(source.account.as_str())
         .bind(trade.number.as_deref())
         .bind(trade.order.as_deref())
         .bind(&trade.contract.symbol)
@@ -214,6 +322,7 @@ pub(super) async fn save_trades(
         .bind(trade.price)
         .bind(jiff_sqlx::Timestamp::from(traded_at))
         .bind(jiff_sqlx::Timestamp::from(*read_at))
+        .bind(master)
         .execute(&mut *conn)
         .await?;
     }
@@ -269,6 +378,7 @@ pub(super) async fn trades(
                 number: row.try_get("trade_number")?,
                 order: row.try_get("order_number")?,
                 contract: read_contract(row, segment)?,
+                product: segment.product_of_files(),
                 side,
                 units: row.try_get("units")?,
                 price: row.try_get::<Decimal, _>("price")?.normalize(),
@@ -447,20 +557,23 @@ fn read_line(row: &PgRow) -> Result<SavedLine, sqlx::Error> {
 const LINE_COLUMNS: &str = "l.id, l.kind::text AS kind, l.segment::text AS segment, l.day, l.line, l.line_text, l.reason, \
                             l.more, l.read_at, l.seen_at, u.name AS seen_by";
 
-/// The entries of the counts in use: all that nobody has seen, and those read since `since`. Newest first.
+/// The entries of the counts in use of one master: all that nobody has seen, and those read since `since`. Newest first.
 pub(super) async fn lines(
     conn: impl PgExecutor<'_>,
+    master: i64,
     since: Timestamp,
     limit: i64,
 ) -> Result<Vec<SavedLine>, sqlx::Error> {
     let statement = format!(
         "SELECT {LINE_COLUMNS} FROM master_line l JOIN master_source s ON s.kind = l.kind AND s.count_no = l.count_no \
-         LEFT JOIN app_user u ON u.user_id = l.seen_by WHERE l.seen_at IS NULL OR l.read_at >= $1 \
+         LEFT JOIN app_user u ON u.user_id = l.seen_by WHERE s.master_id = $3 \
+             AND (l.seen_at IS NULL OR l.read_at >= $1) \
          ORDER BY l.seen_at IS NOT NULL, l.read_at DESC, l.id DESC LIMIT $2"
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(statement))
         .bind(jiff_sqlx::Timestamp::from(since))
         .bind(limit)
+        .bind(master)
         .fetch_all(conn)
         .await?;
     rows.iter().map(read_line).collect()
@@ -469,18 +582,21 @@ pub(super) async fn lines(
 /// Marks an entry as seen. None when it is gone or someone else was first.
 pub(super) async fn mark_seen(
     conn: &mut PgConnection,
+    master: i64,
     id: i64,
     by: &UserId,
     at: Timestamp,
 ) -> Result<Option<SavedLine>, sqlx::Error> {
     let statement = format!(
-        "WITH l AS (UPDATE master_line SET seen_at = $2, seen_by = $3 WHERE id = $1 AND seen_at IS NULL RETURNING *) \
+        "WITH l AS (UPDATE master_line SET seen_at = $2, seen_by = $3 WHERE id = $1 AND seen_at IS NULL \
+             AND (kind, count_no) IN (SELECT kind, count_no FROM master_source WHERE master_id = $4) RETURNING *) \
          SELECT {LINE_COLUMNS} FROM l LEFT JOIN app_user u ON u.user_id = l.seen_by"
     );
     let row = sqlx::query(sqlx::AssertSqlSafe(statement))
         .bind(id)
         .bind(jiff_sqlx::Timestamp::from(at))
         .bind(by.as_str())
+        .bind(master)
         .fetch_optional(conn)
         .await?;
     row.as_ref().map(read_line).transpose()

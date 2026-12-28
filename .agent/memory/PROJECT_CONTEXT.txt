@@ -2,8 +2,8 @@ PROJECT CONTEXT: TRADE MIRRORING APP
 Updated: 2026-12-28
 
 WHAT IT IS
-A Windows desktop app that mirrors the executed trades of one master account to many client accounts through the XTS
-broker API. Real client money. Visible name: brand/brand.json. Owner: Smit.
+A Windows desktop app that mirrors the executed trades of master accounts, each to its own clients, through the XTS
+broker API (several masters: decision 0035). Real client money. Visible name: brand/brand.json. Owner: Smit.
 
 PHASE
 Plan and part 1 (Base) approved 2026-12-28. Part 1 built the same day; its state and what is still to be tried on
@@ -23,7 +23,8 @@ crates/domain     pure rules: user IDs, passwords, rights and who may do what, I
                   client buys or sells (brief of part 2; no caller before part 5); the reading of a trade file line
 crates/engine     users, sessions, the permission gate, the record of actions, log reading, health, own database, start-up;
                   brokers/xts the calls to XTS (docs/xts/XTS_NOTES.txt); accounts/ log ins, clients, funds; market_data/
-                  prices and the daily contract list; master/ reads the trade files and keeps the master's trades, positions and unread lines
+                  prices and the daily contract list; masters.rs the
+                  list of masters; master/ one master: reads its trade files, keeps its trades, positions and unread lines
 src-tauri         the window, the tray, one running copy, and one thin command per engine action
 ui                the screens; ui/src/lib/engine is the only place that calls the engine
 tests/fake-xts    a pretend XTS server for development and tests (just fake-xts)
