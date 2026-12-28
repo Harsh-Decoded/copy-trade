@@ -221,8 +221,10 @@ impl TestApp {
         let mut admin = connection("mirroring").await;
         let drop = format!("DROP DATABASE {} WITH (FORCE)", self.database);
         sqlx::raw_sql(sqlx::AssertSqlSafe(drop)).execute(&mut admin).await.unwrap();
-        // The app log of this test process may still be open in one of these folders (Windows keeps open files).
-        let _ = std::fs::remove_dir_all(&self.options.data_dir);
+        // All tests of one process write their app log in the folder of the first one, so that one has to stay.
+        if !self.engine.log_folder().starts_with(&self.options.data_dir) {
+            let _ = std::fs::remove_dir_all(&self.options.data_dir);
+        }
     }
 }
 
