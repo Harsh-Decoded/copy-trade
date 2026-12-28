@@ -1,0 +1,55 @@
+//! What the engine tells the window as it happens. Events carry no names, values or records: a window that is not
+//! logged in hears them too, so each one only says what to read again, through the commands that check the right.
+
+use serde::Serialize;
+use tokio::sync::broadcast;
+
+use crate::access::{EndReason, SessionId};
+use crate::health::Health;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum EngineEvent {
+    /// The database stopped answering or answers again.
+    Health { health: Health },
+    /// An action was saved.
+    ActionsChanged,
+    /// A user was added or changed.
+    UsersChanged,
+    /// A session ended by itself or through an admin. The shell compares the id with its own and never passes it on.
+    SessionEnded {
+        #[serde(skip)]
+        session: SessionId,
+        reason: EndReason,
+    },
+}
+
+/// Fans engine events out to every listener. A slow listener loses the oldest events rather than holding up the
+/// engine; it then reads everything again.
+#[derive(Debug, Clone)]
+pub struct EventBus {
+    sender: broadcast::Sender<EngineEvent>,
+}
+
+impl EventBus {
+    const CAPACITY: usize = 256;
+
+    pub fn new() -> Self {
+        Self { sender: broadcast::channel(Self::CAPACITY).0 }
+    }
+
+    pub fn publish(&self, event: EngineEvent) {
+        // No listener yet (the window is not open) is fine: it reads everything when it opens.
+        let _ = self.sender.send(event);
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<EngineEvent> {
+        self.sender.subscribe()
+    }
+}
+
+impl Default for EventBus {
+    fn default() -> Self {
+        Self::new()
+    }
+}

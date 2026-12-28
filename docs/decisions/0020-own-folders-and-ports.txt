@@ -1,0 +1,11 @@
+DECISION 0020: Own folders and ports
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Smit, with the part 1 brief
+
+DECISION:
+Program and data folder TradeMirroring; own database on the first free port from 54440 to 54539;
+development database on 54439; UI development server on 1430.
+
+WHY / SOURCE:
+It runs beside the other apps on the same PC.

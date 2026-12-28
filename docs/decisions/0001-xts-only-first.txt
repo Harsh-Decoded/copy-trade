@@ -1,0 +1,15 @@
+DECISION 0001: XTS only in version 1
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Smit, with the plan
+
+DECISION:
+Version 1 talks to brokers through Symphony XTS only. Zerodha, Angel One and Upstox come later, one
+at a time.
+
+WHY / SOURCE:
+XTS covers the present master and clients. Every broker sits behind the same port, so a new one is a
+new adapter.
+
+REVISIT WHEN:
+The first retail broker is wanted.

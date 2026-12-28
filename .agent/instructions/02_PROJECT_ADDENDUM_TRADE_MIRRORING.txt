@@ -1,0 +1,46 @@
+PROJECT ADDENDUM: TRADE MIRRORING APP
+Version 1.0 | Effective 2026-12-28
+
+This file adds to 01_ENGINEERING_STANDARD_FOR_AI_AGENTS.txt. Read that first. Where this file is stricter, it wins.
+Source of requirements: the plan Smit approved on 2026-12-28 (https://claude.ai/artifact/VD6Np9TkJ16Xvu61MSgrvK), Smit's
+confirmed requirements of 2026-12-24 (https://claude.ai/artifact/95TNe6YPrhQcQhNQJBqNhm; the plan wins where they
+differ) and the approved brief of each part in .agent/briefs/.
+
+A. WHAT THE APP IS
+The app watches the executed trades of one master account (a trade file of the dealer software, or an XTS account) and
+gives every client account the same position, sized for that client, through the XTS broker API. It checks limits,
+compares with the broker and corrects differences, first in TEST with pretend orders, later LIVE. Real client money is at
+risk: correctness and traceability come before speed of delivery and before features.
+
+B. CHANGE VERDICTS
+B.1 Always R3 and always asked: log ins, rights and sessions; the record of actions; reading the master; sizes, targets,
+    splitting and limits; every order path; TEST and LIVE; comparing with the broker and correcting; kill switch;
+    installer, update and database changes; keys and key store.
+B.2 A number or rule that the plan or a brief sets is a business decision. Never "fix" one; ask.
+B.3 A case that neither describes: ask, and propose the safe option (send nothing, keep the state, tell a person).
+B.4 Every part starts with its own brief and pictures, approved by Smit, before code.
+B.5 Visual fixes that bring a screen back to its approved picture, wording of logs, tests and papers need no question.
+
+C. HARD LIMITS
+C.1 Never send, change or cancel a real order from code under development, tests or scripts. Use the pretend XTS.
+C.2 No keys, passwords, client account codes, broker server addresses or real trade rows in this repository, in papers,
+    in logs or in chat. Smit types keys into the app.
+C.3 From part 2 on, nothing is pushed while the repository is public (decision 0023). Commit, push and release only on
+    Smit's word.
+C.4 Code, designs and names of other vendors' apps are never used.
+
+D. RULES THE CODE ENFORCES
+D.1 Every command names the right it needs and passes the one gate in crates/engine/src/access.rs. A screen that hides a
+    button is a help, never the protection.
+D.2 Every action is written to the record of actions in the same database transaction as its effect. No record, no action
+    (the one exception is log out, decision 0018).
+D.3 The visible name comes from brand/ only (decision 0009). A test fails otherwise.
+D.4 crates/domain is pure: no network, database, clock or files. The engine passes the time in.
+D.5 One running copy per data folder. The lock is taken before the database is touched.
+D.6 Times are stored in UTC and shown in IST with the zone. Prices and money are decimals, quantities whole numbers.
+D.7 Words on screens: mirror (never copy), master, client, TEST, LIVE. Section "Words" of the glossary.
+
+E. TESTS
+E.1 Every rule of a brief has a test named after it; the rights table is tested line by line.
+E.2 "just e2e" runs the real window from the first admin to the log out. Run it for every change of a screen or a command.
+E.3 From part 2 on: whole trading days are played through the real app logic with a pretend XTS.

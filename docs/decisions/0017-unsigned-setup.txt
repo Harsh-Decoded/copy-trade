@@ -1,0 +1,16 @@
+DECISION 0017: Unsigned setup, for the Windows user
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Smit, with the part 1 brief
+
+DECISION:
+An NSIS setup that installs for the Windows user without administrator rights. It is not signed, so
+Windows warns once. It refuses to go on while the app runs, and neither it nor the uninstaller ever
+deletes the data folder. Differences from Tauri's own template are listed at the top of src-
+tauri/windows/installer.nsi and in hooks.nsh.
+
+WHY / SOURCE:
+A signing certificate costs money each year.
+
+REVISIT WHEN:
+The app is given to people outside the office.

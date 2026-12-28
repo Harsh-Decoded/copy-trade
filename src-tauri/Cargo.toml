@@ -1,0 +1,36 @@
+[package]
+name = "desktop"
+description = "The desktop window: starts the engine, holds the logged-in session, shows the pages and stops in order"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "desktop"
+path = "src/lib.rs"
+
+[[bin]]
+name = "desktop"
+path = "src/main.rs"
+
+[build-dependencies]
+jiff.workspace = true
+tauri-build.workspace = true
+
+[dependencies]
+domain.workspace = true
+engine.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri.workspace = true
+tauri-plugin-notification.workspace = true
+tauri-plugin-opener.workspace = true
+tauri-plugin-single-instance.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

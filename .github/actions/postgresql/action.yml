@@ -1,0 +1,30 @@
+# The PostgreSQL that the installer carries, made by scripts/postgresql/fetch.ps1: the official zip, checked against the
+# SHA-256 in scripts/postgresql/postgresql.env. Kept in GitHub's cache until those scripts change. The checks run the Rust
+# tests on it, so what is tested is what is installed.
+name: PostgreSQL
+description: Makes PostgreSQL as the installer carries it and gives its folder (bin, lib, share)
+outputs:
+  folder:
+    description: The PostgreSQL folder; its bin folder is what PG_BIN names
+    value: ${{ steps.folder.outputs.folder }}
+runs:
+  using: composite
+  steps:
+    - name: Folder
+      id: folder
+      shell: pwsh
+      run: Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "folder=$env:RUNNER_TEMP\postgresql"
+
+    - name: Cache
+      id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.folder.outputs.folder }}
+        key: postgresql-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/postgresql/**') }}
+
+    - name: Download
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: pwsh
+      env:
+        FOLDER: ${{ steps.folder.outputs.folder }}
+      run: scripts/postgresql/fetch.ps1 -Destination $env:FOLDER

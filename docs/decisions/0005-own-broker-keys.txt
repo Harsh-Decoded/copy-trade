@@ -1,0 +1,15 @@
+DECISION 0005: Broker keys of its own
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Smit, with the plan
+
+DECISION:
+The app uses its own XTS keys, not those of another app on the same PC. Smit types them into the
+app; they are never in a chat, a file, a log or this repository.
+
+WHY / SOURCE:
+XTS ends the older session when a key logs in again, so two apps on one key would log each other
+out.
+
+REVISIT WHEN:
+Never.

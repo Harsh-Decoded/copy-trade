@@ -1,0 +1,39 @@
+RUNBOOK: INSTALL AND OPERATE
+Updated: 2026-12-28
+
+INSTALL OR UPDATE
+1. Outside market hours (09:15 to 15:30 IST).
+2. For an update: Quit the app from its icon near the clock. The setup refuses to go on while the app runs.
+3. Run the setup. Windows warns because it is not signed: More info, then Run anyway.
+4. Open the app. The start check brings the database tables up to date. If that fails, the app stops there and the data
+   stays as it was.
+
+GO BACK TO AN OLDER VERSION
+Uninstall, then run the older setup; the data folder stays. This works only when the newer version changed no database
+tables (CHANGELOG says so); otherwise the start check refuses. Before an update that changes tables, copy the data folder
+while the app is not running: there is no backup function before part 9.
+
+AFTER A POWER CUT
+Open the app. The database repairs itself from its own log, which can take a minute. Everybody has to log in again.
+
+THE START CHECK STOPS
+It names the reason and has Retry, Open log folder and Quit.
+  Another copy runs         use its icon near the clock; perhaps it runs in another Windows session
+  Settings                  the line and the key in settings.toml are named
+  Log folder, disk space    free space; at least 1 GB is needed
+  Database                  the reason is named; the database's own log is in logs\database
+
+THE DATABASE STOPS WHILE THE APP RUNS
+A red banner shows on every page, buttons are off, and the app starts the database again by itself every few seconds.
+
+SOMEBODY CANNOT LOG IN
+  Locked                    wait 5 minutes, or an admin presses Unlock on the Users page
+  Forgot the password       an admin sets a new one; it works once, then the person chooses an own one
+  No admin can log in       Start menu > "Reset ... admin password" on the main PC; saved with the Windows user's name
+
+DO NOT
+  delete or move the data folder %APPDATA%\TradeMirroring while the app runs
+  delete "trade-mirroring database" from the Windows Credential Manager: without it the database cannot be opened again
+
+FIND WHAT HAPPENED
+Logs and actions in the app. An error shows a support number; search it in the App log tab.

@@ -1,0 +1,47 @@
+/*
+ * The colours of the app: light and dark sets (Google greys with Blue 700 / Blue 300). Text has a contrast of at least
+ * 4.5:1, control edges and focus 3:1.
+ */
+[data-mode="light"] {
+  --background: #f1f3f4; /* page ground */
+  --foreground: #202124;
+  --card: #ffffff; /* panels, popovers */
+  --muted: #f8f9fa; /* headers, toolbars, footers */
+  --muted-foreground: #5f6368;
+  --accent: #f1f3f4; /* hovered rows and menu items */
+  --primary: #1967d2; /* Blue 700 */
+  --primary-foreground: #ffffff;
+  --destructive: #c5221f; /* bad */
+  --success: #137333; /* ok */
+  --success-foreground: #ffffff;
+  --warning: #8f4a00;
+  --warning-foreground: #ffffff;
+  --info: #8430ce; /* LIVE, from part 6 */
+  --info-foreground: #ffffff;
+  --border: #dadce0;
+  --input: #80868b; /* control edges at 3:1 */
+  --sidebar: #e3e6ea; /* shell ground a step darker than the page */
+  --sidebar-accent: #e8f0fe; /* initials of the person */
+}
+
+[data-mode="dark"] {
+  --background: #202124;
+  --foreground: #e8eaed;
+  --card: #292a2d;
+  --muted: #303134;
+  --muted-foreground: #9aa0a6;
+  --accent: #35363a;
+  --primary: #8ab4f8; /* Blue 300 */
+  --primary-foreground: #202124;
+  --destructive: #f28b82;
+  --success: #81c995;
+  --success-foreground: #202124;
+  --warning: #fdd663;
+  --warning-foreground: #202124;
+  --info: #d7aefb;
+  --info-foreground: #202124;
+  --border: #3c4043;
+  --input: #80868b;
+  --sidebar: #17181b; /* shell ground a step darker than the page */
+  --sidebar-accent: #2a3548;
+}

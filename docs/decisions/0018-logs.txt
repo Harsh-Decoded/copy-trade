@@ -1,0 +1,17 @@
+DECISION 0018: Logs
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Smit, with the part 1 brief
+
+DECISION:
+App log: JSON lines, one file per day in Indian time, no keys or passwords, nothing deleted before
+part 9. Record of actions: a database table that refuses changes and deletes, with person, right,
+PC, time, result, before and after. An action whose record cannot be saved is refused, except log
+out.
+
+WHY / SOURCE:
+Already proven in the earlier app. A log out must never fail: staying logged in is worse than a
+missing line, which the app log then holds.
+
+REVISIT WHEN:
+Part 9 (keeping and clearing).

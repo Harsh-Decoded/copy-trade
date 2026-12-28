@@ -1,0 +1,17 @@
+DECISION 0009: No brand in the code
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Smit, approving part 1
+
+DECISION:
+The visible name and the mark live in brand/ only. Crates, tables, folders, the program file, the
+app identifier, the key store entry, the registry key and the installer identity use fixed, neutral
+names (brand/README.txt lists them). The setup of a renamed app updates an installed copy in place
+and removes the old shortcuts. A test fails when the name stands in any other code file.
+
+WHY / SOURCE:
+Smit: "ensure that code do not reflect branding or app name or by just minimal changes we can ever
+rebrand this app with new name".
+
+REVISIT WHEN:
+Two names must be installed on one PC at once (they would share one data folder now).

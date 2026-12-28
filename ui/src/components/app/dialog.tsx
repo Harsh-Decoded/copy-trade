@@ -1,0 +1,99 @@
+// The app's dialog over the stock one: title, one line under it, the body, and the buttons at the right. Escape, the
+// ground and Cancel close it, but not while it saves. AskDialog is the question before an action that takes something
+// away; its button says the action.
+import type { ReactNode, SubmitEvent } from 'react'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { useReturnFocus } from '@/hooks/use-return-focus'
+import { useSubmit } from '@/hooks/use-submit'
+import { cn } from '@/lib/utils'
+import { AppButton } from './button'
+import { Refusal } from './note'
+
+const WIDTH = { 440: 'sm:max-w-[440px]', 520: 'sm:max-w-[520px]' } as const
+
+export function AppDialog({
+  title,
+  about,
+  width = 440,
+  busy = false,
+  onClose,
+  onSubmit,
+  buttons,
+  children,
+}: {
+  title: string
+  about: ReactNode
+  width?: keyof typeof WIDTH
+  busy?: boolean
+  onClose: () => void
+  /** Enter in a field sends the form. */
+  onSubmit?: () => void
+  buttons: ReactNode
+  children?: ReactNode
+}) {
+  useReturnFocus()
+  const submit = (e: SubmitEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    onSubmit?.()
+  }
+  return (
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogContent
+        showCloseButton={false}
+        // useReturnFocus does it.
+        finalFocus={false}
+        className={cn('max-h-[calc(100dvh-2rem)] overflow-y-auto p-5', WIDTH[width])}
+      >
+        <form onSubmit={submit} className="flex flex-col gap-3.5" noValidate>
+          <DialogHeader className="gap-0.5">
+            <DialogTitle className="text-base leading-[22px] font-semibold">{title}</DialogTitle>
+            <DialogDescription>{about}</DialogDescription>
+          </DialogHeader>
+          {children}
+          <DialogFooter className="pt-1">{buttons}</DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+export function AskDialog({
+  title,
+  about,
+  action,
+  keep = 'Cancel',
+  onAction,
+  onClose,
+}: {
+  title: string
+  about: ReactNode
+  action: string
+  keep?: string
+  onAction: () => Promise<unknown>
+  onClose: () => void
+}) {
+  const { busy, refusal, run } = useSubmit()
+  const act = async () => {
+    if (await run(onAction)) onClose()
+  }
+  return (
+    <AppDialog
+      title={title}
+      about={about}
+      busy={busy}
+      onClose={onClose}
+      buttons={
+        <>
+          <AppButton disabled={busy} onClick={onClose}>
+            {keep}
+          </AppButton>
+          <AppButton kind="danger" busy={busy} onClick={() => void act()}>
+            {action}
+          </AppButton>
+        </>
+      }
+    >
+      <Refusal error={refusal} />
+    </AppDialog>
+  )
+}

@@ -1,0 +1,18 @@
+DECISION 0022: Licences beyond the standard's list
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: chosen while building, for Smit to confirm
+
+DECISION:
+Allowed for named packages only: MPL-2.0 (cssparser, cssparser-macros, dtoa-short, selectors,
+option-ext, and lightningcss, which only builds the screens), OFL-1.1 (the Inter and Roboto Mono
+fonts), CC-BY-4.0 (caniuse-lite, build only), BlueOak-1.0.0 (isexe and minimatch, build only). Any
+other licence outside standard 7.1 fails the check. None may force our code open or forbid
+commercial use.
+
+WHY / SOURCE:
+They come with Tauri, Vite, Tailwind and the fonts, unchanged. The texts are in THIRD-PARTY-
+NOTICES.txt in the installer.
+
+REVISIT WHEN:
+A new package fails the licence check.

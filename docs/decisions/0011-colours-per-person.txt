@@ -1,0 +1,11 @@
+DECISION 0011: Dark colours to start, chosen per person
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Smit, with the part 1 brief
+
+DECISION:
+The app opens in dark colours. Each person chooses dark, light or the same as Windows; the choice is
+kept with the user, not with the PC.
+
+WHY / SOURCE:
+The approved "Final look" is dark.

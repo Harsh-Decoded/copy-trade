@@ -1,0 +1,12 @@
+DECISION 0016: No command search; bell, Pause and kill switch later
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Smit, with the part 1 brief
+
+DECISION:
+No command search in the top bar. The alert bell and Pause come in part 5, the kill switch in part
+6.
+
+WHY / SOURCE:
+The search was marked not needed on 2026-12-24. The others have nothing to act on before those
+parts.

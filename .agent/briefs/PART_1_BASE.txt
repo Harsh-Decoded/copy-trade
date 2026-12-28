@@ -1,0 +1,136 @@
+PART 1 (BASE): FEATURE BRIEF AND VERDICT
+Doc for Smit, same content in plain words: https://claude.ai/artifact/R185HJxNYeivCNjY591r2X
+STATUS: APPROVED by Smit 2026-12-28 12:54 UTC, plus: the code must not carry the brand or app name, so that a new name
+needs only minimal changes. This overrides the notes below where they put the name in a folder, key or id
+(for example %APPDATA%\OneTrade): use neutral fixed ids there, as AlgoTrade decision 0022 does.
+
+VERDICT: ASK    RISK LEVEL: R3 (log ins, rights, installer, release checks). No order or money path.
+WHY THIS VERDICT: new application, new features, new screens, authentication, new dependencies.
+
+## What you get
+
+| No. in plan | Function |
+| --- | --- |
+| 1.4 | Only one running copy on a PC |
+| 1.9 | Keeps running in the Windows tray when the window is closed |
+| 2.1 to 2.6 | Users: first admin, three rights, add, change, switch off, delete, own password, lock after wrong tries, every action saved |
+| 9.9 | App log and record of all actions, readable in the app |
+| 9.10 | Search, filter, sort and choose columns in tables |
+| 10.2 | Dark and light colours |
+| 10.5 | Installer; an update keeps all data and settings |
+
+## How it is used
+
+1. You download the setup file from GitHub and run it. It installs for your Windows user, without administrator rights.
+2. On the first start the app creates its own database, then asks for the first admin.
+3. The admin adds the other users on the Users page and gives each one a right.
+4. Each person logs in with an own user ID and password and sees only what the right allows.
+5. Switch off, Delete and Quit ask first and say what will happen.
+6. Closing the window leaves the app running near the clock. Quit in that menu stops the app and its database.
+
+## Rights
+
+| | Everything | Daily work | Only look |
+| --- | --- | --- | --- |
+| See the Dashboard, Logs and actions, and the later pages | Yes | Yes | Yes |
+| Change own password and colours | Yes | Yes | Yes |
+| Start, stop, pause, correct, close, cancel, XTS login (later parts) | Yes | Yes | No |
+| Clients, limits, master and settings (later parts) | Yes | No | No |
+| Users page | Yes | No | No |
+
+The engine checks the right for every action, not only the screen. A button that a person may not press is not shown.
+
+## Rules
+
+1. The first admin can be created only while there is no user at all.
+2. One admin who is switched on always stays. The last one cannot be deleted, switched off or given another right.
+3. A user ID has 2 to 30 small letters, digits, dots, hyphens or underscores. It cannot be changed or used again after the user is deleted.
+4. A password has at least 8 characters with 3 of these 4: small letter, capital letter, digit, sign. It may not contain the user ID.
+5. Passwords are stored only as an Argon2id hash. Nobody can read them, also not an admin.
+6. After 5 wrong tries the user ID is locked for 5 minutes. An admin can unlock it earlier.
+7. After 12 hours without use, or when the app restarts, a person must log in again.
+8. A new right, a new password from an admin, Switch off or Delete logs that person out at once.
+9. The app keeps working when nobody is logged in. From part 5 on, that includes mirroring.
+10. Every action is saved with the person, time, result and the values before and after. These records cannot be changed or deleted. If a record cannot be saved, the action is refused.
+11. Opening the app a second time brings the running window to the front. It never touches the running database.
+12. Mode is TEST. There is no LIVE switch before part 6.
+
+## When something goes wrong
+
+| Situation | What happens |
+| --- | --- |
+| Database, settings, log folder or disk space fails at the start | A check screen names the reason, with Retry, Open log folder and Quit |
+| The database stops while the app runs | A red banner on every page, buttons off, and the app starts the database again by itself |
+| An admin forgets the password | Another admin sets a new one. If there is none, “Reset OneTrade admin password” in the Start menu of the main PC sets it, and this is recorded |
+| Two admins change the same user | The second one is told that the user changed and sees the new values |
+| An update fails to change the database | The app stops at the check screen. The data stays as it was |
+
+
+## Small choices to approve
+
+Approving the brief approves these. Name a number to change it.
+
+| No. | Choice | Why |
+| --- | --- | --- |
+| 1 | The app opens in dark colours. Each person can choose dark, light or the same as Windows | “Final look” of 24 December is dark |
+| 2 | The password rule is the one of Smit's other program | You chose it there on 13 December |
+| 3 | The first password from an admin works once, then the person chooses an own one | Otherwise the admin could act under another name |
+| 4 | “Only look” sees every page except Users | Same as the Python OneTrade |
+| 5 | No command search in the top bar | Marked “Not needed” on 24 December |
+| 6 | The alert bell comes in part 5, Pause in part 5 and the kill switch in part 6 | They have nothing to do before that |
+| 7 | The setup file is not signed, so Windows warns once: More info, then Run anyway | Same as AlgoTrade. A signing certificate costs money each year |
+| 8 | GitHub runs the checks on Windows only | The app is for Windows only, and a private repository uses paid minutes |
+| 9 | Own program folder, data folder and database port, apart from AlgoTrade | Both apps can run on the same PC |
+| 10 | Logs work as in AlgoTrade: a daily file in Indian time, no keys or passwords in it, nothing deleted before part 9 | Already proven on your PC |
+
+Cost of the checks: GitHub gives a free account 12 US dollars of run time a month for private repositories, and charges 0.010 dollars a minute on Windows ([GitHub](https://docs.github.com/en/billing/concepts/product-billing/github-actions)). An AlgoTrade check takes about 14 minutes, so roughly 85 checks a month would be free. A public repository pays nothing.
+
+## How it is built
+
+- **Taken from AlgoTrade 0.3.7 and cleaned:** window frame, tray, start check, own database, log files, installer and GitHub checks. TradingView, strategies, hedge and Linux parts are left out.
+- **New:** users, rights, sessions, the permission check in front of every action, the Users and Log in pages, and the record of actions with a person.
+- **Database:** tables for users and for the record of actions. Sessions are kept in memory only.
+- **New libraries:** `argon2` for password hashes (MIT or Apache-2.0) and Tauri’s own `single-instance` plugin (MIT or Apache-2.0). The newest stable versions are checked again when building.
+- **Risk level:** R3, because it covers logins, rights and the release process. No order or money path exists in this part.
+
+## Done when
+
+- [ ] On a clean Windows PC the setup installs the app, and it opens on “Create the first admin”.
+- [ ] Each of the three rights sees and can do exactly what the table above says, also when the action is called without the screen.
+- [ ] The 5th wrong password locks the user ID, and it opens again after 5 minutes.
+- [ ] The last admin cannot be removed in any way.
+- [ ] Every action in this part appears in the record with the right person and time.
+- [ ] A second start leaves the running copy and its database untouched.
+- [ ] After a power cut the app opens again with all users and records.
+- [ ] Installing a newer version keeps all users, records and settings.
+- [ ] No password appears in the log, the database or the record of actions.
+- [ ] The screens match the approved pictures, and every page works with the keyboard alone.
+
+## Tests
+
+Automatic tests cover each rule above, the rights table line by line, the database, the screens and one full run from first admin to log out. GitHub then installs the setup on a fresh Windows machine and starts it. You try it on your own PC last.
+
+TECHNICAL NOTES FOR THE BUILD (not in Smit's doc)
+- One authorise gate in the engine: every command declares the right it needs; the UI asks the engine what the person may
+  do. Part 10 (office PCs over an encrypted connection) must be able to reuse the same gate and the same sessions.
+- Rights as an enum (everything, daily_work, only_look), user state as an enum (on, switched_off, deleted). The lock is a
+  time (locked_until), not a flag. Sessions in memory: id, user id, last use from a monotonic clock.
+- Tables: app_user (keeps deleted users so names stay in records and IDs are not reused; password hash; must_change;
+  wrong_tries; locked_until; version number for the "changed meanwhile" check) and action_record (append-only by
+  trigger, as AlgoTrade's audit_event with refuse_record_change(); add who, right, PC, before, after, result, trace id).
+- Refused log ins are recorded too, never the typed password. An unknown user ID takes the same time as a wrong password.
+- The last-admin rule is checked inside the database transaction, so two admins cannot remove each other at once.
+- First admin: allowed only when app_user is empty, checked in the same transaction.
+- Password reset from the Start menu: the installed program with its own argument, run in a window; records the reset
+  with the Windows user name and logs everyone with that ID out. If the app runs, it must go through the running copy or
+  ask to quit it first; never two programs starting the same database.
+- One copy: take the single-instance lock BEFORE the start checks and before the database is touched (AlgoTrade K-73).
+- Database path handling: plain Windows paths, not \\?\ ones (AlgoTrade K-50).
+- Own identifier, data folder (%APPDATA%\OneTrade), key store names and database port range. The pictures show 54440;
+  AlgoTrade starts at 54330. The brand name stays in one file (AlgoTrade decision 0022).
+- Unsigned NSIS setup per Windows user. An update must stop the running copy and its database first.
+- argon2: 0.5.3 and 0.6.0 were both mentioned by web search, not confirmed; tauri-plugin-single-instance 2.4.2 or newer.
+  Check crates.io and the licences when building; use the Argon2id settings of the current OWASP cheat sheet.
+- New dependencies follow standard 7.3. Smit's AlgoTrade pre-approval of dependencies (0025) is for AlgoTrade; the brief
+  asks for these two by name.
+- Pictures: 1366 x 768. Pages of later parts are listed as "Not built yet". Pause and the kill switch go right of TEST.

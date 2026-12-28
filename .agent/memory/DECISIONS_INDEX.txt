@@ -1,0 +1,28 @@
+DECISIONS INDEX
+Updated: 2026-12-28
+
+One line per decision; the full records are in docs/decisions/. Records are never edited afterwards, only superseded.
+
+0001 | 2026-12-28 | XTS only in version 1 | accepted
+0002 | 2026-12-28 | Log ins with three rights from part 1 | accepted
+0003 | 2026-12-28 | Limit orders only | accepted
+0004 | 2026-12-28 | The repository is private before any push | superseded by 0023
+0005 | 2026-12-28 | Broker keys of its own | accepted
+0006 | 2026-12-28 | Visible name and the word mirror | accepted
+0007 | 2026-12-28 | The Python version stays in TEST, then stops | accepted
+0008 | 2026-12-28 | Installers and papers also go to the PC | accepted
+0009 | 2026-12-28 | No brand in the code | accepted
+0010 | 2026-12-28 | One desktop app with its own database | accepted
+0011 | 2026-12-28 | Dark colours to start, chosen per person | accepted
+0012 | 2026-12-28 | Password rule | accepted
+0013 | 2026-12-28 | The first password works once | accepted
+0014 | 2026-12-28 | Argon2id for password hashes | accepted
+0015 | 2026-12-28 | Only look sees everything but Users | accepted
+0016 | 2026-12-28 | No command search; bell, Pause and kill switch later | accepted
+0017 | 2026-12-28 | Unsigned setup, for the Windows user | accepted
+0018 | 2026-12-28 | Logs | accepted
+0019 | 2026-12-28 | GitHub checks on Windows only | accepted
+0020 | 2026-12-28 | Own folders and ports | accepted
+0021 | 2026-12-28 | fs4 for the lock on the data folder | accepted
+0022 | 2026-12-28 | Licences beyond the standard's list | accepted
+0023 | 2026-12-28 | Part 1 is pushed while the repository is still public | accepted

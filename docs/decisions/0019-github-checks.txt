@@ -1,0 +1,14 @@
+DECISION 0019: GitHub checks on Windows only
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Smit, with the part 1 brief
+
+DECISION:
+GitHub runs "just check" on Windows after every push. A version tag builds the setup, tries it on a
+fresh Windows machine (also under a second name) and makes a draft release.
+
+WHY / SOURCE:
+The app is for Windows only, and a private repository uses paid minutes.
+
+REVISIT WHEN:
+The free minutes run out.

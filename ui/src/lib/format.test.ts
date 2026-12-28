@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest'
+import { count, fmtClock, fmtDate, fmtDayTime, fmtPickedDay, fmtTimeMs, istDay, toMs } from './format'
+
+const AT = '2026-12-28T05:20:31.204987Z'
+
+describe('every time is shown in IST', () => {
+  it('writes clocks and days', () => {
+    expect(fmtClock(AT)).toBe('10:50:31 IST')
+    expect(fmtTimeMs(AT)).toBe('10:50:31.204')
+    expect(fmtDate(AT)).toBe('Mon 28 Dec 2026')
+    expect(fmtDayTime(AT)).toBe('28 Dec, 10:50:31')
+  })
+
+  it('turns the day at midnight in India, not at midnight UTC', () => {
+    expect(istDay('2026-12-28T18:29:59Z')).toBe('2026-12-28')
+    expect(istDay('2026-12-28T18:30:00Z')).toBe('2026-12-29')
+  })
+
+  it('reads times with any number of digits after the second', () => {
+    expect(toMs('2026-12-28T05:20:31Z')).toBe(toMs('2026-12-28T10:50:31.000000000+05:30'))
+  })
+})
+
+it('names a picked day', () => {
+  expect(fmtPickedDay('2026-12-28', '2026-12-28')).toBe('Today, Mon 28 Dec')
+  expect(fmtPickedDay('2026-12-27', '2026-12-28')).toBe('Sun 27 Dec')
+  expect(fmtPickedDay('2025-12-31', '2026-01-01')).toBe('Wed 31 Dec 2025')
+})
+
+it('counts in words', () => {
+  expect(count(1, 'user')).toBe('1 user')
+  expect(count(123456, 'action')).toBe('1,23,456 actions')
+})

@@ -1,0 +1,21 @@
+PROGRESS LOG (newest first)
+
+DATE: 2026-12-28   AGENT/PERSON: Claude (build thread)   TASKS: P-1
+DONE: Part 1 (Base) as in .agent/briefs/PART_1_BASE.txt: rules, users, sessions, one permission gate, record of actions,
+  own database, logs, start check, one running copy, tray, all screens, Windows setup, GitHub workflows, papers.
+  Checked on the cloud computer (Linux): "just check" steps (format, clippy, lint, types, 87 Rust tests, 29 UI tests,
+  build, licences, advisories, secrets); "just e2e", 8 of 8 steps in the real window with a real PostgreSQL; every screen
+  against its approved picture; every page and dialog with the keyboard alone. The Windows setup was cross-built and tried
+  under Wine: silent install, refusal while the program runs, update under another name (data kept, old shortcuts gone,
+  one entry in the list of programs), uninstall (data kept).
+IN PROGRESS: nothing.
+NEXT STEP: pushed on Smit's word the same day (decision 0023): look at the first Checks run on Windows, then tag v0.1.0 for
+  the Installers run with its smoke test. Then Smit tries the setup on the main PC and makes the repository private.
+BLOCKERS / WAITING ON: Q-1 (private repository, before part 2), Q-10 (two small choices).
+DECISIONS MADE: 0001 to 0023.
+NOTES:
+  - On a computer where you work as root, PostgreSQL refuses to run: start "devtool db-up" and the tests as another user.
+  - The window closes to the tray, so an end-to-end run must end the app itself (ui/e2e does).
+  - Never leave a dialog's return of the keyboard to the stock dialog: ours are unmounted at once (use-return-focus.ts).
+  - src-tauri/windows/installer.nsi is Tauri's template with two differences, named at its top. Compare it with the new
+    template when Tauri is upgraded.

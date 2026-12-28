@@ -1,0 +1,14 @@
+DECISION 0007: The Python version stays in TEST, then stops
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Smit, with the plan
+
+DECISION:
+The earlier Python program runs in TEST as a comparison while this app is built, then stops. Two
+programs never trade live for one client.
+
+WHY / SOURCE:
+Its rules and test cases are the reference for part 2 and its days for part 5.
+
+REVISIT WHEN:
+Part 6 goes live.

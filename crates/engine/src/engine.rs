@@ -1,0 +1,228 @@
+//! The running engine: the handle the desktop shell holds after a successful start.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use domain::ist::ist_day;
+use domain::rights::Permission;
+use serde::Serialize;
+use sqlx::PgPool;
+use tokio::sync::{Mutex, Notify, broadcast, watch};
+use tokio::task::JoinHandle;
+use uuid::Uuid;
+
+use crate::access::{Access, SessionId};
+use crate::actions::read::{ActionsPage, ActionsQuery};
+use crate::actions::{self, Action, ActionCode, Who};
+use crate::clock::Clock;
+use crate::dashboard::{self, DashboardView};
+use crate::events::{EngineEvent, EventBus};
+use crate::health::{DatabaseHealth, Health};
+use crate::platform::config::Mode;
+use crate::platform::db;
+use crate::platform::logfile::read::{self as log_read, LogPage, LogQuery};
+use crate::platform::one_copy::OneCopy;
+use crate::platform::own_database::OwnDatabase;
+use crate::problem::Problem;
+use crate::users::Users;
+
+/// How often sessions without use are looked for (rule 7: 12 hours, so a minute more or less does not matter).
+const IDLE_CHECK: Duration = Duration::from_secs(30);
+
+/// "About this version": what to copy when reporting a problem.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct About {
+    pub version: String,
+    pub commit: String,
+    pub built_at: String,
+    pub mode: Mode,
+    /// Such as "PostgreSQL 18.7 on 127.0.0.1:54440".
+    pub database: String,
+    pub data_folder: PathBuf,
+    pub log_folder: PathBuf,
+    pub log_level: &'static str,
+}
+
+/// A started engine. Cheap to clone; every clone is the same engine.
+#[derive(Debug, Clone)]
+pub struct Engine {
+    inner: Arc<Inner>,
+}
+
+#[derive(Debug)]
+struct Inner {
+    pool: PgPool,
+    clock: Arc<dyn Clock>,
+    bus: EventBus,
+    health: watch::Receiver<DatabaseHealth>,
+    wake_health: Arc<Notify>,
+    about: About,
+    access: Access,
+    users: Users,
+    /// The app's own database (an installed copy), stopped last.
+    own_database: Option<OwnDatabase>,
+    running: Mutex<Option<Running>>,
+}
+
+/// The parts that stop at shutdown.
+#[derive(Debug)]
+struct Running {
+    health_task: JoinHandle<()>,
+    idle_task: JoinHandle<()>,
+    stop: watch::Sender<bool>,
+    /// Given back when everything has stopped, so another copy can start.
+    one_copy: OneCopy,
+}
+
+/// Everything a started engine is made of; built by start-up.
+#[derive(Debug)]
+pub(crate) struct Parts {
+    pub pool: PgPool,
+    pub clock: Arc<dyn Clock>,
+    pub bus: EventBus,
+    pub health: watch::Receiver<DatabaseHealth>,
+    pub wake_health: Arc<Notify>,
+    pub about: About,
+    pub access: Access,
+    pub users: Users,
+    pub own_database: Option<OwnDatabase>,
+    pub health_task: JoinHandle<()>,
+    pub stop: watch::Sender<bool>,
+    pub one_copy: OneCopy,
+}
+
+impl Engine {
+    pub(crate) fn assemble(parts: Parts) -> Self {
+        let running = Running {
+            health_task: parts.health_task,
+            idle_task: end_idle_sessions(parts.access.clone(), parts.stop.subscribe()),
+            stop: parts.stop,
+            one_copy: parts.one_copy,
+        };
+        Self {
+            inner: Arc::new(Inner {
+                pool: parts.pool,
+                clock: parts.clock,
+                bus: parts.bus,
+                health: parts.health,
+                wake_health: parts.wake_health,
+                about: parts.about,
+                access: parts.access,
+                users: parts.users,
+                own_database: parts.own_database,
+                running: Mutex::new(Some(running)),
+            }),
+        }
+    }
+
+    /// Events as they happen, for the window.
+    pub fn subscribe(&self) -> broadcast::Receiver<EngineEvent> {
+        self.inner.bus.subscribe()
+    }
+
+    pub fn health(&self) -> Health {
+        Health { database: self.inner.health.borrow().clone() }
+    }
+
+    /// Checks the database now instead of at the next 5-second look.
+    pub fn check_database_now(&self) {
+        self.inner.wake_health.notify_one();
+    }
+
+    /// Users, log in and log out.
+    pub fn users(&self) -> &Users {
+        &self.inner.users
+    }
+
+    /// The person used the window, so the 12 hours of rule 7 start again.
+    pub fn used(&self, session: SessionId) {
+        self.inner.access.used(session);
+    }
+
+    pub fn about(&self, session: SessionId) -> Result<About, Problem> {
+        self.inner.access.allow(session, Permission::OwnAccount)?;
+        Ok(self.inner.about.clone())
+    }
+
+    /// Where the app log is; the shell opens it in Windows.
+    pub fn log_folder(&self) -> PathBuf {
+        self.inner.about.log_folder.clone()
+    }
+
+    pub async fn dashboard(&self, session: SessionId) -> Result<DashboardView, Problem> {
+        self.inner.access.allow(session, Permission::SeePages)?;
+        let today = ist_day(self.inner.clock.now());
+        dashboard::view(&self.inner.pool, today, &self.inner.about.data_folder)
+            .await
+            .map_err(|e| self.unreadable("dashboard.unavailable", "the Dashboard", &e))
+    }
+
+    /// The Actions tab.
+    pub async fn actions(&self, session: SessionId, query: &ActionsQuery) -> Result<ActionsPage, Problem> {
+        self.inner.access.allow(session, Permission::SeePages)?;
+        actions::read::page(&self.inner.pool, query)
+            .await
+            .map_err(|e| self.unreadable("actions.unavailable", "the actions", &e))
+    }
+
+    /// The App log tab. It works without the database, to see why that stopped.
+    pub async fn app_log(&self, session: SessionId, query: LogQuery) -> Result<LogPage, Problem> {
+        self.inner.access.allow(session, Permission::SeePages)?;
+        let folder = self.inner.about.log_folder.clone();
+        let read = tokio::task::spawn_blocking(move || log_read::page(&folder, &query)).await;
+        read.map_err(std::io::Error::other).and_then(|page| page).map_err(|e| {
+            let trace_id = Uuid::new_v4();
+            tracing::warn!(event = "app_log.unavailable", trace_id = %trace_id.simple(), error = %e, "Could not read the app log");
+            Problem::new(500, "app_log.unavailable", format!("Could not read the app log: {e}."), trace_id)
+        })
+    }
+
+    fn unreadable(&self, code: &'static str, what: &str, e: &sqlx::Error) -> Problem {
+        let trace_id = Uuid::new_v4();
+        tracing::warn!(event = code, trace_id = %trace_id.simple(), error = %e, "Could not read {what}");
+        if db::is_connection_error(e) {
+            self.check_database_now();
+        }
+        Problem::new(503, code, format!("Could not read {what}: {}.", db::describe(e)), trace_id)
+    }
+
+    /// Stops in order: `Stopped` saved, connections closed, the app's own database stopped, the lock given back
+    /// (standard 9.8). Calling it again does nothing.
+    pub async fn shutdown(&self) {
+        let Some(running) = self.inner.running.lock().await.take() else {
+            return;
+        };
+        // First, so the database is not started again while it stops.
+        let _ = running.stop.send(true);
+        let _ = running.health_task.await;
+        let _ = running.idle_task.await;
+        let trace_id = Uuid::new_v4();
+        let details = format!("Version {}", self.inner.about.version);
+        let action = Action::done(self.inner.clock.now(), Who::System, ActionCode::Stopped, details, trace_id);
+        let saved = async {
+            let mut conn = self.inner.pool.acquire().await?;
+            actions::save(&mut conn, &action).await
+        };
+        if let Err(e) = saved.await {
+            tracing::error!(event = "actions.not_saved", trace_id = %trace_id.simple(), error = %e, "Could not save the stop");
+        }
+        self.inner.pool.close().await;
+        if let Some(own_database) = &self.inner.own_database {
+            own_database.stop().await;
+        }
+        tracing::info!(event = "app.stop", trace_id = %trace_id.simple(), "Stopped");
+        drop(running.one_copy);
+    }
+}
+
+fn end_idle_sessions(access: Access, mut stop: watch::Receiver<bool>) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                () = tokio::time::sleep(IDLE_CHECK) => { access.end_idle(); }
+                _ = stop.changed() => break,
+            }
+        }
+    })
+}

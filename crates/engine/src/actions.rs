@@ -1,0 +1,221 @@
+//! The record of every action (brief of part 1, rule 10): the person, the time, the result and the values before and
+//! after. A change and its record are saved in the same transaction, so there is never one without the other; rows
+//! are only ever added (the database refuses anything else). [`read`] reads them for the pages.
+
+pub mod read;
+
+use domain::rights::AccessRight;
+use domain::users::UserId;
+use jiff::Timestamp;
+use serde_json::Value;
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use crate::access::Person;
+use crate::platform::config::Mode;
+
+/// Where the action was done. Other office PCs come in part 10.
+pub const MAIN_PC: &str = "main PC";
+
+/// What was done. The code is stored; the words are for the screens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActionCode {
+    Started,
+    Stopped,
+    FirstAdmin,
+    LogIn,
+    LogOut,
+    OwnPassword,
+    OwnPasswordChanged,
+    Colours,
+    UserAdded,
+    UserChanged,
+    UserPassword,
+    UserLoggedOut,
+    UserUnlocked,
+    UserSwitchedOff,
+    UserSwitchedOn,
+    UserDeleted,
+    AdminPasswordReset,
+}
+
+impl ActionCode {
+    pub const ALL: [ActionCode; 17] = [
+        ActionCode::Started,
+        ActionCode::Stopped,
+        ActionCode::FirstAdmin,
+        ActionCode::LogIn,
+        ActionCode::LogOut,
+        ActionCode::OwnPassword,
+        ActionCode::OwnPasswordChanged,
+        ActionCode::Colours,
+        ActionCode::UserAdded,
+        ActionCode::UserChanged,
+        ActionCode::UserPassword,
+        ActionCode::UserLoggedOut,
+        ActionCode::UserUnlocked,
+        ActionCode::UserSwitchedOff,
+        ActionCode::UserSwitchedOn,
+        ActionCode::UserDeleted,
+        ActionCode::AdminPasswordReset,
+    ];
+
+    /// The stored code, and the words when it was done and when it was refused.
+    const fn entry(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            ActionCode::Started => ("app_started", "Started", "Start refused"),
+            ActionCode::Stopped => ("app_stopped", "Stopped", "Stop refused"),
+            ActionCode::FirstAdmin => ("first_admin", "Created the first admin", "First admin refused"),
+            ActionCode::LogIn => ("log_in", "Logged in", "Log in refused"),
+            ActionCode::LogOut => ("log_out", "Logged out", "Log out refused"),
+            ActionCode::OwnPassword => ("own_password", "Chose an own password", "Own password refused"),
+            ActionCode::OwnPasswordChanged => {
+                ("own_password_changed", "Changed the own password", "New password refused")
+            }
+            ActionCode::Colours => ("colours", "Changed the colours", "Colours refused"),
+            ActionCode::UserAdded => ("user_added", "Added a user", "New user refused"),
+            ActionCode::UserChanged => ("user_changed", "Changed a user", "Change refused"),
+            ActionCode::UserPassword => ("user_password", "Set a new password", "New password refused"),
+            ActionCode::UserLoggedOut => ("user_logged_out", "Logged out a user", "Log out now refused"),
+            ActionCode::UserUnlocked => ("user_unlocked", "Unlocked a user", "Unlock refused"),
+            ActionCode::UserSwitchedOff => ("user_switched_off", "Switched off a user", "Switch off refused"),
+            ActionCode::UserSwitchedOn => ("user_switched_on", "Switched on a user", "Switch on refused"),
+            ActionCode::UserDeleted => ("user_deleted", "Deleted a user", "Delete refused"),
+            ActionCode::AdminPasswordReset => ("admin_password_reset", "Reset an admin password", "Reset refused"),
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        self.entry().0
+    }
+
+    pub const fn title(self, done: bool) -> &'static str {
+        if done { self.entry().1 } else { self.entry().2 }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|code| code.as_str() == text)
+    }
+}
+
+/// Who did it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Who {
+    /// The app itself.
+    System,
+    /// Someone who typed a user ID that does not exist. What was typed is not kept: it may be a password typed into
+    /// the wrong field.
+    Unknown,
+    /// The Windows user who reset an admin password on the main PC without logging in.
+    WindowsUser(String),
+    Person {
+        user_id: UserId,
+        name: String,
+        right: AccessRight,
+    },
+}
+
+impl From<&Person> for Who {
+    fn from(person: &Person) -> Self {
+        Who::Person { user_id: person.user_id.clone(), name: person.name.clone(), right: person.right }
+    }
+}
+
+/// One action to save.
+#[derive(Debug, Clone)]
+pub struct Action {
+    pub at: Timestamp,
+    pub who: Who,
+    pub code: ActionCode,
+    /// Why it was refused, as a stable word; `None` when it was done.
+    pub refused: Option<&'static str>,
+    pub subject: Option<String>,
+    /// What the Details column shows. Never a password.
+    pub details: String,
+    pub before: Option<Value>,
+    pub after: Option<Value>,
+    pub trace_id: Uuid,
+}
+
+impl Action {
+    pub fn done(at: Timestamp, who: Who, code: ActionCode, details: impl Into<String>, trace_id: Uuid) -> Self {
+        Self {
+            at,
+            who,
+            code,
+            refused: None,
+            subject: None,
+            details: details.into(),
+            before: None,
+            after: None,
+            trace_id,
+        }
+    }
+
+    #[must_use]
+    pub fn about(mut self, user_id: &UserId) -> Self {
+        self.subject = Some(user_id.as_str().to_owned());
+        self
+    }
+
+    #[must_use]
+    pub fn values(mut self, before: Option<Value>, after: Option<Value>) -> Self {
+        self.before = before;
+        self.after = after;
+        self
+    }
+
+    #[must_use]
+    pub fn refused(mut self, reason: &'static str) -> Self {
+        self.refused = Some(reason);
+        self
+    }
+}
+
+/// Saves an action. Call it in the transaction of the change it is about.
+pub async fn save(conn: &mut PgConnection, action: &Action) -> Result<(), sqlx::Error> {
+    let (actor, user_id, name, right) = match &action.who {
+        Who::System => ("system", None, None, None),
+        Who::Unknown => ("unknown", None, None, None),
+        Who::WindowsUser(name) => ("windows_user", None, Some(name.as_str()), None),
+        Who::Person { user_id, name, right } => {
+            ("person", Some(user_id.as_str()), Some(name.as_str()), Some(right.as_str()))
+        }
+    };
+    sqlx::query(
+        "INSERT INTO action_record (at, actor, user_id, actor_name, access_right, pc, action, result, reason, subject, \
+                                    details, before, after, mode, trace_id) \
+         VALUES ($1, $2::actor_kind, $3, $4, $5::access_right, $6, $7, $8::action_result, $9, $10, $11, $12, $13, \
+                 $14::app_mode, $15)",
+    )
+    .bind(jiff_sqlx::Timestamp::from(action.at))
+    .bind(actor)
+    .bind(user_id)
+    .bind(name)
+    .bind(right)
+    .bind(MAIN_PC)
+    .bind(action.code.as_str())
+    .bind(if action.refused.is_some() { "refused" } else { "done" })
+    .bind(action.refused)
+    .bind(action.subject.as_deref())
+    .bind(&action.details)
+    .bind(&action.before)
+    .bind(&action.after)
+    .bind(Mode::Test.as_str())
+    .bind(action.trace_id)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_action_has_its_own_code_that_reads_back() {
+        for code in ActionCode::ALL {
+            assert_eq!(ActionCode::parse(code.as_str()), Some(code));
+        }
+    }
+}

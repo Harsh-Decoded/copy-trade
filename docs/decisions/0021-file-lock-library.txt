@@ -1,0 +1,15 @@
+DECISION 0021: fs4 for the lock on the data folder
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: chosen while building, for Smit to confirm
+
+DECISION:
+One more library than the brief names: fs4 1.1.1 (MIT or Apache-2.0). It holds a lock on a file in
+the data folder, so two copies can never open the same database, even from two Windows sessions.
+
+WHY / SOURCE:
+The single-instance plugin brings the running window to the front but works per Windows session. The
+lock is taken before the database is touched.
+
+REVISIT WHEN:
+The standard library's file lock covers it.

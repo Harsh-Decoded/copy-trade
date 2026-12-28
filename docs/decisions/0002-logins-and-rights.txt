@@ -1,0 +1,16 @@
+DECISION 0002: Log ins with three rights from part 1
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Smit, with the plan
+
+DECISION:
+People log in on the main PC from part 1 on, with one of three rights: Everything, Daily work, Only
+look. The app on other office PCs comes in part 10 and uses the same log ins, sessions and
+permission gate.
+
+WHY / SOURCE:
+Every action must be saved under the right person before there is anything to trade. One gate in the
+engine means part 10 adds a way in, not a second set of rules.
+
+REVISIT WHEN:
+Part 10.

@@ -1,0 +1,13 @@
+DECISION 0003: Limit orders only
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Smit, with the plan
+
+DECISION:
+The app sends limit orders only. "Market" on a screen means a limit 2% past the best price.
+
+WHY / SOURCE:
+NSE does not permit market orders from apps.
+
+REVISIT WHEN:
+The exchange or the broker changes that rule.

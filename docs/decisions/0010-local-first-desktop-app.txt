@@ -1,0 +1,16 @@
+DECISION 0010: One desktop app with its own database
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Smit
+
+DECISION:
+One desktop program on one PC, with its own PostgreSQL on 127.0.0.1 that it creates, starts and
+stops. No Windows service and no server. Stack: Rust, Tauri 2, React 19, TypeScript, Tailwind 4,
+shadcn/ui, PostgreSQL 18, sqlx, tokio, tracing, at the versions in the lock files.
+
+WHY / SOURCE:
+Smit: the app is local first, like AlgoTrade, not service based. Same stack and
+parts as a program that already works on this PC.
+
+REVISIT WHEN:
+Part 10 (other office PCs).

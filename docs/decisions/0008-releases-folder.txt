@@ -1,0 +1,14 @@
+DECISION 0008: Installers and papers also go to the PC
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Smit, with the plan
+
+DECISION:
+Every installer and its papers are also put in the releases folder on Smit's PC. Nothing already in
+the folder above it is changed or deleted.
+
+WHY / SOURCE:
+Smit wants them at hand without GitHub.
+
+REVISIT WHEN:
+Smit says so.

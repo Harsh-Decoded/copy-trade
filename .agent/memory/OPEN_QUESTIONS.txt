@@ -1,0 +1,14 @@
+OPEN QUESTIONS
+Updated: 2026-12-28
+Q-ID | ASKED | QUESTION | OPTIONS (recommended first) | STATUS | ANSWER | ANSWERED | DECISION
+
+Q-1 | 2026-12-28 | Make the repository private (its owner only) | make it private | open; blocks part 2 | after the installer draft | 2026-12-28 | 0023
+Q-2 | 2026-12-28 | One full day of trade files (XTS Symphony and GETS) for each segment | - | open, before part 3 | - | - | -
+Q-3 | 2026-12-28 | Is "GETS (Non-Colo)" the client's online backup folder of GETS? | yes, assumed | open, before part 3 | - | - | -
+Q-4 | 2026-12-28 | How soon does GETS write a trade into its file? | the app measures it in TEST | open, part 5 | - | - | -
+Q-5 | 2026-12-28 | XTS keys for this app, typed by Smit into the app | - | open, before part 4 | - | - | 0005
+Q-6 | 2026-12-28 | Broker: does Place Order count lots or units, in F&O and in cash? | - | open, before part 6 | - | - | -
+Q-7 | 2026-12-28 | Broker: must a fixed internet address be registered, is an algo ID needed? | - | open, before part 6 | - | - | -
+Q-8 | 2026-12-28 | Broker or compliance: may one program trade for all these accounts? | - | open, before part 6 | - | - | -
+Q-9 | 2026-12-28 | Broker: when are intraday (MIS) positions closed, per segment? | - | open, before part 6 | - | - | -
+Q-10 | 2026-12-28 | Are the two small choices made while building fine: fs4 (0021) and the licences for named packages (0022)? | yes | open | - | - | 0021, 0022

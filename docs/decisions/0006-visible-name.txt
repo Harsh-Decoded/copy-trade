@@ -1,0 +1,13 @@
+DECISION 0006: Visible name and the word mirror
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Smit, with the plan
+
+DECISION:
+The app is shown as OneTrade. Screens say "mirror", never "copy".
+
+WHY / SOURCE:
+Smit's choice. The name is one line in brand/brand.json (decision 0009).
+
+REVISIT WHEN:
+Smit wants another name: change that line.

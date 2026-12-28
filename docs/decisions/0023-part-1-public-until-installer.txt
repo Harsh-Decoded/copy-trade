@@ -1,0 +1,16 @@
+DECISION 0023: Part 1 is pushed while the repository is still public
+DATE: 2026-12-28
+STATUS: accepted; supersedes 0004
+DECIDED BY: Smit
+
+DECISION:
+Part 1 is committed and pushed while the repository is public. Smit makes it private once the first
+installer is in a draft release. From part 2 on, nothing is pushed until the repository is private.
+
+WHY / SOURCE:
+Smit: "Commit and push we would make it private after drafting installer". Part 1 holds no broker
+code, no rules for sizes, no trade file layouts, no keys and no account codes. Every file was
+searched for such details before the push.
+
+REVISIT WHEN:
+The repository is private.

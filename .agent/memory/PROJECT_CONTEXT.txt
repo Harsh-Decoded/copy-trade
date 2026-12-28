@@ -1,0 +1,33 @@
+PROJECT CONTEXT: TRADE MIRRORING APP
+Updated: 2026-12-28
+
+WHAT IT IS
+A Windows desktop app that mirrors the executed trades of one master account to many client accounts through the XTS
+broker API. Real client money. Visible name: brand/brand.json. Owner: Smit.
+
+PHASE
+Plan and part 1 (Base) approved 2026-12-28. Part 1 built the same day; its state and what is still to be tried on
+Windows are in TASK_TRACKER.txt and the last PROGRESS_LOG.txt entry. Nothing talks to a broker yet. Parts 2 to 10 follow,
+each after its own approved brief and pictures.
+
+STACK
+Rust 1.100.1 (edition 2024) in a Tauri 2 window; React 19, TypeScript 7, Vite 8, Tailwind 4, shadcn/ui (base-mira) and
+TanStack; PostgreSQL 18 carried by the installer and run by the app; sqlx, tokio, tracing. Started from the cleaned base
+of AlgoTrade 0.3.7 (window, tray, start check, own database, logs, installer); copied, not shared.
+
+ARCHITECTURE
+crates/domain     pure rules: user IDs, passwords, rights and who may do what, Indian time
+crates/engine     users, sessions, the permission gate, the record of actions, log reading, health, own database, start-up
+src-tauri         the window, the tray, one running copy, and one thin command per engine action
+ui                the screens; ui/src/lib/engine is the only place that calls the engine
+scripts/devtool   behind the just commands; scripts/installer and scripts/postgresql make and try the setup
+brand             the name and the mark (decision 0009)
+A screen calls a Tauri command; the command calls the engine; the engine checks the session and the right
+(crates/engine/src/access.rs), does the work and writes the record in one transaction, then tells the window to refresh.
+Part 10 can put a network door beside the Tauri commands without touching the rules.
+
+HOW TO RUN AND TEST
+README.md. In short: just setup, just db-up, just run; just check before every commit; just e2e for the real window.
+
+NEUTRAL IDS THAT NEVER CHANGE
+brand/README.txt. Changing one loses the data of installed copies.

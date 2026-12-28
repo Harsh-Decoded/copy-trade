@@ -1,0 +1,68 @@
+# Checks (decision 0019): every step of "just check", in its order, on Windows, the only system the app runs on, after
+# every push to any branch and for pull requests. The Installers workflow runs it too, before it builds. The Rust
+# integration tests run on the PostgreSQL the installer carries, started with "just db-up" as on a developer's PC.
+# "just e2e" stays a local check. No secrets: "just setup" makes random development secrets for each run.
+name: Checks
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: just check
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - name: Check out (the whole history, which gitleaks reads)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Node.js (.nvmrc)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Rust (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: Rust build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Tools (just, cargo-deny, gitleaks)
+        uses: ./.github/actions/tools
+        with:
+          tools: just cargo-deny gitleaks
+
+      - name: PostgreSQL as the installer carries it
+        id: postgresql
+        uses: ./.github/actions/postgresql
+
+      - name: just setup
+        run: just setup
+
+      - name: just db-up
+        env:
+          PG_BIN: ${{ steps.postgresql.outputs.folder }}\bin
+        run: just db-up
+
+      # GitHub's Windows machine can take over 2 s to open a new database connection while several test programs share it,
+      # past the app's wait for a connection, so two Rust tests run at a time here.
+      - name: just check
+        env:
+          PG_BIN: ${{ steps.postgresql.outputs.folder }}\bin
+          RUST_TEST_THREADS: 2
+        run: just check

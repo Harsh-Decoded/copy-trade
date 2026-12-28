@@ -1,0 +1,13 @@
+KNOWN ISSUES
+Updated: 2026-12-28
+ID | WHAT | IMPACT | WORKAROUND | OWNER
+
+K-1 | Part 1 has not run on a real Windows PC. The setup was tried under Wine (install, refuse while running, update under
+      a new name, uninstall), the app itself only on Linux. | faults in the window, tray, key store or own database on
+      Windows are still possible | the smoke test on GitHub, then Smit's own PC | agent, then Smit
+K-2 | No backup of the database before part 9 | a broken disk loses users and records | copy the data folder while the
+      app is not running | part 9
+K-3 | The setup is not signed | Windows warns once | More info, then Run anyway | decision 0017
+K-4 | Nothing is deleted from the logs and records before part 9 | they grow slowly | none needed | part 9
+K-5 | Log ins are for this PC only. Whoever can use the Windows account can reset an admin password; it is recorded. |
+      the Windows account is the outer door | a Windows password on the main PC | accepted with the part 1 brief

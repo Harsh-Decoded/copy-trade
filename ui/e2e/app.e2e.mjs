@@ -1,0 +1,307 @@
+// The whole of part 1 in the real app: the built window with its engine and a real PostgreSQL, driven as a person does
+// it, from the first admin to the log out. Run it with "just e2e", which builds the app first. It needs "just db-up",
+// tauri-driver ("cargo install tauri-driver --locked") and the driver of the webview: msedgedriver on Windows,
+// WebKitWebDriver on Linux. The WebDriver calls are plain HTTP (W3C WebDriver), so no npm package is needed.
+import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { after, before, test } from 'node:test'
+
+const ROOT = resolve(import.meta.dirname, '../..')
+const EXE = process.platform === 'win32' ? '.exe' : ''
+const APP = join(ROOT, 'target', 'debug', `trade-mirroring${EXE}`)
+const PRODUCT = JSON.parse(readFileSync(join(ROOT, 'brand', 'brand.json'), 'utf8')).product
+const WAIT_MS = 30_000
+
+// Made up for this test, in a database that is dropped at the end.
+const ADMIN = { id: 'asha', name: 'Asha Mehta', password: 'E2e-first-admin-1', reset: 'E2e-after-reset-4' }
+const USER = { id: 'vikram', name: 'Vikram Shah', first: 'E2e-from-admin-2', own: 'E2e-own-choice-3' }
+
+/** A free loopback port, asked from the operating system. */
+function freePort() {
+  return new Promise((done, fail) => {
+    const server = createServer()
+    server.once('error', fail)
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address()
+      server.close(() => done(port))
+    })
+  })
+}
+
+const devtool = (...args) =>
+  execFileSync('cargo', ['run', '-q', '-p', 'devtool', '--', ...args], { cwd: ROOT, encoding: 'utf8' }).trim()
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
+
+/** Calls `check` until it returns something truthy, and returns that; fails with `what` after `ms`. */
+async function waitFor(what, check, ms = WAIT_MS) {
+  const end = Date.now() + ms
+  let last
+  while (Date.now() < end) {
+    try {
+      const value = await check()
+      if (value) return value
+    } catch (error) {
+      last = error
+    }
+    await sleep(50)
+  }
+  throw new Error(`timed out after ${ms} ms waiting for ${what}${last ? ` (last error: ${last.message})` : ''}`)
+}
+
+/** A small W3C WebDriver client for one session. */
+function webdriver(port) {
+  let session = null
+  async function call(method, path, body) {
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+      method,
+      headers: { 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(WAIT_MS),
+    })
+    const json = await response.json()
+    if (!response.ok) throw new Error(`WebDriver ${method} ${path}: ${json.value?.message ?? response.status}`)
+    return json.value
+  }
+  const element = async (xpath) =>
+    Object.values(await call('POST', `/session/${session}/element`, { using: 'xpath', value: xpath }))[0]
+  return {
+    ready: () => call('GET', '/status').then((value) => value?.ready !== false),
+    async start(application) {
+      const capabilities = { alwaysMatch: { 'tauri:options': { application } } }
+      session = (await call('POST', '/session', { capabilities })).sessionId
+    },
+    script: (source, args = []) => call('POST', `/session/${session}/execute/sync`, { script: source, args }),
+    click: async (xpath) => call('POST', `/session/${session}/element/${await element(xpath)}/click`, {}),
+    type: async (xpath, text) => call('POST', `/session/${session}/element/${await element(xpath)}/value`, { text }),
+    clear: async (xpath) => call('POST', `/session/${session}/element/${await element(xpath)}/clear`, {}),
+    async stop() {
+      if (session) await call('DELETE', `/session/${session}`).catch(() => {})
+      session = null
+    },
+  }
+}
+
+let driver
+let browser
+let database
+let dataDir
+
+const field = (label) => `//*[@data-slot='field'][.//label[normalize-space()='${label}']]//input`
+const button = (words) => `//button[normalize-space()='${words}' and not(@disabled)]`
+const pageText = () => browser.script('return document.body.innerText')
+const see = (words) =>
+  waitFor(`“${words}” on the page`, async () => {
+    const text = await pageText()
+    return (words instanceof RegExp ? words.test(text) : text.includes(words)) ? text : null
+  }).catch(async (error) => {
+    throw new Error(`${error.message}; the page said:\n${await pageText()}`)
+  })
+/** Presses it as soon as it is there and can be pressed. */
+const press = (words) => waitFor(`the button “${words}”`, () => browser.click(button(words)).then(() => true))
+const openPage = (name) => waitFor(`the page ${name}`, () => browser.click(`//nav//a[normalize-space()='${name}']`).then(() => true))
+async function fill(label, text) {
+  await waitFor(`the field “${label}”`, () => browser.clear(field(label)).then(() => true))
+  await browser.type(field(label), text)
+}
+async function logIn(id, password) {
+  await see('Forgot your password?')
+  await fill('User ID', id)
+  await fill('Password', password)
+  await press('Log in')
+}
+async function logOut() {
+  await waitFor('your menu', () => browser.click("//button[starts-with(@aria-label, 'Your menu')]").then(() => true))
+  await waitFor('Log out', () => browser.click("//*[@role='menuitem'][normalize-space()='Log out']").then(() => true))
+  await see('Mirroring goes on as set, also when nobody is logged in.')
+}
+/** The body rows of a table, each as its cells. */
+const rows = (label) =>
+  browser.script(
+    'const t = document.querySelector(`table[aria-label="${arguments[0]}"]`); return t ? [...t.tBodies[0].rows].map((r) => [...r.cells].map((c) => c.innerText.trim())) : []',
+    [label],
+  )
+
+function endWithChildren(pid) {
+  try {
+    if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
+    else process.kill(-pid)
+  } catch {
+    // Already ended.
+  }
+}
+
+before(async () => {
+  assert.ok(existsSync(APP), `no app at ${APP}: run "just e2e", which builds it first`)
+  assert.ok(process.env.APP_DB_PASSWORD, 'APP_DB_PASSWORD comes from .env: run "just setup", then "just e2e"')
+  database = devtool('test-db', 'create')
+  dataDir = mkdtempSync(join(tmpdir(), 'app-e2e-'))
+  const example = readFileSync(join(ROOT, 'config', 'settings.example.toml'), 'utf8')
+  const settings = example.replace('name = "mirroring"', `name = "${database}"`)
+  assert.ok(settings.includes(database))
+  writeFileSync(join(dataDir, 'settings.toml'), settings)
+
+  const [port, nativePort] = [await freePort(), await freePort()]
+  driver = spawn('tauri-driver', ['--port', String(port), '--native-port', String(nativePort)], {
+    env: { ...process.env, APP_DATA_DIR: dataDir },
+    stdio: ['ignore', 'ignore', 'inherit'],
+    // A process group of its own, so the app can be ended with it: closing the window alone does not quit the app.
+    detached: process.platform !== 'win32',
+  })
+  const failed = new Promise((_, fail) => driver.once('error', (e) => fail(new Error(`cannot start tauri-driver: ${e.message}`))))
+  browser = webdriver(port)
+  await Promise.race([waitFor('tauri-driver', () => browser.ready()), failed])
+  await browser.start(APP)
+})
+
+after(async () => {
+  await browser?.stop()
+  if (driver?.pid) endWithChildren(driver.pid)
+  if (database) devtool('test-db', 'drop', database)
+  if (dataDir) rmSync(dataDir, { recursive: true, force: true })
+})
+
+test('the first start asks for the first admin, who then sees the Dashboard', async () => {
+  await see('Create the first admin')
+  await fill('User ID', ADMIN.id)
+  await fill('Name', ADMIN.name)
+  await fill('Password', 'too-simple')
+  await fill('Password again', 'too-simple')
+  await press('Create admin and log in')
+  await see(/3 of these/)
+  await fill('Password', ADMIN.password)
+  await fill('Password again', ADMIN.password)
+  await press('Create admin and log in')
+  await see('1 user, 1 of them admin')
+  const text = await see(new RegExp(`Latest\\s+\\d\\d:\\d\\d:\\d\\d IST · ${ADMIN.name}`))
+  assert.match(text, /TEST/)
+  assert.match(text, /Mirroring is stopped\. Nothing is sent to any client\./)
+})
+
+test('the admin adds a user; the last admin cannot be deleted', async () => {
+  await openPage('Users')
+  await see('What each right allows')
+  await press('New user')
+  await see('The person chooses an own password at the first log in.')
+  await fill('User ID', USER.id)
+  await fill('Name', USER.name)
+  await fill('First password', USER.first)
+  await browser.click("//label[@data-slot!='field-label' or not(@data-slot)][contains(., 'Daily work')]")
+  await press('Add user')
+  const row = await waitFor('the new user', async () => (await rows('Users')).find(([id]) => id === USER.id))
+  assert.deepEqual(row.slice(1, 5), [USER.name, 'Daily work', 'On', 'Never'])
+
+  await browser.script(`document.querySelector('[aria-label="Change ${ADMIN.id}"]').focus()`)
+  await browser.click(`//button[@aria-label='Change ${ADMIN.id}']`)
+  await press('Delete user')
+  await see(`Delete ${ADMIN.id}?`)
+  await press('Delete user')
+  await see('This was not done')
+  await press('Cancel')
+  await press('Cancel')
+  // The keyboard is back where it was before the two dialogs.
+  await waitFor('the focus', () => browser.script(`return document.activeElement.ariaLabel === 'Change ${ADMIN.id}'`))
+  assert.equal((await rows('Users')).length, 2)
+})
+
+test('five wrong passwords lock the user, and an admin unlocks', async () => {
+  await logOut()
+  await logIn(USER.id, 'not the password')
+  await see('4 tries left')
+  for (let i = 0; i < 4; i++) await tryAgain(USER.id, 'not the password')
+  await see(/Locked until \d\d:\d\d IST/)
+  // Another person can still log in.
+  await logIn(ADMIN.id, ADMIN.password)
+  await openPage('Users')
+  await waitFor('the locked user', async () => (await rows('Users')).some(([id, , , state]) => id === USER.id && state.startsWith('Locked until')))
+  await browser.click(`//button[@aria-label='Unlock ${USER.id}']`)
+  await waitFor('the unlocked user', async () => (await rows('Users')).some(([id, , , state]) => id === USER.id && state === 'On'))
+  await logOut()
+})
+
+/** Another try: the answer to the last one must be there first, so no press is lost. */
+async function tryAgain(id, password) {
+  await waitFor('an empty password field', () => browser.script("return document.querySelector('input[type=password]').value === ''"))
+  await logIn(id, password)
+  await waitFor('the answer', () => browser.script("return document.querySelector('input[type=password]').value === ''"))
+}
+
+test('the user chooses an own password at the first log in, and does not see Users', async () => {
+  await logIn(USER.id, USER.first)
+  await see('Choose your own password')
+  await fill('Password from the admin', USER.first)
+  await fill('New password', USER.own)
+  await fill('New password again', USER.own)
+  await press('Save and open the app')
+  // The admin left Users open; everyone starts on the Dashboard.
+  await see('Getting ready')
+  const pages = await browser.script("return [...document.querySelectorAll('nav a')].map((a) => a.innerText.trim())")
+  assert.deepEqual(pages, ['Dashboard', 'Logs and actions'])
+})
+
+test('every action is in the records, and no password is anywhere', async () => {
+  await openPage('Logs and actions')
+  const actions = await waitFor('the actions', async () => {
+    const all = await rows('Actions')
+    return all.length > 0 ? all : null
+  })
+  const did = actions.map(([, who, action, , result]) => `${who}: ${action}: ${result}`)
+  for (const wanted of [
+    `${PRODUCT}: Started: Done`,
+    `${ADMIN.id}: Created the first admin: Done`,
+    `${ADMIN.id}: Added a user: Done`,
+    `${ADMIN.id}: Delete refused: Refused`,
+    `${USER.id}: Log in refused: Refused`,
+    `${ADMIN.id}: Unlocked a user: Done`,
+    `${USER.id}: Chose an own password: Done`,
+    `${ADMIN.id}: Logged out: Done`,
+  ]) {
+    assert.ok(did.includes(wanted), `“${wanted}” in ${JSON.stringify(did)}`)
+  }
+  await browser.type("//input[@aria-label='Find an action']", 'unlocked')
+  await waitFor('the found action', async () => (await rows('Actions')).length === 1)
+
+  await waitFor('the App log tab', () => browser.click("//*[@role='tab'][normalize-space()='App log']").then(() => true))
+  await waitFor('the lines of the log', async () => (await rows('App log')).some(([, , message]) => message.includes('login.refused')))
+
+  const logs = join(dataDir, 'logs')
+  const written = readdirSync(logs, { withFileTypes: true, recursive: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => readFileSync(join(entry.parentPath, entry.name), 'utf8'))
+    .join('\n')
+  assert.match(written, /login\.done/)
+  for (const secret of [ADMIN.password, USER.first, USER.own, process.env.APP_DB_PASSWORD]) assert.ok(!written.includes(secret))
+})
+
+/** Starts the app once more, as a person who presses its icon again; it must end by itself. */
+async function startAgain(...args) {
+  const second = spawn(APP, args, { env: { ...process.env, APP_DATA_DIR: dataDir }, stdio: 'ignore' })
+  const ended = await Promise.race([new Promise((done) => second.once('exit', () => done(true))), sleep(WAIT_MS)])
+  if (!ended) second.kill()
+  assert.ok(ended, 'the second copy ends by itself')
+}
+
+test('a second start shows the running window and ends', async () => {
+  await startAgain()
+  await waitFor('the line of the second start', async () => {
+    const [file] = readdirSync(join(dataDir, 'logs')).filter((name) => name.endsWith('.log'))
+    return readFileSync(join(dataDir, 'logs', file), 'utf8').includes('app.second_start')
+  })
+  await see('Logs and actions')
+})
+
+test('log out', logOut)
+
+test('the Start menu entry resets the password of an admin, which works once', async () => {
+  await startAgain('--reset-admin-password')
+  await see('Reset an admin password')
+  await fill('New password', ADMIN.reset)
+  await fill('New password again', ADMIN.reset)
+  await press('Reset the password')
+  await logIn(ADMIN.id, ADMIN.reset)
+  await see('Choose your own password')
+})

@@ -1,0 +1,14 @@
+DECISION 0004: The repository is private before any push
+DATE: 2026-12-28
+STATUS: superseded by 0023
+DECIDED BY: Smit, with the plan
+
+DECISION:
+Nothing is pushed to the repository while it is public. Only its owner can change that.
+
+WHY / SOURCE:
+It will hold rules, file readers and log in code that are nobody else's business; later parts also
+use layouts from a private project.
+
+REVISIT WHEN:
+Never.

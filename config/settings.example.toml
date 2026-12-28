@@ -1,0 +1,38 @@
+# Engine settings: every key, its meaning, type and default (standard 14.3).
+#
+# The app reads `settings.toml` from its data folder at start-up and stops with a message naming the key when a value
+# is missing or wrong. In development `just setup` copies this file to `.dev/settings.toml`. An installed copy writes
+# it at its first start, with database.own_server = true and the first free port from 54440 (decision 0010).
+#
+# Users, passwords and everything a person sets on the screens are in the database, not here. The mode is not a
+# setting: only TEST exists until live orders are built (part 6).
+#
+# Secrets never go in this file (standard 10.2). They come from the computer's key store or from environment
+# variables, which `just setup` writes to the git-ignored `.env` file in development:
+#   APP_DB_PASSWORD   database password for `database.user` when database.own_server is false (then required,
+#                     secret); the app's own database keeps its passwords in the key store instead
+#   APP_LOG           optional log filter for developers, such as "debug,sqlx=info"; overrides logging.level
+#   APP_DATA_DIR      optional data folder, set to `.dev` by the justfile; installed copies use the user data folder
+
+[logging]
+# Lowest level written to the app log (text): trace, debug, info, warn or error. Default info. Logs are JSON lines in
+# <data folder>/logs/app.<IST date>.log; nothing is deleted (decision 0018).
+level = "info"
+
+[database]
+# PostgreSQL 18 or later. The development database from `just db-up` listens on 127.0.0.1:54439.
+host = "127.0.0.1"          # text, host name or IP address
+port = 54439                # whole number, 1 to 65535
+name = "mirroring"          # database name: lower-case letters, digits and '_'
+user = "mirroring"          # database user: same rule; its password comes from APP_DB_PASSWORD or the key store
+connect_timeout_secs = 5    # whole seconds, 1 to 60: how long start-up waits for the database
+# own_server (true or false; optional, default false): whether the database is the app's own (decision 0010).
+#   true   an installed copy: the app creates its own PostgreSQL in <data folder>/database at the first start, starts
+#          it when it opens and stops it on Quit, on 127.0.0.1 only and on the port above (host must be 127.0.0.1).
+#          Its server log is in <data folder>/logs/database, one file a day.
+#   false  someone else starts the database, such as `just db-up` in development; APP_DB_PASSWORD holds the password.
+own_server = false
+# key_store (text; optional, default "system"): where the own database's two random passwords are kept when
+# own_server is true. "system" is Windows Credential Manager; "memory" only for tests, as the passwords are forgotten
+# when the app stops and the database cannot be opened again.
+key_store = "system"

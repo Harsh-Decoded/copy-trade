@@ -1,0 +1,13 @@
+CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Security)
+
+## 0.1.0 - 2026-12-28
+### Added
+- The window, with the icon near the clock, one running copy per PC, and a start check that names what is wrong.
+- Users with three rights (Everything, Daily work, Only look): first admin, add, change, switch off, delete, log out now,
+  own password, lock after 5 wrong tries, reset of an admin password from the Start menu.
+- The record of every action, which cannot be changed, and the app log, both readable in the app with search, filter,
+  sorting and choice of columns.
+- The Dashboard with the state of the app; pages of later parts are listed as "Not built yet".
+- Dark and light colours, chosen per person.
+- The app's own PostgreSQL, started and stopped with the app and started again if it stops.
+- A Windows setup that keeps all data when it updates, also under a new name.
