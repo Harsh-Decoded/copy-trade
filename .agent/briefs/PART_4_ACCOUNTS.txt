@@ -1,0 +1,42 @@
+PART 4 (ACCOUNTS): FEATURE BRIEF AND VERDICT
+Doc for Smit: https://claude.ai/artifact/3sVtNeW64XjgPFFo6enJFN
+Pictures (13): https://claude.ai/artifact/V82CjLpKYQcUeANPHdXEwX
+STATUS: APPROVED by Smit 2026-12-28 17:20 UTC (decision card), as written.
+
+VERDICT: ASK    RISK LEVEL: R3 (keys, key store, client accounts, limits). No code that sends, changes or cancels an order.
+TECHNICAL IMPACT: broker module and pretend XTS started from AlgoTrade 0.3.7 (copied, cleaned); tables for log ins, clients,
+contract list; pages Accounts, Market Data, Instruments. New libraries, all in AlgoTrade: reqwest, rustls,
+rustls-platform-verifier, tokio-tungstenite, futures-util, url; axum for the pretend XTS only.
+
+THE RULES (the code and the tests name these numbers)
+XTS log ins
+ 1. A dealer's key (many clients) or a client's own key; the test finds out which.
+ 2. Key and secret only, no broker login page.
+ 3. Saved only after a test that worked; the test sends no order.
+ 4. Keys in the Windows key store; never shown again, never in a log, file or record.
+ 5. From 08:30 IST on trading days logs in by itself, and again when the server was away; a restart keeps the session.
+ 6. Key used by another program: red, no log in by itself, also not after a restart; a person presses Log in.
+ 7. Key refused: the broker's words, waits for a person.
+ 8. After Log out: stays out until a person logs in.
+ 9. http addresses allowed, marked "Not encrypted".
+Clients
+10. A client code once; a dealer's PRO account once per dealer log in.
+11. The master's codes are never a client, a client's code never the master; letter case does not matter (Smit, 2026-12-28
+    16:51 UTC: the trade files also hold this app's own trades).
+12. Saved only after a test: the code belongs to the log in.
+13. Starts switched off.
+14. Size, rounding, largest position and order as in part 2.
+15. Segments, products, another product; impossible choices (CNC for F&O) are refused.
+16. Client deleted only when it holds nothing; log in only when no client uses it.
+17. Funds about once a minute; Low below a set amount, only a warning; older than 3 minutes show their time.
+Prices and contracts
+18. Prices of the contracts the master holds or traded today, up to the key's limit; held ones first.
+19. Broken price connection: connects again; ended 3 times in 10 minutes: stops, red.
+20. A price without a live connection is Old.
+21. Contract list of four segments once a day from 08:30 IST; tried again every 2 minutes.
+22. Yesterday's list is never used; without today's nothing is sized.
+23. A master contract that is not in the list: yellow, not mirrored.
+24. Every log in, log out, test and change is in the record, never a key.
+
+RIGHTS: see = all; log in, log out, load the list again = Daily work and Everything; log ins, clients, on and off = Everything.
+NOT IN THIS PART: orders (5, 6), broker positions (7), XTS account as master (8), Excel list (9).

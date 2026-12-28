@@ -1,5 +1,5 @@
 //! The computer's own key store: Windows Credential Manager through the keyring crates. It keeps the passwords of the
-//! app's own database, never a file, the database, a log or a screen. For development and tests the settings can
+//! app's own database and the XTS keys, never a file, the database, a log or a screen. For development and tests the settings can
 //! choose a store in memory instead (`key_store = "memory"`), which forgets everything when the app closes.
 
 use std::collections::HashMap;
@@ -12,6 +12,8 @@ use crate::platform::config::Secret;
 
 /// The name the entries are kept under. Fixed and neutral, so a new product name still finds them (decision 0009).
 pub const SERVICE: &str = "trade-mirroring database";
+/// The same for the XTS keys and sessions (brief of part 4, rule 4).
+pub const XTS_SERVICE: &str = "trade-mirroring xts";
 
 /// Which store the settings chose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -92,6 +94,20 @@ impl KeyStore {
         blocking(move || entry.set_secret(text.expose().as_bytes()).map_err(|e| refused(&e))).await
     }
 
+    /// Removes the text kept under `entry`; nothing kept is fine too.
+    pub async fn delete(&self, entry: &str) -> Result<(), KeyStoreError> {
+        if self.kind == KeyStoreKind::Memory {
+            self.memory_entries().remove(entry);
+            return Ok(());
+        }
+        let entry = self.system_entry(entry).await?;
+        blocking(move || match entry.delete_credential() {
+            Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
+            Err(e) => Err(refused(&e)),
+        })
+        .await
+    }
+
     fn memory_entries(&self) -> std::sync::MutexGuard<'_, HashMap<String, Secret>> {
         self.memory.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -146,6 +162,9 @@ mod tests {
         let too_long = Secret::new("x".repeat(MAX_ENTRY_BYTES + 1));
         assert!(matches!(store.save("b", &too_long).await, Err(KeyStoreError::Refused(_))));
         assert!(!format!("{store:?}").contains("text-7"), "debug output never shows a value");
+        store.delete("a").await.unwrap();
+        store.delete("a").await.unwrap();
+        assert!(store.load("a").await.unwrap().is_none());
     }
 
     /// Writes to this Windows user's Credential Manager under a name of its own and removes it again.
@@ -157,7 +176,9 @@ mod tests {
         assert!(store.load("a").await.unwrap().is_none());
         store.save("a", &Secret::new("text-7")).await.unwrap();
         assert_eq!(store.load("a").await.unwrap().unwrap().expose(), "text-7");
-        store.system_entry("a").await.unwrap().delete_credential().unwrap();
+        store.delete("a").await.unwrap();
+        store.delete("a").await.unwrap();
+        assert!(store.load("a").await.unwrap().is_none());
     }
 
     #[test]

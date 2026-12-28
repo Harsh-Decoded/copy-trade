@@ -1,0 +1,15 @@
+DECISION 0026: tauri-plugin-dialog for the folder window
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: named in the brief of part 3, approved by Smit (2026-12-28 15:00 UTC)
+
+DECISION:
+tauri-plugin-dialog 2.9.0 (Apache-2.0 or MIT) opens the Windows window in which a person chooses a folder. It brings rfd and
+tauri-plugin-fs. The page may not call either: only our own command master_choose_folder opens the window, after the same
+check of the right as every other command. Version 3 is an alpha and is not used.
+
+WHY / SOURCE:
+Typing a long network path is slow and gets wrong. The plugin is made by the makers of Tauri. Tauri itself has no such window.
+
+REVISIT WHEN:
+Version 3 is stable, or Tauri gets the window itself.

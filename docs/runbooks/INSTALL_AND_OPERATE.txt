@@ -2,7 +2,7 @@ RUNBOOK: INSTALL AND OPERATE
 Updated: 2026-12-28
 
 INSTALL OR UPDATE
-1. Outside market hours (09:15 to 15:30 IST).
+1. Outside market hours (09:15 to 15:45 IST).
 2. For an update: Quit the app from its icon near the clock. The setup refuses to go on while the app runs.
 3. Run the setup. Windows warns because it is not signed: More info, then Run anyway.
 4. Open the app. The start check brings the database tables up to date. If that fails, the app stops there and the data
@@ -37,3 +37,25 @@ DO NOT
 
 FIND WHAT HAPPENED
 Logs and actions in the app. An error shows a support number; search it in the App log tab.
+
+THE MASTER'S TRADE FILES
+The Master light at the top is green while the files are read.
+  Red, folder not reachable    look at the network drive and the dealer software; the app tries every second and then reads
+                               everything it missed
+  Yellow, line not read        Master source > Lines not read: look at the trade in the dealer software, then Mark as seen
+  Yellow, file written again   Compare shows both counts; ask the dealer which one is right before choosing
+  Yellow, no file yet          from 09:30 on a trading day: the dealer software does not write its file yet
+The app never writes to these files.
+
+XTS LOG INS, PRICES AND THE CONTRACT LIST
+Keys are typed only into the app (Accounts, Market Data) and are kept in the Windows Credential Manager. Use keys that no other
+program uses: XTS allows one session for each key.
+  Red, key used by another program   close the other program, then press Log in. The app does not do it by itself, or the two
+                                     programs would throw each other out again and again
+  Red, key refused                   the broker's words are shown; type the new key under Change
+  Yellow, server not reachable       the app tries again every 30 seconds
+  No contract list today             Instruments shows why; the app tries again every 2 minutes, or press Load again. Until it
+                                     is there nothing is sized
+  A master contract not in the list  it is shown in yellow and is not mirrored
+  Prices are Old                     the price connection is down; the app connects again by itself. Red after three endings
+                                     in 10 minutes: another program uses the key

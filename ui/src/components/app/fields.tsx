@@ -1,6 +1,7 @@
 // The fields of every form: the label above, what is wrong and the hint below, 36 px high.
 import { useId, useState, type ComponentProps, type ReactNode, type Ref } from 'react'
 import { EyeIcon, EyeOffIcon } from 'lucide-react'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
@@ -56,6 +57,92 @@ export function TextField({ label, value, onChange, hint, error, end, ...input }
   )
 }
 
+/** One of a few choices in a form where cards would take too much room. */
+export function SelectField<T extends string>({
+  label,
+  value,
+  onChange,
+  choices,
+  error,
+  disabled,
+}: {
+  label: string
+  value: T
+  onChange: (value: T) => void
+  choices: { value: T; words: string }[]
+  error?: string
+  disabled?: boolean
+}) {
+  const id = useId()
+  return (
+    <Field className="gap-[5px]" data-invalid={error ? true : undefined}>
+      <FieldLabel htmlFor={id} className="text-foreground">
+        {label}
+      </FieldLabel>
+      <select
+        id={id}
+        value={value}
+        disabled={disabled}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
+        onChange={(e) => onChange(e.target.value as T)}
+        className="h-9 w-full rounded-md border border-input bg-card px-2 text-xs text-foreground disabled:opacity-60 aria-invalid:border-destructive"
+      >
+        {choices.map((c) => (
+          <option key={c.value} value={c.value}>
+            {c.words}
+          </option>
+        ))}
+      </select>
+      {error && (
+        <FieldError id={`${id}-error`} className="text-2xs">
+          {error}
+        </FieldError>
+      )}
+    </Field>
+  )
+}
+
+export function Tick({ words, checked, onChange, disabled }: { words: string; checked: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {
+  const id = useId()
+  return (
+    <label htmlFor={id} className="inline-flex min-h-7 items-center gap-[7px] has-data-disabled:opacity-60">
+      <Checkbox id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} />
+      {words}
+    </label>
+  )
+}
+
+/** Some of a few choices in one line, in the order of the list. */
+export function TickRow<T extends string>({
+  legend,
+  value,
+  onChange,
+  choices,
+  error,
+}: {
+  legend: string
+  value: T[]
+  onChange: (value: T[]) => void
+  choices: { value: T; words: string }[]
+  error?: string
+}) {
+  const flip = (one: T, on: boolean) => onChange(choices.map((c) => c.value).filter((v) => (v === one ? on : value.includes(v))))
+  return (
+    <FieldSet className="gap-0">
+      <FieldLegend variant="label" className="mb-[5px]">
+        {legend}
+      </FieldLegend>
+      <div className="flex flex-wrap gap-x-3.5 gap-y-0.5">
+        {choices.map((c) => (
+          <Tick key={c.value} words={c.words} checked={value.includes(c.value)} onChange={(on) => flip(c.value, on)} />
+        ))}
+      </div>
+      {error && <FieldError className="text-2xs">{error}</FieldError>}
+    </FieldSet>
+  )
+}
+
 export function PasswordField(props: Omit<Props, 'end' | 'type'>) {
   const [shown, setShown] = useState(false)
   return (
@@ -78,19 +165,22 @@ export function ChoiceCards<T extends string>({
   onChange,
   choices,
   disabled,
+  beside,
 }: {
   legend: string
   value: T | null
   onChange: (value: T) => void
   choices: { value: T; words: string; about?: string }[]
   disabled?: boolean
+  /** Two choices next to each other that need no heading. */
+  beside?: boolean
 }) {
   return (
     <FieldSet className="gap-0" disabled={disabled}>
-      <FieldLegend variant="label" className="mb-[5px]">
+      <FieldLegend variant="label" className={beside ? 'sr-only' : 'mb-[5px]'}>
         {legend}
       </FieldLegend>
-      <RadioGroup value={value} onValueChange={(v) => onChange(v as T)} disabled={disabled} className="gap-1.5" aria-label={legend}>
+      <RadioGroup value={value} onValueChange={(v) => onChange(v as T)} disabled={disabled} className={beside ? 'grid-cols-2 gap-3' : 'gap-1.5'} aria-label={legend}>
         {choices.map((c) => (
           <label
             key={c.value}

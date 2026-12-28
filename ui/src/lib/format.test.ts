@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { count, fmtClock, fmtDate, fmtDayTime, fmtPickedDay, fmtTimeMs, istDay, toMs } from './format'
+import { capital, count, fmtClock, fmtDate, fmtDayTime, fmtPickedDay, fmtTimeMs, istDay, price, signed, toMs } from './format'
 
 const AT = '2026-12-28T05:20:31.204987Z'
 
@@ -30,4 +30,10 @@ it('names a picked day', () => {
 it('counts in words', () => {
   expect(count(1, 'user')).toBe('1 user')
   expect(count(123456, 'action')).toBe('1,23,456 actions')
+})
+
+it('writes prices from the exact number and positions with their sign', () => {
+  expect(['84.35', '25948.20', '1482.3', '12345678', '0.05'].map(price)).toEqual(['84.35', '25,948.20', '1,482.3', '1,23,45,678', '0.05'])
+  expect([1250, -65, 0, 123456].map(signed)).toEqual(['+1,250', '−65', '0', '+1,23,456'])
+  expect(capital('not set up')).toBe('Not set up')
 })

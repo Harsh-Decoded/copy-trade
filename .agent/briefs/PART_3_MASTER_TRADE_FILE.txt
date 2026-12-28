@@ -1,0 +1,41 @@
+PART 3 (MASTER TRADE FILE): FEATURE BRIEF AND VERDICT
+Doc for Smit: https://claude.ai/artifact/BFPxTbhaSoW4VFzdD4eXcA
+Pictures (12): https://claude.ai/artifact/CJTtZKugdDkx3YGxyktmiR
+STATUS: APPROVED by Smit 2026-12-28 15:00 UTC, with the daily contract list moved to part 4. Rules 1 and 14 were changed
+on Smit's word of 16:48 UTC (decision 0027).
+
+VERDICT: ASK    RISK LEVEL: R3 (the master's trades decide every later order). Nothing can be sent.
+TECHNICAL IMPACT: reading rules as pure code in crates/domain; reading, storing and commands in crates/engine; one
+migration (sources, trades, lines not read); page Master source; one small library for the folder window
+(tauri-plugin-dialog). File layouts are private: made-up files only in this repository.
+
+THE RULES (the code and the tests name these numbers)
+Reading
+ 1. Today's file of each segment that is on is read five times a second. Only read, never written to or locked.
+ 2. Only complete lines count; a half last line waits.
+ 3. Each trade counts once: after a restart, a lost connection, and when it stands in the XTS and in the GETS file.
+ 4. Only the master's account code counts; XTS and GETS each have their own. Others are a number, not stored.
+ 5. Only normal trades count; a master line with another state is reported.
+ 6. A line that cannot be read is listed with the reason; the light is yellow until a person marks it as seen.
+ 7. A line of another date than the file's day is reported, not counted (GETS names carry no year).
+Positions
+ 8. Position = from earlier days + bought - sold, for each contract.
+ 9. "Count from" gives the first day to read; days missed while the app was off are read at the start.
+10. An expired contract leaves on the next trading day.
+11. F&O counts as NRML, cash as CNC: the files do not say.
+When something is wrong
+12. Folder not reachable: red at once, tried every second, then everything missed is read.
+13. No file on a trading day: "No file yet", a yellow warning from 09:30 IST; none expected on exchange holidays.
+14. File written again: goes on at once when no known trade is missing. Otherwise it gets 10 seconds without a change to
+    be complete, then it is counted again. Same positions: goes on. Different: a person chooses; that file waits.
+Changing it
+15. Folder, code and columns are saved only after a test read with at least one readable line.
+16. Change master only while mirroring is stopped and no client holds a position; old trades stay in the records.
+17. Every change, test read and decision is in the record of actions.
+
+RIGHTS: see = all; test read of saved files, mark as seen, decide after a rewrite = Daily work and Everything; set up,
+switch, folder, code, columns, change master = Everything.
+CHANGE TO THE PLAN, ASKED: the daily contract list (5.6) moves to part 4, because XTS gives it only to a logged-in
+Market Data key.
+NOT IN THIS PART: BSE cash of XTS (no sample, part 9), an XTS account as master (part 8), orders (5, 6), comparing with
+the broker (7).

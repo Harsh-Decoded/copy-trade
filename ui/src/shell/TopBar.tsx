@@ -1,4 +1,5 @@
-import { ChevronDownIcon, CircleCheckIcon, CircleMinusIcon, CircleXIcon, InfoIcon, KeyRoundIcon, LogOutIcon, SunIcon } from 'lucide-react'
+import { ChevronDownIcon, CircleCheckIcon, CircleMinusIcon, CircleXIcon, InfoIcon, KeyRoundIcon, LogOutIcon, SunIcon, TriangleAlertIcon } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
 import { ModeBadge } from '@/components/app/badges'
 import {
   DropdownMenu,
@@ -15,14 +16,16 @@ import {
 import { COLOURS } from '@/lib/colours'
 import { engine } from '@/lib/engine/api'
 import { useCanSave, useDatabase, useMe } from '@/lib/engine/live'
+import { accountsQuery, marketDataQuery, masterQuery } from '@/lib/engine/queries'
 import type { Colours } from '@/lib/engine/types'
-import { initials, rightWords } from '@/lib/engine/words'
+import { initials, rightWords, xtsLight } from '@/lib/engine/words'
 import { toastFailure } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import type { OpenDialog } from './Frame'
 
 const LIGHT = {
   ok: { Icon: CircleCheckIcon, colour: 'text-success' },
+  warn: { Icon: TriangleAlertIcon, colour: 'text-warning' },
   bad: { Icon: CircleXIcon, colour: 'text-destructive' },
   none: { Icon: CircleMinusIcon, colour: 'text-muted-foreground' },
 }
@@ -96,12 +99,14 @@ function YourMenu({ onOpen }: { onOpen: (dialog: OpenDialog) => void }) {
 export function TopBar({ onOpen }: { onOpen: (dialog: OpenDialog) => void }) {
   const database = useDatabase()
   const up = database?.state === 'up'
+  const master = useQuery(masterQuery).data
+  const xts = xtsLight(useQuery(accountsQuery).data, useQuery(marketDataQuery).data)
   return (
     <header className="flex min-h-11 flex-wrap items-center gap-x-2.5 gap-y-1.5 pr-2.5 pl-1">
-      <span className="text-2xs text-muted-foreground">No master set yet</span>
+      <span className="text-2xs text-muted-foreground">{master?.title ?? 'No master set yet'}</span>
       <div className="ml-auto flex flex-wrap items-center gap-x-2 gap-y-1">
-        <Light name="Master" state="none" words="not set up" />
-        <Light name="XTS" state="none" words="not set up" />
+        <Light name="Master" state={master?.light.light ?? 'none'} words={master?.light.words ?? 'not known'} />
+        <Light name="XTS" state={xts.light} words={xts.words} />
         <Light name="Database" state={up ? 'ok' : 'bad'} words={up ? 'up' : 'stopped'} />
         <ModeBadge />
         <span className="h-5 w-px bg-border" />

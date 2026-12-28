@@ -2,13 +2,17 @@ OPEN QUESTIONS
 Updated: 2026-12-28
 Q-ID | ASKED | QUESTION | OPTIONS (recommended first) | STATUS | ANSWER | ANSWERED | DECISION
 
-Q-1 | 2026-12-28 | Make the repository private (its owner only) | make it private | open; blocks part 2 | after the installer draft | 2026-12-28 | 0023
-Q-2 | 2026-12-28 | One full day of trade files (XTS Symphony and GETS) for each segment | - | open, before part 3 | - | - | -
-Q-3 | 2026-12-28 | Is "GETS (Non-Colo)" the client's online backup folder of GETS? | yes, assumed | open, before part 3 | - | - | -
+Q-1 | 2026-12-28 | Make the repository private (its owner only) | make it private | answered | public on purpose, without private data | 2026-12-28 | 0031
+Q-2 | 2026-12-28 | One full day of trade files (XTS Symphony and GETS) for each segment | - | open, before the last check of part 3 | - | - | -
+Q-3 | 2026-12-28 | Is "GETS (Non-Colo)" the client's online backup folder of GETS? | yes, assumed | open, before the last check of part 3 | - | - | -
 Q-4 | 2026-12-28 | How soon does GETS write a trade into its file? | the app measures it in TEST | open, part 5 | - | - | -
 Q-5 | 2026-12-28 | XTS keys for this app, typed by Smit into the app | - | open, before part 4 | - | - | 0005
-Q-6 | 2026-12-28 | Broker: does Place Order count lots or units, in F&O and in cash? | - | open, before part 6 | - | - | -
-Q-7 | 2026-12-28 | Broker: must a fixed internet address be registered, is an algo ID needed? | - | open, before part 6 | - | - | -
-Q-8 | 2026-12-28 | Broker or compliance: may one program trade for all these accounts? | - | open, before part 6 | - | - | -
-Q-9 | 2026-12-28 | Broker: when are intraday (MIS) positions closed, per segment? | - | open, before part 6 | - | - | -
+Q-6 | 2026-12-28 | Broker: does Place Order count lots or units, in F&O and in cash? | lots (the first live order is quantity 1) | answered by Smit, not yet proven at the broker | Smit: "Order quantity is in lot for placing order". The other app's records (its Q-24) lean to units: the broker's order book, trade book and positions count units. The first live order of quantity 1 shows it: a server that counts units refuses it | 2026-12-28 | 0024
+Q-7 | 2026-12-28 | Broker: must a fixed internet address be registered, is an algo ID needed? | - | open for the broker, before part 6 | Smit, for the other app (its Q-1): "Not needed both I think". NSE: up to 10 orders a second the broker adds a general algo ID itself, so none in the app's orders is likely right; a fixed address registered with the broker is mandatory for clients' API orders (NSE/INVG/67858, since 2026-04-01), so the broker must confirm this one | - | -
+Q-8 | 2026-12-28 | Broker or compliance: may one program trade for all these accounts? | - | open, before part 6 | looked for in the other app's records on Smit's word: nothing there; it trades one account for each key (its K-25) | - | -
+Q-9 | 2026-12-28 | Broker: when are intraday (MIS) positions closed, per segment? | 15:14 until answered, as the Python program | open, before part 6 | looked for in the other app's records on Smit's word: nothing there; it trades NRML. NSE F&O trades until 15:45 since 2026-12-07 (its K-77) | - | -
 Q-10 | 2026-12-28 | Are the two small choices made while building fine: fs4 (0021) and the licences for named packages (0022)? | yes | open | - | - | 0021, 0022
+Q-11 | 2026-12-28 | Approve parts 2 to 10 one at a time, or a standing approval for some? | one short approval for each part | answered | one short approval for each part (card) | 2026-12-28 | -
+Q-12 | 2026-12-28 | Is the brief of part 2 (mirroring rules) approved? | yes | answered | yes (card, 14:37 UTC) | 2026-12-28 | -
+Q-13 | 2026-12-28 | Is the brief of part 3 (master trade file) approved, with the daily contract list moved to part 4? | yes; yes with the list in part 3; change something | answered | yes, the list moves to part 4 (card, 15:00 UTC) | 2026-12-28 | -
+Q-14 | 2026-12-28 | Is the brief of part 4 (accounts) approved? | yes | answered | yes, as written | 2026-12-28 | brief

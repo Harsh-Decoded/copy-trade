@@ -18,15 +18,16 @@ B.1 Always R3 and always asked: log ins, rights and sessions; the record of acti
     installer, update and database changes; keys and key store.
 B.2 A number or rule that the plan or a brief sets is a business decision. Never "fix" one; ask.
 B.3 A case that neither describes: ask, and propose the safe option (send nothing, keep the state, tell a person).
-B.4 Every part starts with its own brief and pictures, approved by Smit, before code.
+B.4 Every part starts with its own brief. Since 2026-12-28 it is not approved first: the recommended option is built and each
+    choice is written in the brief (decision 0032). What reaches a real broker account still waits for Smit.
 B.5 Visual fixes that bring a screen back to its approved picture, wording of logs, tests and papers need no question.
 
 C. HARD LIMITS
 C.1 Never send, change or cancel a real order from code under development, tests or scripts. Use the pretend XTS.
 C.2 No keys, passwords, client account codes, broker server addresses or real trade rows in this repository, in papers,
     in logs or in chat. Smit types keys into the app.
-C.3 From part 2 on, nothing is pushed while the repository is public (decision 0023). Commit, push and release only on
-    Smit's word.
+C.3 The repository is public on purpose (decision 0031). Before every push, search the change for private code, keys, codes,
+    addresses, real trade rows and names. Releases only on Smit's word.
 C.4 Code, designs and names of other vendors' apps are never used.
 
 D. RULES THE CODE ENFORCES

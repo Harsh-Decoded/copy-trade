@@ -1,0 +1,601 @@
+client times 0.5 down 1 300 100 fo NRML -
+SELL:2600:1 0.5 yes taken => -65o,-65o,-65o,-65o - -260 -260
+BUY:2600:2 0.5 yes taken => 65c,65c,65c,65c - 0 0
+BUY:65:3,BUY:650:4 0.5 yes taken => 65o,65o,65o,65o - 260 260
+SELL:65:5 0.5 yes taken => - - 260 260
+SELL:650:5,BUY:325:6 0.5 yes taken => -65c,-65c - 130 130
+BUY:65:7 0.5 yes taken => 65o - 195 195
+SELL:390:8,BUY:325:9,BUY:65:10 0.5 yes taken => - - 195 195
+client times 1 down 0 1000 0 fo NRML -
+SELL:650:1 1 yes taken => -650o - -650 -650
+SELL:65:2 1 yes taken => -65o - -715 -715
+BUY:715:3 1 yes taken => 715c - 0 0
+BUY:650:3,BUY:2600:4 1 yes taken => 975o - 975 975
+BUY:325:5,SELL:7150:6 1 yes taken => -975c,-975o - -975 -975
+SELL:650:6,SELL:65:7,SELL:65:8 1 yes taken => - - -975 -975
+BUY:4355:9,BUY:65:10,BUY:2600:11 1 yes taken => 975c,975o - 975 975
+SELL:2665:12 0.5 yes taken => -975c - 0 0
+BUY:195:13 0.5 yes taken => 65o - 65 65
+BUY:325:14 0.5 yes taken => 195o - 260 260
+SELL:1040:15 0.5 yes taken => -260c,-260o - -260 -260
+client fixed 1 nearest 0 0 0 cash MIS -
+BUY:7:1 - only_close refused => - entry:1 0 0
+BUY:280:2 - paused taken => - - 0 0
+SELL:574:3 - only_close taken => - entry:-1 0 0
+SELL:21:3,BUY:308:4 - yes taken => - - 0 0
+BUY:7:5,SELL:7:6,BUY:14:7 - yes taken => 1o - 1 1
+SELL:280:8 - only_close taken => -1c entry:-1 0 0
+SELL:7:8,BUY:21:9 - yes taken => - - 0 0
+BUY:252:10 - yes taken => - - 0 0
+SELL:14:11 - yes refused => -1o - 0 0
+SELL:7:12 - yes taken => - - 0 0
+BUY:21:13 - yes taken => - - 0 0
+BUY:280:14,SELL:14:15,SELL:266:16 - yes refused => - - 0 0
+client times 2 down 0 0 0 fo NRML -
+BUY:195:1,SELL:195:2 2 yes taken => - - 0 0
+SELL:2600:3 2 paused refused => - - 0 0
+SELL:65:3 2 yes taken => - - 0 0
+BUY:2665:4 2 yes taken => - - 0 0
+BUY:65:4,SELL:2600:5,BUY:2535:6 2 yes taken => - - 0 0
+BUY:650:7 2 only_close taken => - entry:1300 0 0
+SELL:650:8,SELL:130:9 2 only_close taken => - entry:-260 0 0
+BUY:130:10,SELL:65:11 2 yes taken => -130o - -130 -130
+BUY:130:12 2 yes taken => 130c,130o - 130 130
+SELL:195:13 2 yes taken => -130c,-260o - -260 -260
+client fixed 1 down 1 0 0 fo NRML -
+BUY:2600:1 - yes refused => 65o - 0 0
+SELL:5200:2 - yes taken => -65o - -65 -65
+BUY:65:3 - yes taken => 65c - 0 0
+BUY:325:3,BUY:2210:4,SELL:130:5 - only_close taken => - entry:-65 0 0
+BUY:130:6,BUY:65:6 - yes taken => 65o - 65 65
+SELL:130:7,SELL:130:8,BUY:65:9 - yes taken => -65c,-65o - -65 -65
+BUY:130:9,SELL:65:10 - paused taken => - - -65 -65
+SELL:650:10,BUY:715:11 - yes taken => 65c - 0 0
+SELL:65:12,BUY:65:13,SELL:650:14 - yes taken => -65o - -65 -65
+BUY:195:15,BUY:455:15,BUY:130:16 - yes taken => 65c,65o - 65 65
+SELL:130:17,BUY:65:18,SELL:65:19 - paused taken => - left:-65 0 0
+SELL:130:19,SELL:195:20,BUY:650:21 - yes taken => 65o - 65 65
+client times 0.5 down 0 0 100 fo NRML -
+BUY:65:1,SELL:65:2 0.5 yes taken => - - 0 0
+BUY:195:3 0.5 yes taken => 65o - 65 65
+SELL:195:4,SELL:195:5,SELL:2600:6 0.5 yes taken => -65c,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o - -1365 -1365
+BUY:2795:7,BUY:195:8,SELL:195:9 0.5 yes taken => 65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c - 0 0
+client times 0.5 nearest 1 300 0 fo NRML -
+SELL:195:1 0.5 yes taken => -130o - -130 -130
+BUY:195:2,BUY:65:2,BUY:65:3 0.5 yes taken => 130c,65o - 65 65
+SELL:130:4 0.5 yes taken => -65c - 0 0
+SELL:650:5 0.5 paused taken => - - 0 0
+BUY:650:6 0.5 paused refused => - - 0 0
+BUY:650:7,SELL:65:8 0.5 yes taken => 260o - 260 260
+SELL:585:9,SELL:65:10 0.5 yes taken => -260c,-65o - -65 -65
+SELL:325:11 0.5 yes taken => -130o - -195 -195
+SELL:65:11 0.5 yes taken => -65o - -260 -260
+client fixed 2 nearest 1 0 100 fo NRML -
+BUY:65:1,BUY:195:2 - yes refused => 65o,65o,65o,65o - 0 0
+SELL:260:3,BUY:2600:4 - yes taken => 65o,65o - 130 130
+SELL:2600:5,BUY:65:6,BUY:650:6 - yes taken => - - 130 130
+SELL:65:7 - yes taken => -65c,-65c - 0 0
+BUY:325:8 - yes taken => 65o,65o - 130 130
+BUY:130:9 - yes taken => 65o,65o - 260 260
+SELL:1105:10 - paused taken => - left:-260 0 0
+client times 1 nearest 0 0 0 fo NRML -
+BUY:65:1 1 yes taken => 65o - 65 65
+BUY:65:1 1 paused taken => - - 65 65
+SELL:130:2 1 yes taken => -65c - 0 0
+BUY:2600:3 1 yes taken => 1755o,845o - 2600 2600
+BUY:650:3 2 yes taken => 1755o,1755o,390o - 6500 6500
+BUY:65:4 2 paused taken => - - 6500 6500
+BUY:325:5 2 yes taken => - - 6500 6500
+SELL:3640:6,SELL:325:7,BUY:325:8 2 only_close taken => -1755c,-1755c,-1755c,-1235c - 0 0
+SELL:195:9,BUY:390:10,BUY:195:11 2 yes refused => 780o - 0 0
+SELL:390:12,SELL:195:13 2 yes taken => -390o - -390 -390
+BUY:195:14 2 yes taken => 390c - 0 0
+BUY:65:15 2 yes taken => 130o - 130 130
+client fixed 1 nearest 1 1000 100 fo NRML -
+BUY:195:1 - only_close taken => - entry:65 0 0
+SELL:390:2 - yes taken => -65o - -65 -65
+BUY:2600:3 - yes taken => 65c,65o - 65 65
+SELL:650:4,SELL:2600:4,SELL:325:5 - yes taken => -65c,-65o,-65o - -130 -130
+BUY:1170:6,SELL:650:7,BUY:1300:8 - only_close taken => 65c,65c entry:65 0 0
+SELL:2600:9,BUY:650:10 - only_close taken => - - 0 0
+SELL:325:11,BUY:1625:12 - yes refused => - - 0 0
+BUY:2600:13,BUY:325:13,SELL:650:14 - yes taken => - - 0 0
+SELL:4550:15 - yes taken => -65o - -65 -65
+client fixed 1 down 1 0 0 cash MIS -
+BUY:280:1,SELL:21:2 - only_close taken => - - 0 0
+SELL:259:3 - yes taken => - - 0 0
+BUY:14:4,BUY:70:5 - yes taken => 2o - 2 2
+BUY:21:6 - yes taken => 1o - 3 3
+client times 2 nearest 1 0 650 fo NRML -
+SELL:65:1,BUY:65:2 2 yes taken => - - 0 0
+SELL:195:3 2 yes taken => -390o - -390 -390
+SELL:650:3,BUY:650:4,BUY:650:5 1 paused taken => - left:390 0 0
+SELL:455:6 1 only_close taken => - - 0 0
+SELL:650:7,SELL:130:8,BUY:780:9 1 yes taken => - - 0 0
+SELL:650:10 1 only_close taken => - entry:-650 0 0
+BUY:650:11 1 yes taken => - - 0 0
+BUY:2600:12,SELL:2600:13 1 yes taken => - - 0 0
+client fixed 3 nearest 0 0 650 fo NRML -
+SELL:65:1,BUY:650:2,SELL:195:3 - yes taken => - - 0 0
+SELL:390:4 - yes taken => - - 0 0
+SELL:325:4,BUY:650:5 - yes refused => 195o - 0 0
+BUY:65:6,SELL:325:7,BUY:65:8 - yes taken => - - 0 0
+SELL:260:9 - yes taken => -195o - -195 -195
+BUY:260:10 - yes taken => 195c,195o - 195 195
+SELL:130:11,BUY:325:12,SELL:650:13 - yes taken => -195c,-195o - -195 -195
+SELL:130:14,SELL:130:15,SELL:325:16 - yes taken => -585o - -780 -780
+BUY:910:17,SELL:650:18,SELL:65:19 - yes taken => 390c - -390 -390
+BUY:715:20 - yes refused => 390c left:390 0 0
+SELL:325:21,SELL:2600:22 - yes taken => -390o - -390 -390
+BUY:5850:23 - yes taken => 390c,195o - 195 195
+BUY:65:23 - yes taken => - - 195 195
+client times 0.5 down 0 1000 0 fo NRML -
+BUY:2600:1,BUY:130:2 0.5 yes taken => 975o - 975 975
+BUY:65:3,BUY:130:4,SELL:650:5 0.5 yes taken => - - 975 975
+SELL:2600:6 0.5 yes taken => -975c,-130o - -130 -130
+SELL:195:6,SELL:2600:6,BUY:650:7 2 yes taken => -845o - -975 -975
+BUY:2470:8,BUY:65:8,BUY:65:9 2 yes taken => 975c,260o - 260 260
+SELL:260:10 2 yes taken => -260c,-260o - -260 -260
+SELL:65:10,BUY:195:11,BUY:325:12 2 yes refused => 260c,650o left:260 0 0
+SELL:65:13 2 yes taken => - - 0 0
+SELL:325:14 2 yes refused => -130o - 0 0
+BUY:65:15 2 yes taken => - - 0 0
+client fixed 2 down 1 1000 650 cash MIS CNC
+BUY:21:1,SELL:280:2,BUY:518:3 - yes taken => 2o - 2 2
+SELL:21:4 - yes taken => -2c - 0 0
+SELL:238:5 - paused taken => - - 0 0
+SELL:35:5 - yes taken => - - 0 0
+BUY:70:6 - yes taken => 2o - 2 2
+SELL:7:7,SELL:14:7,SELL:7:8 - yes refused => -2c left:-2 0 0
+SELL:35:9 - yes taken => - - 0 0
+BUY:7:10 - yes refused => - - 0 0
+client fixed 3 nearest 0 0 0 fo NRML -
+SELL:2600:1,BUY:195:2 - yes taken => - - 0 0
+SELL:130:3,BUY:2535:4 - only_close taken => - - 0 0
+BUY:65:5 - yes taken => 195o - 195 195
+SELL:325:6 - yes taken => -195c,-195o - -195 -195
+SELL:650:7 - yes taken => -195o - -390 -390
+BUY:910:8 - yes taken => 390c - 0 0
+client times 2.75 nearest 0 1000 650 fo NRML -
+SELL:65:1 2.75 yes refused => -195o - 0 0
+BUY:130:2,BUY:2600:3 2.75 yes taken => 650o,325o - 975 975
+SELL:130:4,SELL:2535:5 2.75 yes taken => -650c,-325c - 0 0
+BUY:325:6 2.75 paused taken => - - 0 0
+BUY:65:6 2.75 yes taken => - - 0 0
+SELL:780:7,SELL:2600:8,BUY:2990:9 2.75 yes taken => - - 0 0
+BUY:650:9,SELL:325:10,SELL:325:10 2.75 paused taken => - - 0 0
+SELL:325:10,SELL:650:11 2.75 yes taken => -650o,-325o - -975 -975
+SELL:2600:12,BUY:3575:13,BUY:2600:14 2.75 yes taken => 650c,325c,650o,325o - 975 975
+SELL:650:15,SELL:650:16,SELL:1300:17 2.75 yes taken => -650c,-325c - 0 0
+client times 2 down 0 1000 100 fo NRML -
+BUY:2600:1,SELL:2600:2,BUY:195:3 2 only_close taken => - entry:390 0 0
+SELL:325:4,BUY:260:5,SELL:130:6 2 paused taken => - - 0 0
+BUY:195:7,SELL:195:8,SELL:325:8 2 yes taken => -65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o - -650 -650
+BUY:325:9 2 paused taken => - left:650 0 0
+BUY:195:10,SELL:325:11 2 yes taken => -65o,-65o,-65o,-65o - -260 -260
+SELL:2600:11,SELL:2600:12 2 yes taken => -65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o - -975 -975
+BUY:65:13,BUY:5265:13,SELL:130:14 2 yes refused => 65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c left:65,left:65,left:65,left:65,left:65,left:65,left:65,left:65,left:65,left:65,left:65 -260 -260
+client times 2 down 0 0 0 fo NRML -
+BUY:65:1 2 yes taken => 130o - 130 130
+SELL:65:2,BUY:2600:3,SELL:5200:4 2 only_close taken => -130c entry:-5200 0 0
+BUY:2600:5 2 yes taken => - - 0 0
+SELL:195:6 2 yes taken => -390o - -390 -390
+SELL:195:7 2 only_close taken => - entry:-390 -390 -390
+SELL:195:8,SELL:65:8 2 paused taken => - - -390 -390
+SELL:195:9,BUY:845:10 2 yes taken => 390c - 0 0
+SELL:195:11 2 paused taken => - - 0 0
+BUY:65:12,BUY:130:13 2 yes taken => - - 0 0
+BUY:130:14 2 yes taken => 260o - 260 260
+client fixed 3 nearest 1 1000 0 fo NRML -
+BUY:130:1,SELL:130:2,SELL:65:3 - yes taken => -195o - -195 -195
+SELL:195:3,BUY:260:4 - yes taken => 195c - 0 0
+SELL:325:5,SELL:650:6,SELL:650:7 - paused taken => - - 0 0
+BUY:130:8 - yes taken => - - 0 0
+SELL:650:9 - yes taken => - - 0 0
+SELL:195:10 - yes taken => - - 0 0
+client fixed 2 down 1 0 0 fo NRML -
+BUY:650:1,BUY:65:2 - paused taken => - - 0 0
+BUY:2600:3,SELL:2600:4 - yes taken => - - 0 0
+SELL:2600:5,SELL:65:5,BUY:1950:6 - yes taken => - - 0 0
+BUY:65:7,SELL:130:8 - yes taken => -130o - -130 -130
+SELL:195:9 - only_close refused => - entry:-130 -130 -130
+BUY:260:10 - yes taken => 130c - 0 0
+SELL:650:11,BUY:65:12 - yes taken => - - 0 0
+BUY:325:13 - paused taken => - - 0 0
+SELL:195:14 - yes taken => - - 0 0
+BUY:455:15,SELL:130:16,BUY:325:17 - yes taken => 130o - 130 130
+SELL:650:18 - only_close taken => -130c entry:-130 0 0
+client times 0.5 down 0 1000 0 cash CNC -
+SELL:280:1 0.5 yes taken => - - 0 0
+SELL:280:2,BUY:280:3 0.5 yes taken => 140o - 140 140
+SELL:35:4 0.5 yes refused => -18c left:-18 122 122
+SELL:245:4,BUY:7:5,SELL:35:6 0.5 only_close taken => -122c - 0 0
+SELL:21:7,SELL:280:7,SELL:21:7 0.5 yes refused => - - 0 0
+BUY:280:8 0.5 only_close taken => - entry:140 0 0
+BUY:70:9 0.5 yes refused => - - 0 0
+SELL:700:10 0.5 yes taken => - - 0 0
+SELL:14:11,SELL:21:11 0.5 yes taken => - - 0 0
+BUY:7:12,BUY:7:13,SELL:14:14 0.5 yes taken => - - 0 0
+BUY:7:15,BUY:70:15 0.5 yes taken => 38o - 38 38
+BUY:7:16,SELL:84:17,BUY:70:18 0.5 paused taken => - left:-3 35 35
+SELL:70:19,BUY:14:20 0.5 yes taken => -28c - 7 7
+SELL:21:21,BUY:35:22 0.5 yes taken => 10o - 17 17
+client times 1.5 down 0 0 650 fo NRML -
+SELL:65:1,BUY:130:2,SELL:65:3 1.5 yes taken => - - 0 0
+BUY:65:4,SELL:2600:5,BUY:65:6 1.5 yes taken => -650o,-650o,-650o,-650o,-650o,-455o - -3705 -3705
+SELL:195:7,SELL:325:8,SELL:65:8 2 yes taken => -650o,-650o,-650o,-455o - -6110 -6110
+SELL:2600:9,SELL:2600:9,BUY:16510:10 2 yes taken => 650c,650c,650c,650c,650c,650c,650c,650c,650c,260c,650o,650o,650o,650o,650o,650o,650o,650o,650o,650o,650o,650o,650o,650o,650o,650o,650o,650o,650o,650o,650o,650o,650o,650o,650o,260o - 16510 16510
+SELL:65:11,SELL:325:12 2 yes taken => -650c,-130c - 15730 15730
+BUY:65:13,BUY:2600:13 2 yes taken => 650o,650o,650o,650o,650o,650o,650o,650o,130o - 21060 21060
+SELL:65:14,BUY:195:15,BUY:2600:15 2 yes taken => 650o,650o,650o,650o,650o,650o,650o,650o,260o - 26520 26520
+SELL:13260:16 2 yes taken => -650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-650c,-520c - 0 0
+BUY:325:17 2 yes taken => 650o - 650 650
+BUY:2600:18,SELL:5850:19,BUY:325:20 2 yes taken => -650c,-650o,-650o,-650o,-650o,-650o,-650o,-650o,-650o - -5200 -5200
+client times 2 nearest 1 1000 0 cash CNC -
+BUY:7:1 2 yes taken => 14o - 14 14
+BUY:280:1 2 yes taken => 560o - 574 574
+BUY:7:2 2 yes taken => 14o - 588 588
+SELL:7:3,SELL:287:4,BUY:70:5 2 yes taken => -448c - 140 140
+BUY:21:5,SELL:35:6,BUY:14:7 2 yes taken => - - 140 140
+SELL:140:8,SELL:7:9 2 yes refused => -140c left:-140 0 0
+SELL:14:10,BUY:70:11 2 yes taken => 140o - 140 140
+SELL:70:12 2 yes taken => -140c - 0 0
+client fixed 2 down 1 300 100 fo NRML -
+SELL:325:1,SELL:65:2,SELL:325:3 - yes taken => -65o,-65o,-65o,-65o - -260 -260
+BUY:715:4,BUY:650:5 - yes taken => 65c,65c,65c,65c,65o,65o - 130 130
+SELL:650:6 - paused taken => - left:-130 0 0
+BUY:325:7,SELL:65:8 - yes taken => - - 0 0
+SELL:260:8 - yes refused => - - 0 0
+BUY:195:9,SELL:195:10 - yes taken => - - 0 0
+SELL:325:11 - yes taken => -65o,-65o - -130 -130
+SELL:130:12,BUY:455:13,BUY:130:14 - yes refused => 65c,65c,65o,65o left:65,left:65 0 0
+BUY:130:15,SELL:520:16,SELL:65:17 - yes refused => -65o,-65o,-65o,-65o - 0 0
+BUY:65:18,BUY:260:19,BUY:650:19 - only_close taken => - entry:130 0 0
+BUY:65:19,SELL:1430:20,BUY:715:21 - yes taken => - - 0 0
+client fixed 3 nearest 0 0 0 fo NRML -
+SELL:65:1,SELL:2600:1,SELL:65:1 - yes taken => -195o - -195 -195
+SELL:195:1 - yes taken => - - -195 -195
+BUY:325:2 - paused taken => - left:195 0 0
+SELL:130:3,BUY:5460:4 - yes taken => 195o - 195 195
+BUY:130:5,BUY:325:6,SELL:3185:7 - yes taken => -195c - 0 0
+BUY:650:8,SELL:325:9 - yes taken => - - 0 0
+SELL:2600:10 - yes taken => -195o - -195 -195
+BUY:2275:11 - yes taken => 195c - 0 0
+BUY:130:12 - yes taken => 195o - 195 195
+client times 0.25 down 0 0 650 fo NRML -
+SELL:65:1 0.25 yes taken => - - 0 0
+BUY:130:2,SELL:65:3 0.25 yes taken => - - 0 0
+SELL:65:3,BUY:130:4,SELL:130:5 0.25 yes refused => - - 0 0
+BUY:65:6,BUY:650:7,SELL:650:8 0.25 yes taken => - - 0 0
+SELL:2600:8,SELL:65:8,BUY:130:9 0.25 yes taken => -585o - -585 -585
+BUY:5070:9 0.25 yes taken => 585c,585o - 585 585
+SELL:5070:10 0.25 yes taken => -585c,-585o - -585 -585
+BUY:2535:11 0.25 yes taken => 585c - 0 0
+BUY:325:12 0.25 yes taken => 65o - 65 65
+SELL:195:13 0.25 yes taken => -65c - 0 0
+SELL:325:14,SELL:130:15 0.25 yes taken => -65o - -65 -65
+BUY:325:16 0.25 yes taken => 65c - 0 0
+BUY:195:17,SELL:2600:18,BUY:2405:19 0.25 yes taken => - - 0 0
+client fixed 1 down 1 0 100 fo NRML -
+BUY:325:1,BUY:2600:2 - yes taken => 65o,65o - 130 130
+BUY:65:2 - yes taken => - - 130 130
+SELL:65:3,BUY:650:4 - yes taken => - - 130 130
+BUY:2600:4 - yes taken => - - 130 130
+SELL:6175:5 - yes taken => -65c,-65c - 0 0
+BUY:130:6 - only_close taken => - entry:65 0 0
+SELL:130:7 - yes taken => - - 0 0
+SELL:195:8,BUY:195:9,BUY:325:10 - yes taken => 65o - 65 65
+SELL:325:11 - yes taken => -65c - 0 0
+SELL:130:12 - yes taken => -65o - -65 -65
+BUY:325:13 - yes taken => 65c,65o - 65 65
+SELL:195:14,BUY:195:15,SELL:130:16 - yes taken => -65c - 0 0
+client fixed 1 down 1 0 100 fo NRML -
+BUY:195:1 - yes taken => 65o - 65 65
+SELL:650:2 - yes taken => -65c,-65o - -65 -65
+BUY:325:3 - yes taken => 65c - 0 0
+BUY:650:4 - yes taken => 65o - 65 65
+BUY:130:5 - only_close refused => - entry:65 65 65
+BUY:650:6 - yes taken => - - 65 65
+SELL:1300:7 - yes taken => -65c - 0 0
+SELL:325:7,BUY:325:8 - yes taken => - - 0 0
+SELL:325:9,SELL:65:10 - yes taken => -65o,-65o - -130 -130
+SELL:65:11,SELL:65:11 - yes taken => -65o - -195 -195
+BUY:520:12,BUY:195:13 - yes refused => 65c,65c,65c,65o left:65,left:65,left:65 0 0
+SELL:65:14,BUY:650:15,SELL:780:16 - yes taken => - - 0 0
+BUY:650:17,SELL:2600:18,BUY:130:19 - yes taken => - - 0 0
+BUY:3640:20 - yes taken => 65o - 65 65
+client times 1.5 nearest 0 0 0 fo NRML -
+BUY:650:1,SELL:130:2 1.5 yes taken => 780o - 780 780
+SELL:325:3,SELL:195:3 1.5 yes taken => -780c - 0 0
+SELL:325:3 1.5 yes taken => -520o - -520 -520
+BUY:325:4,SELL:325:5,BUY:325:6 1.5 yes taken => 520c - 0 0
+BUY:65:7,SELL:65:8,SELL:130:9 1.5 yes refused => -195o - 0 0
+SELL:195:9,BUY:325:10 2 yes taken => - - 0 0
+BUY:195:11,SELL:195:12 2 yes taken => - - 0 0
+BUY:130:13,SELL:130:14 2 paused refused => - - 0 0
+SELL:325:15 2 yes taken => -650o - -650 -650
+SELL:195:16,BUY:195:17,BUY:325:18 2 yes taken => 650c - 0 0
+client times 1.5 down 0 300 0 fo NRML -
+SELL:650:1,BUY:195:2,BUY:455:3 1.5 yes taken => - - 0 0
+BUY:650:4,SELL:650:5 1.5 yes taken => - - 0 0
+BUY:650:6,SELL:650:7,SELL:2600:8 1.5 yes refused => -260o - 0 0
+BUY:5200:9,BUY:130:9 1.5 paused taken => - - 0 0
+SELL:130:10 1 only_close refused => - - 0 0
+SELL:325:10,SELL:2275:11 1 yes taken => - - 0 0
+client fixed 1 down 0 0 650 fo NRML -
+BUY:65:1,SELL:65:2 - yes taken => - - 0 0
+BUY:2600:3 - yes taken => 65o - 65 65
+SELL:195:4,SELL:2405:4 - only_close refused => -65c left:-65 0 0
+BUY:65:5 - yes taken => 65o - 65 65
+SELL:325:6,BUY:2600:7 - yes taken => - - 65 65
+BUY:65:7 - yes refused => - - 65 65
+SELL:2405:8,SELL:325:8 - yes taken => -65c,-65o - -65 -65
+BUY:65:9 - yes taken => 65c - 0 0
+BUY:65:10,SELL:2600:11,BUY:5590:12 - yes refused => 65o - 0 0
+SELL:2795:13,SELL:130:13 - only_close taken => - entry:-65 0 0
+BUY:130:14,BUY:65:14,BUY:130:15 - yes taken => 130o - 130 130
+client fixed 2 down 0 0 650 fo NRML -
+BUY:195:1 - yes taken => 130o - 130 130
+BUY:65:2 - yes taken => 130o - 260 260
+BUY:65:3 - yes taken => 130o - 390 390
+SELL:195:4 - yes taken => -130c - 260 260
+client times 2 nearest 0 0 0 fo NRML -
+BUY:325:1 2 yes taken => 650o - 650 650
+SELL:325:2,SELL:2600:3,BUY:325:4 2 yes taken => -650c,-1755o,-1755o,-1040o - -4550 -4550
+SELL:650:5,BUY:5850:6,SELL:2925:7 2 yes taken => 1755c,1755c,1040c - 0 0
+BUY:130:8,SELL:65:9 2 yes taken => 130o - 130 130
+BUY:65:10 2 yes taken => 130o - 260 260
+BUY:65:11 2 yes taken => 130o - 390 390
+client times 1.5 nearest 0 0 0 fo NRML -
+SELL:650:1 1.5 yes taken => -975o - -975 -975
+BUY:650:2 1.5 yes taken => 975c - 0 0
+BUY:65:3 1.5 yes taken => 130o - 130 130
+SELL:65:4 1.5 yes taken => -130c - 0 0
+BUY:650:5 1.5 yes refused => 975o - 0 0
+SELL:650:6 1.5 paused taken => - - 0 0
+SELL:325:6 1.5 only_close taken => - entry:-520 0 0
+SELL:325:7,SELL:2600:7,BUY:650:8 1.5 yes taken => - - 0 0
+client times 1 down 0 0 0 fo NRML -
+SELL:65:1,BUY:130:2,SELL:65:3 1 yes taken => - - 0 0
+SELL:325:4 1 only_close taken => - entry:-325 0 0
+SELL:65:5 1 yes taken => - - 0 0
+BUY:325:6 1 yes taken => - - 0 0
+BUY:650:6 1 yes refused => 585o - 0 0
+SELL:65:7,SELL:520:8,SELL:130:9 1 paused refused => - - 0 0
+BUY:2600:10,SELL:2600:11 0.5 yes taken => -65o - -65 -65
+client times 0.5 nearest 0 0 650 fo NRML -
+BUY:650:1 2 only_close taken => - entry:1300 0 0
+BUY:130:2,SELL:650:3 2 yes taken => - - 0 0
+SELL:260:3,BUY:130:4 2 yes taken => - - 0 0
+SELL:650:5 2 yes taken => -650o,-650o - -1300 -1300
+BUY:650:6 2 yes taken => 650c,650c - 0 0
+SELL:195:7 2 yes refused => -390o - 0 0
+BUY:195:8,SELL:650:9 2 yes refused => -650o,-650o - 0 0
+SELL:130:9 2 yes taken => - - 0 0
+SELL:130:9,BUY:195:10,BUY:1430:11 2 yes taken => 650o,650o,130o - 1430 1430
+BUY:650:12,SELL:1365:13,SELL:650:14 0.5 yes taken => -650c,-650c,-130c,-325o - -325 -325
+BUY:130:15,BUY:520:16,SELL:65:17 0.5 only_close taken => 260c - -65 -65
+BUY:130:18 0.5 yes taken => 65c,65o - 65 65
+client fixed 3 nearest 0 0 0 fo NRML -
+SELL:130:1 - yes taken => -195o - -195 -195
+BUY:130:2 - yes taken => 195c - 0 0
+SELL:65:3,SELL:65:4,SELL:65:4 - yes refused => -390o - 0 0
+SELL:2600:5 - yes taken => - - 0 0
+BUY:65:6,BUY:2730:6,BUY:65:7 - yes refused => 195o - 0 0
+BUY:325:8 - yes taken => - - 0 0
+SELL:2600:9,BUY:4420:10,SELL:2600:11 - yes taken => -195o - -195 -195
+BUY:390:12 - yes taken => 195c - 0 0
+SELL:130:13,BUY:130:14 - yes taken => - - 0 0
+SELL:65:15,BUY:130:16 - yes taken => 195o - 195 195
+SELL:130:17 - yes taken => -195c,-195o - -195 -195
+SELL:130:18,BUY:325:19,SELL:195:20 - yes taken => - - -195 -195
+client fixed 2 down 1 300 0 fo NRML -
+BUY:195:1 - only_close taken => - entry:130 0 0
+SELL:195:2 - yes taken => - - 0 0
+SELL:2600:3 - yes taken => -130o - -130 -130
+SELL:130:4,SELL:65:4 - yes refused => -130o - -130 -130
+SELL:130:5,BUY:2925:6,BUY:130:7 - only_close taken => 130c entry:130 0 0
+SELL:2600:8,SELL:65:9,SELL:325:10 - yes taken => -260o - -260 -260
+BUY:2860:11 - yes taken => 260c - 0 0
+BUY:325:12,SELL:650:13,BUY:650:14 - yes taken => 130o - 130 130
+BUY:650:15 - yes taken => 130o - 260 260
+SELL:975:16 - yes taken => -260c - 0 0
+BUY:195:17,SELL:195:18,SELL:2600:18 - yes taken => -130o - -130 -130
+client fixed 1 nearest 0 0 0 fo NRML -
+BUY:65:1 - yes taken => 65o - 65 65
+SELL:130:2,BUY:195:3 - only_close taken => - - 65 65
+SELL:130:4 - yes taken => -65c - 0 0
+BUY:650:5,BUY:650:6 - yes taken => 130o - 130 130
+client times 1.5 nearest 0 0 100 fo NRML -
+BUY:130:1 1.5 only_close refused => - entry:195 0 0
+SELL:130:2,SELL:2600:3 1.5 yes taken => -65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o - -3900 -3900
+SELL:325:4 1.5 yes taken => -65o,-65o,-65o,-65o,-65o,-65o,-65o,-65o - -4420 -4420
+BUY:2925:5,SELL:65:6 1.5 yes taken => 65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c,65c - -130 -130
+client fixed 3 nearest 1 0 0 cash CNC -
+BUY:14:1,BUY:7:1 - only_close taken => - entry:3 0 0
+SELL:7:2,BUY:14:3,SELL:7:4 - yes refused => - - 0 0
+SELL:14:4 - only_close taken => - - 0 0
+SELL:7:5 - paused taken => - - 0 0
+SELL:280:6,SELL:280:7 - yes taken => - - 0 0
+SELL:7:8 - yes taken => - - 0 0
+BUY:7:9 - yes taken => 3o - 3 3
+BUY:7:10 - yes taken => 3o - 6 6
+BUY:21:11,SELL:35:12,SELL:70:13 - yes refused => -6c left:-6 0 0
+SELL:280:14 - yes taken => - - 0 0
+BUY:21:15 - yes taken => 3o - 3 3
+SELL:35:16,BUY:280:17 - yes taken => - - 3 3
+SELL:280:18 - yes taken => -3c - 0 0
+SELL:14:19 - yes taken => - - 0 0
+client fixed 2 down 0 0 650 fo NRML -
+BUY:65:1 - yes taken => 130o - 130 130
+SELL:130:2,BUY:65:3 - yes taken => -130c - 0 0
+BUY:195:4 - paused taken => - - 0 0
+SELL:65:5,SELL:130:5,BUY:2600:6 - yes taken => 130o - 130 130
+BUY:2600:7,SELL:5200:8 - yes taken => -130c - 0 0
+SELL:195:8,BUY:650:9,BUY:2600:10 - yes refused => 260o - 0 0
+BUY:65:11 - yes taken => - - 0 0
+SELL:3120:12,BUY:65:13 - yes taken => 130o - 130 130
+SELL:65:14 - yes taken => -130c - 0 0
+SELL:2600:15 - yes taken => -130o - -130 -130
+SELL:650:16 - yes taken => -130o - -260 -260
+SELL:2600:17,BUY:65:18 - yes taken => - - -260 -260
+client fixed 2 nearest 1 0 100 fo NRML -
+BUY:130:1,SELL:65:2,SELL:65:2 - yes taken => - - 0 0
+BUY:65:3 - yes taken => 65o,65o - 130 130
+SELL:65:4 - yes taken => -65c,-65c - 0 0
+BUY:195:5,SELL:195:6 - yes taken => - - 0 0
+BUY:650:7 - yes taken => 65o,65o - 130 130
+BUY:130:8,SELL:325:9,BUY:2600:10 - yes taken => 65o,65o - 260 260
+BUY:650:11 - paused taken => - - 260 260
+SELL:130:12 - yes taken => -65c,-65c - 130 130
+SELL:3575:12,SELL:2600:13,BUY:2600:14 - yes taken => -65c,-65c - 0 0
+BUY:195:15 - yes refused => 65o,65o - 0 0
+SELL:195:16 - yes taken => - - 0 0
+BUY:65:17 - paused taken => - - 0 0
+SELL:195:18,SELL:65:18 - paused taken => - - 0 0
+SELL:650:19 - yes taken => - - 0 0
+client fixed 3 down 1 0 0 fo NRML -
+SELL:2600:1 - yes taken => -195o - -195 -195
+BUY:2600:2,SELL:195:3 - yes taken => - - -195 -195
+BUY:195:4,SELL:130:5 - yes taken => - - -195 -195
+SELL:195:6 - yes taken => -195o - -390 -390
+SELL:65:7,BUY:390:8 - yes taken => 390c - 0 0
+BUY:130:9 - yes taken => 195o - 195 195
+SELL:130:10,SELL:195:11 - only_close taken => -195c entry:-195 0 0
+SELL:195:12,SELL:130:12,BUY:65:13 - yes taken => - - 0 0
+BUY:455:13 - paused taken => - - 0 0
+SELL:650:14 - only_close taken => - entry:-195 0 0
+SELL:65:15,SELL:650:15,SELL:195:16 - paused taken => - - 0 0
+BUY:3120:17 - yes taken => 195o - 195 195
+client times 5 down 0 300 0 fo NRML -
+BUY:2600:1,SELL:130:2 5 yes refused => 260o - 0 0
+SELL:2600:3,SELL:2600:4,SELL:65:4 5 paused taken => - - 0 0
+BUY:5590:5,BUY:130:6,SELL:325:7 2 yes refused => 260o - 0 0
+BUY:130:8,BUY:325:9,BUY:65:10 2 yes taken => - - 0 0
+BUY:2600:11 2 yes taken => - - 0 0
+SELL:5720:12 2 paused taken => - - 0 0
+SELL:325:12 2 only_close refused => - entry:-260 0 0
+BUY:65:13 2 paused taken => - - 0 0
+client times 2 nearest 1 0 0 fo NRML -
+SELL:65:1,BUY:65:2 2 only_close taken => - - 0 0
+SELL:130:3 2 yes taken => -260o - -260 -260
+BUY:130:4 2 yes taken => 260c - 0 0
+BUY:130:5,SELL:2600:6 2 yes taken => -1755o,-1755o,-1430o - -4940 -4940
+BUY:2470:7,SELL:130:8,BUY:195:9 2 yes taken => 1755c,1755c,1430c,130o - 130 130
+SELL:650:10,BUY:585:11 2 yes taken => -130c - 0 0
+BUY:130:12 2 only_close taken => - entry:260 0 0
+SELL:130:13,SELL:65:14 2 yes taken => -130o - -130 -130
+client times 0.5 nearest 1 300 0 fo NRML -
+BUY:65:1 0.5 yes taken => 65o - 65 65
+SELL:65:2,SELL:325:3,SELL:130:3 0.5 yes taken => -65c,-260o - -260 -260
+BUY:455:4 0.5 yes taken => 260c - 0 0
+BUY:65:4,SELL:65:5,BUY:650:6 0.5 yes taken => 260o - 260 260
+BUY:65:7 0.5 yes taken => - - 260 260
+client fixed 3 down 0 0 0 fo NRML -
+BUY:325:1,SELL:65:2,SELL:260:3 - only_close taken => - - 0 0
+SELL:650:3,SELL:650:4 - yes taken => -390o - -390 -390
+BUY:1300:5,BUY:650:5,SELL:1300:6 - yes taken => 195c - -195 -195
+BUY:130:7 - yes taken => 195c - 0 0
+SELL:65:8 - yes taken => -195o - -195 -195
+BUY:585:9,BUY:195:10 - yes taken => 195c,195o - 195 195
+client fixed 1 nearest 0 0 650 cash MIS -
+BUY:14:1,SELL:7:2 - yes taken => - - 0 0
+BUY:14:3,SELL:280:4,BUY:7:5 - yes taken => - - 0 0
+SELL:21:6,BUY:70:7,BUY:406:7 - only_close refused => - entry:1 0 0
+BUY:35:8,SELL:7:9,SELL:231:10 - yes taken => - - 0 0
+SELL:280:11,BUY:280:12 - yes taken => - - 0 0
+BUY:280:13,BUY:35:13 - yes taken => 1o - 1 1
+BUY:7:14 - yes taken => 1o - 2 2
+SELL:322:15,BUY:7:16,BUY:14:17 - only_close taken => - - 2 2
+SELL:7:18,BUY:14:19,BUY:70:20 - yes taken => 1o - 3 3
+SELL:196:21,SELL:7:22 - only_close taken => -3c entry:-2 0 0
+BUY:70:23 - yes taken => - - 0 0
+BUY:35:24,SELL:21:25,SELL:7:25 - yes taken => -1o - -1 -1
+BUY:35:26,SELL:7:27,BUY:280:28 - yes refused => 1c,1o left:1 0 0
+SELL:280:29 - yes refused => - - 0 0
+client fixed 3 nearest 0 0 0 fo NRML -
+BUY:195:1 - yes taken => 195o - 195 195
+BUY:2600:2 - yes taken => 195o - 390 390
+SELL:130:3,SELL:2665:4,SELL:325:5 - yes taken => -390c,-195o - -195 -195
+BUY:325:6 - yes taken => 195c - 0 0
+client fixed 3 nearest 1 0 0 fo NRML -
+SELL:65:1,SELL:195:1 - yes taken => -195o - -195 -195
+BUY:520:2,BUY:195:3 - yes taken => 195c,390o - 390 390
+BUY:65:3 - yes taken => - - 390 390
+SELL:1040:4 - yes taken => -390c,-195o - -195 -195
+BUY:65:5,BUY:910:6,BUY:325:7 - yes taken => 195c,390o - 390 390
+SELL:780:8,SELL:650:9,BUY:650:10 - only_close taken => -390c - 0 0
+BUY:325:10 - yes taken => 195o - 195 195
+client times 5 down 0 0 0 fo NRML -
+BUY:65:1,SELL:2600:2,BUY:5070:3 5 yes taken => 1755o,1755o,1755o,1755o,1755o,1755o,1755o,390o - 12675 12675
+SELL:2535:4 1 yes taken => -1755c,-1755c,-1755c,-1755c,-1755c,-1755c,-1755c,-390c - 0 0
+BUY:195:5 1 yes taken => 195o - 195 195
+SELL:65:6 1 yes taken => -65c - 130 130
+BUY:130:7 1 yes taken => 130o - 260 260
+SELL:2600:8,BUY:4680:9,SELL:2340:10 1 only_close taken => -260c - 0 0
+SELL:195:10 1 only_close taken => - entry:-195 0 0
+BUY:2600:11,SELL:2405:12,SELL:130:13 1 yes taken => -130o - -130 -130
+client fixed 1 down 1 0 0 fo NRML -
+SELL:325:1 - yes taken => -65o - -65 -65
+BUY:325:2 - yes taken => 65c - 0 0
+SELL:65:3,BUY:65:4 - yes taken => - - 0 0
+BUY:650:4,SELL:650:5,BUY:195:6 - yes refused => 65o - 0 0
+client fixed 1 nearest 1 0 650 fo NRML -
+SELL:2600:1 - yes taken => -65o - -65 -65
+BUY:65:2 - paused taken => - left:65 0 0
+BUY:2535:3,SELL:325:4 - yes refused => -65o - 0 0
+BUY:2600:5 - yes taken => 65o - 65 65
+SELL:2275:6 - yes refused => -65c left:-65 0 0
+SELL:65:7 - paused refused => - - 0 0
+client fixed 3 nearest 0 0 0 fo NRML -
+SELL:65:1 - yes taken => -195o - -195 -195
+BUY:65:2 - yes taken => 195c - 0 0
+BUY:130:2,SELL:65:3 - yes taken => - - 0 0
+BUY:65:4 - yes taken => 195o - 195 195
+SELL:130:5,BUY:650:6,BUY:325:7 - yes taken => 195o - 390 390
+client times 2 nearest 1 1000 0 cash CNC -
+SELL:7:1,SELL:35:2,BUY:7:3 1 yes taken => 7o - 7 7
+BUY:70:4,SELL:14:5 1 yes taken => 56o - 63 63
+SELL:7:6 1 yes taken => -7c - 56 56
+BUY:70:7 1 yes taken => 70o - 126 126
+BUY:280:8 1 yes taken => 280o - 406 406
+SELL:406:9,SELL:7:9,SELL:70:9 1 paused taken => - left:-406 0 0
+BUY:7:10 1 yes taken => 7o - 7 7
+client times 0.5 nearest 0 300 0 fo NRML -
+BUY:2600:1,BUY:65:2,SELL:325:3 0.5 yes refused => 260o - 0 0
+SELL:2340:4 0.5 yes taken => - - 0 0
+SELL:130:4,BUY:130:5,BUY:65:6 0.5 yes taken => 65o - 65 65
+SELL:130:7 0.5 yes taken => -65c,-65o - -65 -65
+BUY:130:8 0.5 paused taken => - left:65 0 0
+SELL:650:9,BUY:1170:10 0.5 yes taken => 260o - 260 260
+SELL:130:11,SELL:325:12 2 yes taken => - - 260 260
+SELL:650:13 2 yes taken => -260c,-260o - -260 -260
+BUY:520:14 2 only_close refused => 260c left:260 0 0
+SELL:2600:15 2 yes refused => -260o - 0 0
+BUY:130:16,BUY:4940:17,SELL:2470:18 2 yes taken => - - 0 0
+BUY:65:19 2 only_close taken => - entry:130 0 0
+BUY:130:20,SELL:195:21,BUY:2600:22 2 yes taken => 260o - 260 260
+client fixed 3 nearest 0 0 0 fo NRML -
+SELL:130:1,BUY:650:2 - yes taken => 195o - 195 195
+SELL:325:3,BUY:65:4,SELL:260:5 - yes taken => -195c - 0 0
+BUY:65:6 - yes taken => 195o - 195 195
+SELL:650:7,SELL:325:8 - yes taken => -195c,-390o - -390 -390
+SELL:650:8 - yes taken => - - -390 -390
+BUY:3120:9,BUY:65:10 - yes taken => 390c,390o - 390 390
+SELL:65:11,SELL:1560:12,SELL:2600:12 - yes taken => -390c,-195o - -195 -195
+SELL:195:13 - yes taken => -195o - -390 -390
+SELL:325:14 - yes taken => -195o - -585 -585
+BUY:650:15,BUY:2470:16,SELL:65:17 - yes taken => 390c - -195 -195
+client fixed 1 down 0 0 100 fo NRML -
+SELL:325:1 - yes taken => -65o - -65 -65
+BUY:325:2 - only_close taken => 65c - 0 0
+SELL:650:3 - yes taken => -65o - -65 -65
+BUY:325:4,BUY:130:4,BUY:195:5 - paused refused => - left:65 0 0
+BUY:65:6 - yes taken => 65o - 65 65
+SELL:65:7 - paused taken => - left:-65 0 0
+SELL:325:7 - yes taken => -65o - -65 -65
+BUY:325:8,BUY:65:8 - yes taken => 65c,65o - 65 65
+BUY:65:8 - yes taken => - - 65 65
+SELL:650:9 - yes taken => -65c,-65o - -65 -65
+BUY:520:10,BUY:65:10 - yes taken => 65c,65o - 65 65
+BUY:65:11 - paused taken => - - 65 65

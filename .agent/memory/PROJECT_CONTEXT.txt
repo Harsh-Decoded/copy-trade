@@ -7,8 +7,11 @@ broker API. Real client money. Visible name: brand/brand.json. Owner: Smit.
 
 PHASE
 Plan and part 1 (Base) approved 2026-12-28. Part 1 built the same day; its state and what is still to be tried on
-Windows are in TASK_TRACKER.txt and the last PROGRESS_LOG.txt entry. Nothing talks to a broker yet. Parts 2 to 10 follow,
-each after its own approved brief and pictures.
+Windows are in TASK_TRACKER.txt and the last PROGRESS_LOG.txt entry. Part 2 (mirroring rules) and part 3 (master trade
+files) and part 4 (accounts, prices, contract list) approved and built and pushed 2026-12-28 (the repository is
+public on purpose, decision 0031).
+The app logs in to XTS and reads; it cannot send an order. Parts 5 to 10 follow without an approval first (decision 0032);
+7, 8 and 9 are made side by side in threads of their own.
 
 STACK
 Rust 1.100.1 (edition 2024) in a Tauri 2 window; React 19, TypeScript 7, Vite 8, Tailwind 4, shadcn/ui (base-mira) and
@@ -16,10 +19,14 @@ TanStack; PostgreSQL 18 carried by the installer and run by the app; sqlx, tokio
 of AlgoTrade 0.3.7 (window, tray, start check, own database, logs, installer); copied, not shared.
 
 ARCHITECTURE
-crates/domain     pure rules: user IDs, passwords, rights and who may do what, Indian time
-crates/engine     users, sessions, the permission gate, the record of actions, log reading, health, own database, start-up
+crates/domain     pure rules: user IDs, passwords, rights and who may do what, Indian time; mirroring/ says what each
+                  client buys or sells (brief of part 2; no caller before part 5); the reading of a trade file line
+crates/engine     users, sessions, the permission gate, the record of actions, log reading, health, own database, start-up;
+                  brokers/xts the calls to XTS (docs/xts/XTS_NOTES.txt); accounts/ log ins, clients, funds; market_data/
+                  prices and the daily contract list; master/ reads the trade files and keeps the master's trades, positions and unread lines
 src-tauri         the window, the tray, one running copy, and one thin command per engine action
 ui                the screens; ui/src/lib/engine is the only place that calls the engine
+tests/fake-xts    a pretend XTS server for development and tests (just fake-xts)
 scripts/devtool   behind the just commands; scripts/installer and scripts/postgresql make and try the setup
 brand             the name and the mark (decision 0009)
 A screen calls a Tauri command; the command calls the engine; the engine checks the session and the right

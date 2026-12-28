@@ -98,6 +98,8 @@ impl LogLevel {
 #[derive(Debug, Clone)]
 pub struct Settings {
     pub log_level: LogLevel,
+    /// Where the XTS keys are kept, and the passwords of the app's own database.
+    pub key_store: KeyStoreKind,
     pub database: DatabaseSettings,
 }
 
@@ -118,8 +120,8 @@ pub enum DatabaseServer {
     /// APP_DB_PASSWORD.
     External { password: Secret },
     /// The app's own server in its data folder (an installed copy): the app creates, starts and stops
-    /// it, and its passwords are in this key store.
-    Own { key_store: KeyStoreKind },
+    /// it, and its passwords are in the key store.
+    Own,
 }
 
 impl DatabaseSettings {
@@ -206,11 +208,16 @@ pub fn parse(text: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<Setting
     if !(1..=60).contains(&db.connect_timeout_secs) {
         problems.push("database.connect_timeout_secs must be between 1 and 60".to_owned());
     }
+    let key_store = KeyStoreKind::parse(&db.key_store);
+    if key_store.is_none() {
+        problems.push("database.key_store must be \"system\" or \"memory\"".to_owned());
+    }
     let server = database_server(db, env, &mut problems);
 
-    match (log_level, server) {
-        (Some(log_level), Some(server)) if problems.is_empty() => Ok(Settings {
+    match (log_level, key_store, server) {
+        (Some(log_level), Some(key_store), Some(server)) if problems.is_empty() => Ok(Settings {
             log_level,
+            key_store,
             database: DatabaseSettings {
                 host: db.host.trim().to_owned(),
                 port: db.port,
@@ -231,15 +238,11 @@ fn database_server(
     env: &dyn Fn(&str) -> Option<String>,
     problems: &mut Vec<String>,
 ) -> Option<DatabaseServer> {
-    let key_store = KeyStoreKind::parse(&db.key_store);
-    if key_store.is_none() {
-        problems.push("database.key_store must be \"system\" or \"memory\"".to_owned());
-    }
     if db.own_server {
         if db.host.trim() != Ipv4Addr::LOCALHOST.to_string() {
             problems.push("database.host must be 127.0.0.1 when database.own_server is true".to_owned());
         }
-        return key_store.map(|key_store| DatabaseServer::Own { key_store });
+        return Some(DatabaseServer::Own);
     }
     let Some(password) = env(DB_PASSWORD_VAR).filter(|p| !p.is_empty()) else {
         problems.push(format!("the environment variable {DB_PASSWORD_VAR} (database password) is not set"));
@@ -299,7 +302,7 @@ mod tests {
     fn password(settings: &Settings) -> &str {
         match &settings.database.server {
             DatabaseServer::External { password } => password.expose(),
-            DatabaseServer::Own { .. } => panic!("the example uses a database started by someone else"),
+            DatabaseServer::Own => panic!("the example uses a database started by someone else"),
         }
     }
 
@@ -319,10 +322,11 @@ mod tests {
     fn the_own_server_needs_no_password_variable_and_keeps_its_passwords_in_the_key_store() {
         let own = EXAMPLE.replace("own_server = false", "own_server = true");
         let settings = parse(&own, &env_with(&[])).unwrap();
-        assert!(matches!(settings.database.server, DatabaseServer::Own { key_store: KeyStoreKind::System }));
+        assert!(matches!(settings.database.server, DatabaseServer::Own));
+        assert_eq!(settings.key_store, KeyStoreKind::System);
         let memory = own.replacen("key_store = \"system\"", "key_store = \"memory\"", 1);
         let settings = parse(&memory, &env_with(&[])).unwrap();
-        assert!(matches!(settings.database.server, DatabaseServer::Own { key_store: KeyStoreKind::Memory }));
+        assert_eq!(settings.key_store, KeyStoreKind::Memory);
         let elsewhere = own.replacen("host = \"127.0.0.1\"", "host = \"db.example\"", 1);
         assert!(parse(&elsewhere, &env_with(&[])).unwrap_err()[0].contains("database.host"));
         let file = own.replacen("key_store = \"system\"", "key_store = \"file\"", 1);
@@ -332,7 +336,8 @@ mod tests {
     #[test]
     fn the_first_settings_are_the_documented_defaults_with_the_own_database_on_the_given_port() {
         let settings = parse(&first_settings(54441), &env_with(&[])).unwrap();
-        assert!(matches!(settings.database.server, DatabaseServer::Own { key_store: KeyStoreKind::System }));
+        assert!(matches!(settings.database.server, DatabaseServer::Own));
+        assert_eq!(settings.key_store, KeyStoreKind::System);
         assert_eq!(settings.database.address(), "127.0.0.1:54441");
         assert_eq!(settings.log_level, LogLevel::Info);
     }

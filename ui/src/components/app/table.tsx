@@ -20,6 +20,8 @@ export type Column<Row, Sort extends string = never> = {
   /** Empty for a column of buttons. */
   head: string
   width?: string
+  /** Numbers stand at the right. */
+  right?: boolean
   /** Set when a press on the head sorts by it. */
   sort?: Sort
   cell: (row: Row) => ReactNode
@@ -61,7 +63,7 @@ export function DataTable<Row, Sort extends string = never>({
                 scope="col"
                 style={{ width: c.width }}
                 aria-sort={sorted ? (sort.ascending ? 'ascending' : 'descending') : undefined}
-                className="h-8 px-4 text-2xs font-medium text-muted-foreground"
+                className={cn('h-8 px-4 text-2xs font-medium text-muted-foreground', c.right && 'text-right')}
               >
                 {c.sort === undefined || !onSort ? (
                   c.head || <span className="sr-only">Buttons</span>
@@ -84,7 +86,7 @@ export function DataTable<Row, Sort extends string = never>({
         {rows.map((row) => (
           <TableRow key={rowKey(row)}>
             {columns.map((c) => (
-              <TableCell key={c.id} className="h-9 px-4 py-1.5 whitespace-normal">
+              <TableCell key={c.id} className={cn('h-9 px-4 py-1.5 whitespace-normal', c.right && 'text-right')}>
                 {c.cell(row)}
               </TableCell>
             ))}

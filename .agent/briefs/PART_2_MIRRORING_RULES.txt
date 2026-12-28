@@ -1,0 +1,39 @@
+PART 2 (MIRRORING RULES): FEATURE BRIEF AND VERDICT
+Doc for Smit, with examples: https://claude.ai/artifact/S42CzxWFkXMN7EHh1DCMjh
+STATUS: APPROVED by Smit 2026-12-28 14:37 UTC (card "Approve part 2").
+
+VERDICT: ASK    RISK LEVEL: R3 (sizes, targets, splitting and limits decide order quantities). Nothing can be sent.
+TECHNICAL IMPACT: crates/domain/src/mirroring, pure code; no database, screen or command. New library: rust_decimal
+(decision 0025).
+
+THE RULES. In brackets: where each is tested. Files are in crates/domain/src/mirroring; "days" is
+crates/domain/tests/mirroring_days.rs. The code and the tests name these numbers.
+Size
+ 1. 0.25x to 5x with up to two decimals, or a fixed number of lots; always whole lots. Round down (start) or to the
+    nearest lot; "at least one lot". [size.rs]
+ 2. Target = the master's net position x size. Order = target - held. [days: examples of the brief]
+ 3. Fixed lots: each master order moves the client by that number once, however many pieces it fills in. [days, master.rs]
+ 4. A flat master means a target of zero. [days]
+ 5. The largest position cuts the target; the largest order only splits. [size.rs, orders.rs, days]
+ 6. A new size counts from the master's next trade in that contract; it never adds while the master reduces. [days]
+Closing and opening
+ 7. A turn closes first, then opens, in separate orders. [days]
+ 8. While the master reduces, a client never opens or adds. [days: rule 6 and random days]
+ 9. An exit is never larger than what the client holds. [days: random days, rule 12]
+10. Delivery (CNC) never goes short. [days, master.rs]
+Missed trades
+11. After a missed entry the client keeps what it has, gets smaller with the master, and joins again when the master has
+    been flat (or turned). [days]
+12. A missed exit is reported as left open and forgotten by the app. [days]
+13. A client that comes late waits in the same way. [days]
+Orders
+14. Limit 2% past the last price, rounded to the price step away from the market. [orders.rs]
+15. Split below the freeze quantity, whole lots. [orders.rs]
+16. Units become lots in one place, order_lots; not whole lots is refused (decision 0024). [orders.rs]
+17. At most 30 opening orders in a minute for a client; exits are never held back. [orders.rs]
+18. Intraday (MIS) stops at 15:14 in each segment; the broker closes the rest. [client.rs]
+Not sure
+19. No contract or lot size: nothing is sized, the trade is reported with the reason. [client.rs, days]
+
+FOR LATER PARTS: storing positions, reading the reasons to a person, the 30 seconds in which an entry is tried again,
+price changes, unclear orders, crash and a new trading day (parts 5 and 6); stops as a setting (part 5).

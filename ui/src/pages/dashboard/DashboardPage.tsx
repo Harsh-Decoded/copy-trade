@@ -3,17 +3,17 @@ import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { CircleCheckIcon, CircleMinusIcon } from 'lucide-react'
-import { StateBadge, type Tone } from '@/components/app/badges'
+import { markTone, StateBadge, type Tone } from '@/components/app/badges'
 import { AppButton } from '@/components/app/button'
 import { Refusal } from '@/components/app/note'
 import { Loading, Nothing, PageHead, TitledPanel } from '@/components/app/page'
 import { DataTable, type Column } from '@/components/app/table'
 import { useToday } from '@/hooks/use-today'
 import { useDatabase, useMe } from '@/lib/engine/live'
-import { dashboardQuery } from '@/lib/engine/queries'
+import { accountsQuery, dashboardQuery, marketDataQuery, masterQuery } from '@/lib/engine/queries'
 import type { ActionRow, Dashboard } from '@/lib/engine/types'
 import { whoWords } from '@/lib/engine/words'
-import { count, fmtTime } from '@/lib/format'
+import { capital, count, fmtTime } from '@/lib/format'
 
 function Chip({ name, tone, children }: { name: string; tone: Tone; children: ReactNode }) {
   return (
@@ -59,6 +59,10 @@ export function DashboardPage() {
   const me = useMe()
   const database = useDatabase()
   const { data, error, isPending, refetch } = useQuery(dashboardQuery(useToday()))
+  const master = useQuery(masterQuery).data
+  const clients = useQuery(accountsQuery).data?.clients
+  const prices = useQuery(marketDataQuery).data
+  const on = clients?.filter((c) => c.is_on).length ?? 0
   const up = database?.state === 'up'
   const disk = data?.free_disk
   return (
@@ -72,11 +76,14 @@ export function DashboardPage() {
         <Chip name="Database" tone={up ? 'ok' : 'bad'}>
           {up ? 'Up' : 'Stopped'}
         </Chip>
-        <Chip name="Master" tone="neutral">
-          Not set up
+        <Chip name="Master" tone={markTone(master?.light)}>
+          {capital(master?.light.words ?? 'not known')}
         </Chip>
         <Chip name="Clients" tone="neutral">
-          None yet
+          {clients?.length ? `${on} of ${clients.length} on` : 'None yet'}
+        </Chip>
+        <Chip name="Market Data" tone={markTone(prices?.light)}>
+          {capital(prices?.light.words ?? 'not known')}
         </Chip>
         <Chip name="Free disk space" tone={disk?.words ? (disk.low ? 'bad' : 'ok') : 'neutral'}>
           {disk?.words ?? 'Not known'}
@@ -98,8 +105,36 @@ export function DashboardPage() {
                   )
                 }
               />
-              <Step done={false} title="Master source" about="XTS and GETS trade files. Not built yet" />
-              <Step done={false} title="Accounts" about="The clients, their size and XTS login. Not built yet" />
+              <Step
+                done={!!master?.title}
+                title="Master source"
+                about={master?.title ?? 'XTS and GETS trade files'}
+                end={
+                  <AppButton size="small" nativeButton={false} render={<Link to="/master" />}>
+                    Open Master source
+                  </AppButton>
+                }
+              />
+              <Step
+                done={!!clients?.length}
+                title="Accounts"
+                about={clients?.length ? `${count(clients.length, 'client')}, ${on} of them on` : 'The clients, their size and the XTS log ins'}
+                end={
+                  <AppButton size="small" nativeButton={false} render={<Link to="/accounts" />}>
+                    Open Accounts
+                  </AppButton>
+                }
+              />
+              <Step
+                done={!!prices?.feed}
+                title="Market Data"
+                about={prices?.feed ? `Log in ${prices.feed.user_id}` : 'Live prices and the daily contract list'}
+                end={
+                  <AppButton size="small" nativeButton={false} render={<Link to="/market-data" />}>
+                    Open Market Data
+                  </AppButton>
+                }
+              />
               <Step done={false} title="Start in TEST" about="Mirrors with pretend orders. Not built yet" />
             </ol>
           </TitledPanel>

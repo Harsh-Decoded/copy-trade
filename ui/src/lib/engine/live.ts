@@ -57,6 +57,22 @@ function onEvent(event: EngineEvent) {
     case 'users_changed':
       void queries.invalidateQueries({ queryKey: ['users'] })
       void queries.invalidateQueries({ queryKey: ['dashboard'] })
+      return
+    case 'master_changed':
+      void queries.invalidateQueries({ queryKey: ['master'] })
+      // They show what the master holds.
+      void queries.invalidateQueries({ queryKey: ['market-data'] })
+      void queries.invalidateQueries({ queryKey: ['instruments'] })
+      return
+    case 'accounts_changed':
+      void queries.invalidateQueries({ queryKey: ['accounts'] })
+      return
+    case 'market_data_changed':
+      void queries.invalidateQueries({ queryKey: ['market-data'] })
+      void queries.invalidateQueries({ queryKey: ['instruments'] })
+      return
+    case 'prices_changed':
+      void queries.invalidateQueries({ queryKey: ['market-data'] })
   }
 }
 

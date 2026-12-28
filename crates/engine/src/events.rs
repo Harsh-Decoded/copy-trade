@@ -16,6 +16,14 @@ pub enum EngineEvent {
     ActionsChanged,
     /// A user was added or changed.
     UsersChanged,
+    /// Trades of the master were read, or the state of its files changed.
+    MasterChanged,
+    /// A log in or a client changed, or funds were read.
+    AccountsChanged,
+    /// The price connection or the contract list changed.
+    MarketDataChanged,
+    /// New prices; at most once a second.
+    PricesChanged,
     /// A session ended by itself or through an admin. The shell compares the id with its own and never passes it on.
     SessionEnded {
         #[serde(skip)]

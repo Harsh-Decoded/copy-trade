@@ -11,3 +11,25 @@ K-3 | The setup is not signed | Windows warns once | More info, then Run anyway 
 K-4 | Nothing is deleted from the logs and records before part 9 | they grow slowly | none needed | part 9
 K-5 | Log ins are for this PC only. Whoever can use the Windows account can reset an admin password; it is recorded. |
       the Windows account is the outer door | a Windows password on the main PC | accepted with the part 1 brief
+K-6 | Fixed lots: a master order counts once per side for all clients together, in the Python program once per client. When
+      a master order fills in pieces before and after a moment in which the master was flat, a client whose first piece
+      was missed gets no trade for the later pieces | very rare; the client trades less, never more | none needed |
+      accepted while building part 2
+K-7 | The reading of trade files was tried with made-up files only | a real file can have a case that is not known; the app then
+      lists the line and does not count it | a real trading day of files (Q-2) and Test read | Smit, then agent
+K-8 | The dealer software can move a trade to another account after the close (a changed client code). A trade that was the
+      master's stays counted | the master's position is wrong until a person corrects it | the comparison of part 7 | part 7
+K-9 | Monthly BSE F&O contracts of the second XTS layout have no exact day: such a line is reported, not guessed | the light
+      is yellow and the trade is missing | part 4 takes the contract when exactly one of the day's list fits; else it stays reported | done, part 4
+K-10| The state of a GETS trade is not known in its files; every master line counts as a normal trade | a cancelled trade would
+      count | checked with real files (Q-2) | Smit, then agent
+K-11| GETS file names carry no year, so "Count from" goes back 364 days at most | none in daily use | none needed | accepted
+K-12| Cash "Holds now" is bought minus sold from "Count from" on; older holdings are not in the files | a sale of older shares
+      shows as minus | the broker's holdings | part 7
+K-13| Orders of this app also stand in the dealer software's files, under the clients' codes | none while the master's code is
+      never a client's code: only the master's code counts | the app refuses such a code, both ways | done, part 4
+K-14| Part 4 was tried only with the pretend XTS server, which answers as the documents and one broker's server do | another
+      broker's server can differ in words or fields; the app then says so and does not guess | Smit's keys, on the main PC (Q-5) |
+      Smit, then agent
+K-15| Market Data needs a key that no other program uses, also not the other trading app | two programs throw each other out; the
+      light goes red | a key of its own (decision 0005) | Smit

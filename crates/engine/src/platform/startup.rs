@@ -19,12 +19,17 @@ use super::logging::{self, LogIdentity};
 use super::one_copy::OneCopy;
 use super::own_database::{self, OwnDatabase, OwnDatabaseError};
 use super::paths::AppPaths;
+use super::tls;
 use crate::access::Access;
+use crate::accounts::Accounts;
 use crate::actions::{self, Action, ActionCode, Who};
 use crate::clock::{Clock, SystemClock};
+use crate::command::Commands;
 use crate::engine::{About, Engine, Parts};
 use crate::events::EventBus;
 use crate::health::DatabaseHealth;
+use crate::market_data::MarketData;
+use crate::master::Master;
 use crate::users::Users;
 
 /// Version details shown in "About this version" and written on every log line.
@@ -51,6 +56,8 @@ pub struct EngineOptions {
     /// settings file is written from the defaults with the app's own database. `None` when run from the source code:
     /// the settings file must exist and the database is "just db-up"'s.
     pub postgres: Option<PathBuf>,
+    /// `None` (the desktop app) is the key store of the settings; tests give one that outlives a restart.
+    pub keys: Option<KeyStore>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -260,11 +267,11 @@ async fn database_login(
 ) -> Result<(Secret, Option<OwnDatabase>), OwnDatabaseError> {
     match &settings.database.server {
         DatabaseServer::External { password } => Ok((password.clone(), None)),
-        DatabaseServer::Own { key_store } => {
+        DatabaseServer::Own => {
             let Some(postgres) = &options.postgres else {
                 return Err(OwnDatabaseError::NotInstalled(paths.settings_file.clone()));
             };
-            let keys = KeyStore::new(*key_store, keystore::SERVICE);
+            let keys = KeyStore::new(settings.key_store, keystore::SERVICE);
             let own_database = OwnDatabase::new(postgres, paths, settings.database.port, keys);
             let password = own_database.open(&settings.database).await?;
             Ok((password, Some(own_database)))
@@ -305,6 +312,14 @@ async fn open(
     let bus = EventBus::new();
     let access = Access::new(Arc::clone(&clock), bus.clone());
     let wake_health = Arc::new(Notify::new());
+    let commands = Commands {
+        pool: pool.clone(),
+        clock: Arc::clone(&clock),
+        bus: bus.clone(),
+        access: access.clone(),
+        wake_health: Arc::clone(&wake_health),
+    };
+    let keys = options.keys.clone().unwrap_or_else(|| KeyStore::new(settings.key_store, keystore::XTS_SERVICE));
     let users = Users::new(pool.clone(), Arc::clone(&clock), bus.clone(), access.clone(), Arc::clone(&wake_health));
 
     let now = clock.now();
@@ -312,14 +327,26 @@ async fn open(
     let first_action = Action::done(now, Who::System, ActionCode::Started, details, trace_id);
     let usable = async {
         users.first_admin_needed().await.map_err(|problem| problem.detail)?;
+        let tls = tls::client_config().map_err(|e| format!("Windows gives no certificates: {e}"))?;
+        let services = async {
+            let master = Master::load(commands.clone()).await?;
+            let accounts = Accounts::load(commands.clone(), keys.clone(), Arc::clone(&tls)).await?;
+            let market_data = MarketData::load(commands.clone(), keys, tls, master.clone()).await?;
+            Ok::<_, sqlx::Error>((master, accounts, market_data))
+        };
+        let services = services.await.map_err(|e| db::describe(&e))?;
         let mut conn = pool.acquire().await.map_err(|e| db::describe(&e))?;
-        actions::save(&mut conn, &first_action).await.map_err(|e| db::describe(&e))
+        actions::save(&mut conn, &first_action).await.map_err(|e| db::describe(&e))?;
+        Ok::<_, String>(services)
     };
-    if let Err(problem) = usable.await {
-        pool.close().await;
-        report.failed(CheckName::Users, format!("The users and records cannot be used: {problem}"));
-        return Err(());
-    }
+    let (master, accounts, market_data) = match usable.await {
+        Ok(services) => services,
+        Err(problem) => {
+            pool.close().await;
+            report.failed(CheckName::Users, format!("The users and records cannot be used: {problem}"));
+            return Err(());
+        }
+    };
     report.passed(CheckName::Users, "Read");
 
     let up = DatabaseHealth::Up { since: now, server: server.describe() };
@@ -357,6 +384,9 @@ async fn open(
         about,
         access,
         users,
+        master,
+        accounts,
+        market_data,
         own_database,
         health_task,
         stop,

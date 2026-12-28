@@ -80,3 +80,34 @@ export const fmtPickedDay = (day: string, today: string): string =>
 /** `1 user`, `4 users`; thousands grouped as in India. */
 export const count = (n: number, one: string, many = `${one}s`): string =>
   `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`
+
+/** `Reading` from `reading`. */
+export const capital = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1)
+
+/** `+1,250`, `−65`, `0`: grouped as in India, always with its sign. */
+export function signed(n: number): string {
+  if (n === 0) return '0'
+  return `${n > 0 ? '+' : '−'}${Math.abs(n).toLocaleString('en-IN')}`
+}
+
+/** `25,948.20` from the engine's exact `25948.20`: never through a binary fraction. */
+export function price(exact: string): string {
+  const [whole = '', part] = exact.split('.')
+  const grouped = BigInt(whole).toLocaleString('en-IN')
+  return part ? `${grouped}.${part}` : grouped
+}
+
+/** `₹4,85,000` from the engine's exact `485000.75`: whole rupees, as funds are read at a glance. */
+export function rupees(exact: string): string {
+  const whole = BigInt(exact.split('.')[0] || '0')
+  return `${whole < 0n ? '−' : ''}₹${(whole < 0n ? -whole : whole).toLocaleString('en-IN')}`
+}
+
+/** `29 Dec 2026` from `2026-12-29`. */
+export function fmtDay(day: string): string {
+  const [year = '', month = '1', date = '1'] = day.split('-')
+  return `${Number(date)} ${MONTHS[Number(month) - 1]} ${year}`
+}
+
+/** `10:46:31 IST`, and with its day when that is not `today`. */
+export const fmtWhen = (at: Instant, today: string): string => (istDay(at) === today ? fmtClock(at) : `${fmtDayTime(at)} IST`)

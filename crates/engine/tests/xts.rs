@@ -1,0 +1,137 @@
+//! The calls to XTS against the pretend XTS server: what the app sends is what the server takes, and what it answers is
+//! read (standard 13.6).
+
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
+
+use engine::brokers::xts::contracts::read_contracts;
+use engine::brokers::xts::interactive::{ApiSession, InteractiveClient, KeyKind};
+use engine::brokers::xts::rest::{XtsClient, XtsError};
+use engine::brokers::xts::socket::{self, StreamEnd, StreamEvent, StreamLogin};
+use engine::brokers::xts::{InstrumentRef, SEGMENTS};
+use engine::brokers::{ApiVersion, ServerAddress};
+use engine::platform::config::Secret;
+use engine::platform::tls;
+use fake_xts::{API_VERSION, Call, DEALER, Failure, FakeXts, Key, MARKET_DATA, ONE_CLIENT, contracts_of};
+use jiff::civil::{Date, date};
+use rust_decimal_macros::dec;
+use tokio::sync::oneshot;
+
+const DAY: Date = date(2026, 12, 28);
+
+async fn pretend_xts() -> FakeXts {
+    FakeXts::start(contracts_of(DAY)).await.unwrap()
+}
+
+fn server(fake: &FakeXts) -> ServerAddress {
+    ServerAddress::parse(&fake.address()).unwrap()
+}
+
+fn secrets(key: &Key) -> (Secret, Secret) {
+    (Secret::new(key.key), Secret::new(key.secret))
+}
+
+async fn log_in(client: &InteractiveClient, key: &Key) -> Result<(ApiSession, KeyKind, Vec<String>), XtsError> {
+    let version = ApiVersion::parse(API_VERSION).unwrap();
+    let lookup = client.host_lookup(version.as_ref()).await?;
+    let (key, secret) = secrets(key);
+    let login = client.open_session(&lookup, &key, &secret).await?;
+    Ok((ApiSession { api: lookup.api, token: login.token }, login.kind, login.client_codes))
+}
+
+#[tokio::test]
+async fn rules_1_and_17_a_dealer_and_a_client_log_in_and_read_funds() {
+    let fake = pretend_xts().await;
+    fake.set_funds("TC0102", "8250.50");
+    let client = InteractiveClient::new(server(&fake), &tls::client_config().unwrap()).unwrap();
+
+    let (dealer, kind, codes) = log_in(&client, &DEALER).await.unwrap();
+    assert_eq!((kind, codes.len()), (KeyKind::Dealer, 12));
+    assert_eq!(client.balance(&dealer, Some("TC0102")).await.unwrap(), dec!(8250.50));
+    assert!(matches!(client.balance(&dealer, Some("TC0999")).await, Err(XtsError::Refused { .. })));
+
+    let (own, kind, codes) = log_in(&client, &ONE_CLIENT).await.unwrap();
+    assert_eq!((kind, codes), (KeyKind::Investor, vec!["TC0201".to_owned()]));
+    assert_eq!(client.balance(&own, None).await.unwrap(), dec!(312400.00));
+
+    client.log_out(&dealer).await.unwrap();
+    assert!(matches!(client.balance(&dealer, Some("TC0102")).await, Err(XtsError::SessionEnded { .. })));
+    assert!(fake.stats().other_calls.is_empty());
+}
+
+#[tokio::test]
+async fn rule_7_a_refused_key_gives_the_brokers_words() {
+    let fake = pretend_xts().await;
+    fake.set_refused(&DEALER, true);
+    let client = InteractiveClient::new(server(&fake), &tls::client_config().unwrap()).unwrap();
+    let refused = log_in(&client, &DEALER).await.unwrap_err();
+    assert_eq!(refused.to_string(), "Invalid appKey or secretKey (e-user-0005)");
+    assert!(refused.is_for_good());
+    assert!(client.host_lookup(None).await.unwrap_err().is_for_good(), "the version is missing");
+}
+
+#[tokio::test]
+async fn rule_21_every_contract_of_the_list_is_read() {
+    let fake = pretend_xts().await;
+    let client = XtsClient::new(server(&fake), tls::client_config().unwrap()).unwrap();
+    let (key, secret) = secrets(&MARKET_DATA);
+    let login = client.login(&key, &secret).await.unwrap();
+    let read = read_contracts(&client.master(&login.token, &SEGMENTS).await.unwrap());
+    assert_eq!((read.contracts.len(), read.unread), (contracts_of(DAY).len(), 0));
+    let found = |words: &str| read.contracts.iter().find(|listed| listed.contract.to_string() == words);
+    assert_eq!(found("NIFTY 29 Dec 2026 26000 CE").unwrap().sizes.lot(), 65);
+    assert_eq!(found("SENSEX 31 Dec 2026 85000 CE").unwrap().name, "SENSEX26DEC85000CE");
+    assert!(client.logout(&login.token).await.unwrap_err().to_string().contains("not available"));
+}
+
+#[tokio::test]
+async fn rule_18_prices_stream_after_a_subscription_until_the_connection_ends() {
+    let fake = pretend_xts().await;
+    let client = XtsClient::new(server(&fake), tls::client_config().unwrap()).unwrap();
+    let (key, secret) = secrets(&MARKET_DATA);
+    let login = client.login(&key, &secret).await.unwrap();
+    let list = read_contracts(&client.master(&login.token, &SEGMENTS).await.unwrap()).contracts;
+    let followed: Vec<InstrumentRef> = list
+        .iter()
+        .take(3)
+        .map(|one| InstrumentRef { segment: one.contract.segment, instrument_id: one.number })
+        .collect();
+    let subscribed = client.subscribe(&login.token, &followed).await.unwrap();
+    assert_eq!((subscribed.quotes.len(), subscribed.remaining), (3, Some(497)));
+    assert!(client.subscribe(&login.token, &followed).await.unwrap_err().is_too_soon());
+
+    let seen = Arc::new(Mutex::new(BTreeSet::new()));
+    let (stream, stop) = {
+        let login = StreamLogin { server: server(&fake), token: login.token.clone(), user_id: login.user_id.clone() };
+        let (seen, (stop, stopped)) = (Arc::clone(&seen), oneshot::channel());
+        let on_event = move |event| {
+            if let StreamEvent::Touchline(price) = event {
+                seen.lock().unwrap().insert(price.instrument);
+            }
+        };
+        let tls = tls::client_config().unwrap();
+        (tokio::spawn(async move { socket::run(&login, tls, on_event, stopped).await }), stop)
+    };
+    while seen.lock().unwrap().len() < 3 {
+        fake.move_prices();
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    fake.take_key(&MARKET_DATA);
+    let (end, counts) = stream.await.unwrap();
+    assert!(matches!(end, StreamEnd::Refused(_)), "{end}");
+    assert!(counts.touchlines >= 3);
+    drop(stop);
+}
+
+#[tokio::test]
+async fn standard_9_4_a_server_that_is_away_is_no_refusal_of_the_key() {
+    let fake = pretend_xts().await;
+    fake.set_away(true);
+    let client = InteractiveClient::new(server(&fake), &tls::client_config().unwrap()).unwrap();
+    let away = log_in(&client, &DEALER).await.unwrap_err();
+    assert!(!away.is_for_good() && away.is_worth_retrying(), "{away}");
+    fake.set_away(false);
+    fake.fail_next(Call::LogIn, Failure::Status(502), 1);
+    assert!(!log_in(&client, &DEALER).await.unwrap_err().is_for_good());
+    log_in(&client, &DEALER).await.unwrap();
+}

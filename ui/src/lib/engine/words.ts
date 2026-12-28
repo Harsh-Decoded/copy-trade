@@ -1,7 +1,7 @@
 // What the engine's values are called on the screens.
 import { brand } from '../brand'
 import { fmtHm } from '../format'
-import type { AccessRight, ActionRow, EndReason, UserView } from './types'
+import type { AccessRight, AccountsView, ActionRow, EndReason, Mark, MarketDataView, Segment, UserView } from './types'
 
 export const RIGHTS: { value: AccessRight; words: string; allows: string }[] = [
   { value: 'everything', words: 'Everything', allows: 'Also changes users, clients, limits, the master and all settings' },
@@ -10,6 +10,24 @@ export const RIGHTS: { value: AccessRight; words: string; allows: string }[] = [
 ]
 
 export const rightWords = (right: AccessRight): string => RIGHTS.find((r) => r.value === right)!.words
+
+export const SEGMENTS: { value: Segment; words: string }[] = [
+  { value: 'nse_fo', words: 'NSE F&O' },
+  { value: 'bse_fo', words: 'BSE F&O' },
+  { value: 'nse_cash', words: 'NSE cash' },
+  { value: 'bse_cash', words: 'BSE cash' },
+]
+
+export const segmentWords = (segment: Segment): string => SEGMENTS.find((s) => s.value === segment)!.words
+
+const WORSE: Mark['light'][] = ['none', 'ok', 'warn', 'bad']
+
+/** The XTS light at the top: the worse one of the log ins and of Market Data, with the words of both. */
+export function xtsLight(accounts: Pick<AccountsView, 'light'> | undefined, prices: Pick<MarketDataView, 'light'> | undefined): Mark {
+  if (!accounts || !prices) return { light: 'none', words: 'not known' }
+  const light = WORSE[Math.max(WORSE.indexOf(accounts.light.light), WORSE.indexOf(prices.light.light))]!
+  return { light, words: `log ins: ${accounts.light.words}. Market Data: ${prices.light.words}` }
+}
 
 /** The Who column: the user ID, or the app itself. */
 export function whoWords(row: ActionRow): string {
@@ -43,7 +61,40 @@ const DONE: Record<string, (subject: string) => string> = {
   user_switched_off: (user) => `switched off ${user}`,
   user_switched_on: (user) => `switched on ${user}`,
   user_deleted: (user) => `deleted the user ${user}`,
+  master_source_added: () => 'set up master files',
+  master_source_changed: () => 'changed the master files',
+  master_source_on: () => 'switched on master files',
+  master_source_off: () => 'switched off master files',
+  master_test_read: () => 'did a test read of the master files',
+  master_changed: () => 'changed the master',
+  master_line_seen: () => 'marked a line as seen',
+  master_file_decided: () => 'decided about a file written again',
+  xts_log_in_added: () => 'added an XTS log in',
+  xts_log_in_changed: () => 'changed an XTS log in',
+  xts_log_in_deleted: () => 'deleted an XTS log in',
+  xts_log_in_tested: () => 'tested an XTS log in',
+  xts_logged_in: () => 'logged in to XTS',
+  xts_logged_out: () => 'logged out of XTS',
+  client_added: () => 'added a client',
+  client_changed: () => 'changed a client',
+  client_on: () => 'switched on a client',
+  client_off: () => 'switched off a client',
+  client_deleted: () => 'deleted a client',
+  client_tested: () => 'tested a client',
+  market_data_tested: () => 'tested Market Data',
+  market_data_changed: () => 'changed the Market Data log in',
+  market_data_logged_in: () => 'logged in to Market Data',
+  market_data_logged_out: () => 'logged out of Market Data',
+  contracts_loaded: () => 'loaded the contract list',
   admin_password_reset: (user) => `reset the password of ${user}`,
+}
+
+const NOTICED: Record<string, string> = {
+  master_folder_lost: 'The master folder cannot be reached',
+  master_folder_back: 'The master folder answers again',
+  master_file_written_again: 'A master file was written again',
+  xts_key_taken: 'Another program logged in with a key',
+  market_data_stopped: 'Market Data stopped',
 }
 
 /** One action as a sentence for the bar at the bottom. */
@@ -52,6 +103,9 @@ export function actionSentence(row: ActionRow): string {
     const who = row.user_id ?? 'An unknown user ID'
     return row.details.includes('Locked until') ? `${who} is locked after 5 wrong tries` : `${who} could not log in`
   }
+  // What the app noticed by itself reads better without its name in front.
+  const noticed = NOTICED[row.action]
+  if (noticed) return `${noticed}: ${row.details}`
   const who = row.actor === 'person' ? (row.name ?? row.user_id ?? '') : whoWords(row)
   const done = row.done ? DONE[row.action]?.(row.subject ?? '') : undefined
   return done ? `${who} ${done}` : `${who}: ${row.title}`

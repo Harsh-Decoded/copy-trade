@@ -52,7 +52,7 @@ fn database_settings(port: u16) -> DatabaseSettings {
         name: "mirroring".into(),
         user: "mirroring".into(),
         connect_timeout: Duration::from_secs(5),
-        server: DatabaseServer::Own { key_store: KeyStoreKind::Memory },
+        server: DatabaseServer::Own,
     }
 }
 

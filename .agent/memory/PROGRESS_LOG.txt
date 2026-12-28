@@ -22,3 +22,43 @@ NOTES:
   - Never leave a dialog's return of the keyboard to the stock dialog: ours are unmounted at once (use-return-focus.ts).
   - src-tauri/windows/installer.nsi is Tauri's template with two differences, named at its top. Compare it with the new
     template when Tauri is upgraded.
+
+DATE: 2026-12-28   AGENT/PERSON: Claude   TASKS: P-2
+DONE: brief written and approved (Smit, 14:37 UTC); the 19 rules built in crates/domain/src/mirroring. 49 tests of the
+  domain pass (30 in the files, 19 days). 541 readings recorded from the Python program are in the repository
+  (crates/domain/tests/data); 40,343 more were compared once and gave the same orders, reports and positions. 8 rules were
+  broken on purpose: each time a test failed. Random days: 4,000 with refused, paused and only-closing trades, 4,000
+  without trouble. Format, clippy and cargo deny pass for the whole workspace.
+IN PROGRESS: nothing.
+NEXT STEP: Smit makes the repository private, then push. Then the brief and pictures of part 3 (master trade file); it needs
+  Q-2 and Q-3.
+BLOCKERS / WAITING ON: Q-1 (private repository), Q-2, Q-3.
+DECISIONS MADE: 0024, 0025.
+NOTES: the recording is made by a script that plays random trades through the Python program's own engine and fake broker;
+  a larger one is compared with MIRRORING_DAYS=<path> cargo test -p domain --test mirroring_days python.
+  Market hours in README, runbook and release notes corrected to 15:45 (NSE F&O since 2026-12-07).
+
+DATE: 2026-12-28   AGENT/PERSON: Claude   TASKS: P-3
+DONE: brief and 12 pictures approved (Smit, 15:00 UTC); reading rules (crates/domain), reader, tables and commands
+  (crates/engine/src/master), the page Master source and its dialogs. Rules 1 and 14 changed on Smit's word (0027).
+  The checks of "just check" pass, "just e2e" 9 of 9; the built screens stand beside the approved ones in docs/design/screens/part-3.
+IN PROGRESS: nothing.
+NEXT STEP: Smit makes the repository private, then commit part 2 and part 3 and push. The brief and pictures of part 4 are sent (Q-14).
+BLOCKERS / WAITING ON: Q-1 (private repository), Q-2 and Q-3 (real files), Q-5 (keys, before part 4 can be tried).
+DECISIONS MADE: 0026, 0027.
+NOTES: tests write made-up files. The flaky test rule_8_a_new_right in users.rs waited for the wrong one of two sessions; fixed in the test.
+
+DATE: 2026-12-28   AGENT/PERSON: Claude   TASKS: P-4
+DONE: brief and 13 pictures approved (Smit, 17:20 UTC); XTS log ins, clients, funds, Market Data, prices and the daily contract list
+  (crates/engine/src/{accounts,market_data,brokers}), the pretend XTS server (tests/fake-xts), pages Accounts, Market Data and
+  Instruments. 24 rules, 29 tests of their own; "just check" steps pass, "just e2e" 11 of 11. No order call is in the code.
+  Not in the approved pictures, built in the same look: Market Data before it is set up, the Change windows with Delete, and
+  Market Data on the Dashboard.
+IN PROGRESS: nothing.
+NEXT STEP: part 5. Parts 2 to 4 are committed and pushed on Smit's word of 18:26 UTC (decision 0031).
+BLOCKERS / WAITING ON: Q-2 and Q-3 (real files), Q-5 (keys).
+DECISIONS MADE: 0028 to 0032.
+NOTES: faults found by the tests and the comparison with the pictures: an answer 503 counted as a refused key; a test could end the
+  session that is in use; the price connection stayed open over midnight; half a refused request was lost; long lists were
+  cut off at the bottom of a page (also Master source of part 3). All fixed, each with a test.
+  Parts 7, 8 and 9 are built side by side in threads of their own (Smit, 18:16 UTC); this thread joins them.

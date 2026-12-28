@@ -42,6 +42,8 @@ pub fn run() -> Result<(), String> {
             fs::read_to_string(EXAMPLE_SETTINGS).map_err(|e| format!("cannot read {EXAMPLE_SETTINGS}: {e}"))?;
         // Development logs everything down to DEBUG (decision 0018).
         let dev = example.replace("level = \"info\"", "level = \"debug\"");
+        // Only Windows has a key store that the app can use.
+        let dev = if cfg!(windows) { dev } else { dev.replace("key_store = \"system\"", "key_store = \"memory\"") };
         fs::write(&settings, dev).map_err(|e| format!("cannot write {}: {e}", settings.display()))?;
         println!("Wrote {} (development settings).", settings.display());
     }

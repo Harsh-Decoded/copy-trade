@@ -35,6 +35,10 @@ brand:
 run: brand
     npm --prefix ui run tauri -- dev --config "{{ brand_config }}"
 
+# A pretend XTS with made-up keys, clients, contracts and prices on 127.0.0.1:18080, to try Accounts and Market Data
+fake-xts *args:
+    cargo run -q -p fake-xts -- {{ args }}
+
 # Get PostgreSQL for the dev database into .dev/pgsql (on Windows); then set PG_BIN to its bin folder
 postgresql:
     pwsh scripts/postgresql/fetch.ps1 -Destination .dev/pgsql
@@ -53,6 +57,7 @@ test:
 # (needs "just db-up")
 e2e: brand
     npm --prefix ui run tauri -- build --debug --no-bundle --config "{{ brand_config }}"
+    cargo build -q -p fake-xts
     node --test ui/e2e/app.e2e.mjs
 
 # Every check before a commit, in the order of standard 16.1; GitHub runs the same after every push (decision 0019)

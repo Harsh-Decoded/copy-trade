@@ -4,15 +4,21 @@ import { CircleXIcon, InfoIcon } from 'lucide-react'
 import { useNow } from '@/hooks/use-now'
 import { useToday } from '@/hooks/use-today'
 import { useDatabase, useDatabaseBack } from '@/lib/engine/live'
-import { dashboardQuery } from '@/lib/engine/queries'
+import { accountsQuery, dashboardQuery, marketDataQuery, masterQuery } from '@/lib/engine/queries'
 import { actionSentence } from '@/lib/engine/words'
-import { fmtClock, fmtDate, toMs } from '@/lib/format'
+import { fmtClock, fmtDate, istDay, toMs } from '@/lib/format'
 
 function Latest() {
-  const latest = useQuery(dashboardQuery(useToday())).data?.latest[0]
+  const today = useToday()
+  const action = useQuery(dashboardQuery(today)).data?.latest[0]
+  const engineNews = [useQuery(masterQuery).data?.latest, useQuery(accountsQuery).data?.latest, useQuery(marketDataQuery).data?.latest]
   const back = useDatabaseBack()
-  const news = back && (!latest || toMs(back) > toMs(latest.at)) ? { at: back, words: 'Database is up again' } : null
-  const shown = news ?? (latest && { at: latest.at, words: actionSentence(latest) })
+  const news = [
+    action && { at: action.at, words: actionSentence(action) },
+    ...engineNews.filter((one) => one && istDay(one.at) === today),
+    back && { at: back, words: 'Database is up again' },
+  ].filter((one) => !!one)
+  const shown = news.toSorted((a, b) => toMs(b.at) - toMs(a.at))[0]
   return (
     <>
       <span className="text-muted-foreground">Latest</span>

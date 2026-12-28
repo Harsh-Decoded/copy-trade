@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { brand } from '../brand'
 import type { ActionRow, UserView } from './types'
-import { actionSentence, initials, isLocked, userState, whoWords } from './words'
+import { actionSentence, initials, isLocked, userState, whoWords, xtsLight } from './words'
 
 const row = (over: Partial<ActionRow>): ActionRow => ({
   action_id: 1,
@@ -82,4 +82,11 @@ it('makes initials from the first and the last name', () => {
   expect(initials('Asha Mehta')).toBe('AM')
   expect(initials('  neha  k  rao ')).toBe('NR')
   expect(initials('Vikram')).toBe('V')
+})
+
+it('shows the worse of the log ins and Market Data in the XTS light', () => {
+  const part = (light: 'none' | 'ok' | 'warn' | 'bad', words: string) => ({ light: { light, words } })
+  expect(xtsLight(undefined, part('ok', 'Connected'))).toEqual({ light: 'none', words: 'not known' })
+  expect(xtsLight(part('ok', 'All logged in'), part('bad', 'Stopped'))).toEqual({ light: 'bad', words: 'log ins: All logged in. Market Data: Stopped' })
+  expect(xtsLight(part('warn', '1 of 2 logged in'), part('none', 'not set up')).light).toBe('warn')
 })

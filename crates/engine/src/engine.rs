@@ -13,12 +13,15 @@ use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use crate::access::{Access, SessionId};
+use crate::accounts::Accounts;
 use crate::actions::read::{ActionsPage, ActionsQuery};
 use crate::actions::{self, Action, ActionCode, Who};
 use crate::clock::Clock;
 use crate::dashboard::{self, DashboardView};
 use crate::events::{EngineEvent, EventBus};
 use crate::health::{DatabaseHealth, Health};
+use crate::market_data::MarketData;
+use crate::master::Master;
 use crate::platform::config::Mode;
 use crate::platform::db;
 use crate::platform::logfile::read::{self as log_read, LogPage, LogQuery};
@@ -60,6 +63,9 @@ struct Inner {
     about: About,
     access: Access,
     users: Users,
+    master: Master,
+    accounts: Accounts,
+    market_data: MarketData,
     /// The app's own database (an installed copy), stopped last.
     own_database: Option<OwnDatabase>,
     running: Mutex<Option<Running>>,
@@ -70,6 +76,8 @@ struct Inner {
 struct Running {
     health_task: JoinHandle<()>,
     idle_task: JoinHandle<()>,
+    /// Read the master's files, keep the XTS log ins open, follow prices and load the contract list.
+    service_tasks: Vec<JoinHandle<()>>,
     stop: watch::Sender<bool>,
     /// Given back when everything has stopped, so another copy can start.
     one_copy: OneCopy,
@@ -86,6 +94,9 @@ pub(crate) struct Parts {
     pub about: About,
     pub access: Access,
     pub users: Users,
+    pub master: Master,
+    pub accounts: Accounts,
+    pub market_data: MarketData,
     pub own_database: Option<OwnDatabase>,
     pub health_task: JoinHandle<()>,
     pub stop: watch::Sender<bool>,
@@ -94,9 +105,13 @@ pub(crate) struct Parts {
 
 impl Engine {
     pub(crate) fn assemble(parts: Parts) -> Self {
+        let mut service_tasks = Vec::from(parts.master.spawn(&parts.stop));
+        service_tasks.push(parts.accounts.spawn(&parts.stop));
+        service_tasks.extend(parts.market_data.spawn(&parts.stop));
         let running = Running {
             health_task: parts.health_task,
             idle_task: end_idle_sessions(parts.access.clone(), parts.stop.subscribe()),
+            service_tasks,
             stop: parts.stop,
             one_copy: parts.one_copy,
         };
@@ -110,6 +125,9 @@ impl Engine {
                 about: parts.about,
                 access: parts.access,
                 users: parts.users,
+                master: parts.master,
+                accounts: parts.accounts,
+                market_data: parts.market_data,
                 own_database: parts.own_database,
                 running: Mutex::new(Some(running)),
             }),
@@ -133,6 +151,21 @@ impl Engine {
     /// Users, log in and log out.
     pub fn users(&self) -> &Users {
         &self.inner.users
+    }
+
+    /// The master's trade files.
+    pub fn master(&self) -> &Master {
+        &self.inner.master
+    }
+
+    /// The client accounts and the XTS log ins.
+    pub fn accounts(&self) -> &Accounts {
+        &self.inner.accounts
+    }
+
+    /// Prices and the daily contract list.
+    pub fn market_data(&self) -> &MarketData {
+        &self.inner.market_data
     }
 
     /// The person used the window, so the 12 hours of rule 7 start again.
@@ -197,6 +230,9 @@ impl Engine {
         let _ = running.stop.send(true);
         let _ = running.health_task.await;
         let _ = running.idle_task.await;
+        for task in running.service_tasks {
+            let _ = task.await;
+        }
         let trace_id = Uuid::new_v4();
         let details = format!("Version {}", self.inner.about.version);
         let action = Action::done(self.inner.clock.now(), Who::System, ActionCode::Stopped, details, trace_id);

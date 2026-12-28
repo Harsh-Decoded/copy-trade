@@ -1,0 +1,24 @@
+# Trading holidays of NSE and BSE for 2027: cash and F&O, which share one list. Weekends are closed and are not listed.
+# Special sessions on a holiday (Muhurat trading) count as closed: no trade file is expected on that day, but one that
+# is there is read. Smit approved this list for AlgoTrade; the brief of part 3 takes it over (rule 13).
+#
+# The app reads this file when it is built. Smit approves every change to it.
+
+year = 2027
+sources = [
+  "NSE circular 179/2026 (NSE/FAOP/78112) of 22 Dec 2026: trading holidays for 2027, Futures & Options",
+  "BSE notice 20261222-8 of 22 Dec 2026: trading holidays for 2027, equity and equity derivatives segments",
+]
+
+holidays = [
+  { date = "2027-01-26", name = "Republic Day" },
+  { date = "2027-03-10", name = "Id-Ul-Fitr" },
+  { date = "2027-03-22", name = "Holi" },
+  { date = "2027-03-26", name = "Good Friday" },
+  { date = "2027-04-14", name = "Dr. Baba Saheb Ambedkar Jayanti" },
+  { date = "2027-04-15", name = "Shri Ram Navami" },
+  { date = "2027-04-19", name = "Shri Mahavir Jayanti" },
+  { date = "2027-05-17", name = "Bakri Id" },
+  { date = "2027-06-16", name = "Muharram" },
+  { date = "2027-10-29", name = "Diwali Laxmi Pujan" },
+]

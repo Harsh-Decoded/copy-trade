@@ -1,0 +1,17 @@
+DECISION 0028: libraries for the calls to XTS
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: named in the brief of part 4, approved by Smit (2026-12-28 17:20 UTC)
+
+DECISION:
+In the app: reqwest 0.13.5 (calls over HTTP), rustls 0.23.49 and tokio-rustls 0.26.6 with rustls-platform-verifier 0.7.1
+(certificates checked against Windows' own store), tokio-tungstenite 0.30.0 and futures-util 0.3.34 (the price stream),
+url 2.5.9. Only in the pretend XTS server for tests, never in the app: axum 0.8.9, hyper 1.13.1, hyper-util 0.1.22. All are
+MIT, Apache-2.0 or ISC.
+
+WHY / SOURCE:
+The standard library has no HTTP, TLS or WebSocket. The app this one started from uses the same set against a real XTS server.
+XTS speaks an old Socket.IO which no maintained Rust library still speaks, so that small part is our own code (socket.rs).
+
+REVISIT WHEN:
+A library of the list is given up, or XTS changes its stream.

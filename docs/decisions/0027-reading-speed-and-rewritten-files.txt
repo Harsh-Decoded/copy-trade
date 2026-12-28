@@ -1,0 +1,17 @@
+DECISION 0027: trade files are read five times a second, and a rewritten file goes on by itself when nothing is missing
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Smit, 2026-12-28 16:48 UTC: files may be rewritten midway, and new trades should be read as fast as possible
+
+DECISION:
+Rule 1 of the part 3 brief said once a second, now five times a second. Each look reads the first and last 4 KB and what is new;
+every byte is compared again every 30 seconds, so a change in the middle is found too.
+Rule 14: a file that was written again is read again every second. When every known trade is in it, the app goes on at once. When
+trades are missing it waits until the file has not changed for 10 seconds. The same positions: it goes on. Different positions: a
+person decides, and only that file waits.
+
+WHY / SOURCE:
+A rewritten file is short while it is being written. Counting it then would look as if the master had closed positions.
+
+REVISIT WHEN:
+Smit's real trade files show another way of writing, or the disk of the main PC is too slow for five looks a second.

@@ -1,0 +1,188 @@
+//! A pretend XTS server for development and tests: the Interactive log in with made-up keys, the funds, the contract list
+//! and the price stream, in the shapes of the XTS documents and with the limits and refusals that brokers add. Made-up
+//! accounts, contracts and prices only. It takes no orders: any other call is refused and noted, so a test can check
+//! that the app made none.
+//!
+//! Tests start it on a free port and steer it through [`FakeXts`]; `just fake-xts` runs it for development. It listens
+//! on this computer only and never connects anywhere.
+
+mod dataset;
+mod interactive;
+mod market;
+mod stream;
+mod world;
+
+use std::fmt;
+use std::io;
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::extract::State;
+use axum::http::{Method, Uri};
+use axum::response::Response;
+use tokio::net::TcpListener;
+use tokio::task::JoinHandle;
+
+pub use dataset::{BSE_CASH, BSE_FO, Listed, NSE_CASH, NSE_FO, contracts_of, day_before, next};
+pub use world::{API_VERSION, Call, DEALER, Failure, Key, MARKET_DATA, ONE_CLIENT, Stats};
+
+use world::{Shared, StreamCommand, World, lock};
+
+/// A running pretend XTS. Dropping it stops the server and drops its streams.
+pub struct FakeXts {
+    address: SocketAddr,
+    shared: Shared,
+    tasks: Vec<JoinHandle<()>>,
+}
+
+impl fmt::Debug for FakeXts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FakeXts").field("address", &self.address).finish_non_exhaustive()
+    }
+}
+
+impl FakeXts {
+    /// Starts on a free port of this computer.
+    pub async fn start(contracts: Vec<Listed>) -> io::Result<Self> {
+        Self::start_on(0, contracts).await
+    }
+
+    pub async fn start_on(port: u16, contracts: Vec<Listed>) -> io::Result<Self> {
+        let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port))).await?;
+        let address = listener.local_addr()?;
+        let mut world = World::new(contracts);
+        world.base = format!("http://{address}");
+        let shared: Shared = Arc::new(Mutex::new(world));
+        let app = interactive::routes().merge(market::routes()).fallback(other_call).with_state(Arc::clone(&shared));
+        let server = tokio::spawn(async move {
+            if let Err(error) = axum::serve(listener, app).await {
+                tracing::warn!(%error, "The pretend XTS stopped");
+            }
+        });
+        Ok(Self { address, shared, tasks: vec![server] })
+    }
+
+    /// The address to type into the app, such as `http://127.0.0.1:18080`.
+    pub fn address(&self) -> String {
+        format!("http://{}", self.address)
+    }
+
+    /// Moves the followed prices every `interval`.
+    pub fn move_prices_every(&mut self, interval: Duration) {
+        let shared = Arc::clone(&self.shared);
+        self.tasks.push(tokio::spawn(async move {
+            let mut ticks = tokio::time::interval(interval);
+            loop {
+                ticks.tick().await;
+                lock(&shared).move_prices();
+            }
+        }));
+    }
+
+    /// Moves the followed prices once and sends them.
+    pub fn move_prices(&self) {
+        lock(&self.shared).move_prices();
+    }
+
+    pub fn stats(&self) -> Stats {
+        lock(&self.shared).stats.clone()
+    }
+
+    /// Where the exchange times of the prices come from (the computer's clock unless set).
+    pub fn set_time_source(&self, now: impl Fn() -> jiff::Timestamp + Send + Sync + 'static) {
+        lock(&self.shared).time = Arc::new(now);
+    }
+
+    /// Another list, such as the next day's.
+    pub fn set_contracts(&self, contracts: Vec<Listed>) {
+        lock(&self.shared).set_contracts(contracts);
+    }
+
+    /// Leaves the lines of a segment such as "BSEFO" out of the list, or puts them back.
+    pub fn set_segment_missing(&self, name: &str, is_missing: bool) {
+        let mut world = lock(&self.shared);
+        if is_missing {
+            world.missing_segments.insert(name.to_owned());
+        } else {
+            world.missing_segments.remove(name);
+        }
+    }
+
+    /// How many instruments the Market Data key may follow.
+    pub fn set_limit(&self, limit: usize) {
+        lock(&self.shared).limit = limit;
+    }
+
+    /// The available funds of an account, in rupees such as "8250.00".
+    pub fn set_funds(&self, account: &str, rupees: &str) {
+        lock(&self.shared).funds.insert(account.to_owned(), rupees.to_owned());
+    }
+
+    /// The log in's answer names no client codes, as some dealers' keys do.
+    pub fn hide_client_codes(&self) {
+        lock(&self.shared).is_list_of_clients_hidden = true;
+    }
+
+    /// The broker no longer takes this key, or takes it again.
+    pub fn set_refused(&self, key: &Key, is_refused: bool) {
+        let mut world = lock(&self.shared);
+        if is_refused {
+            world.refused_keys.insert(key.key);
+        } else {
+            world.refused_keys.remove(key.key);
+        }
+    }
+
+    /// Another program logs in with the key, which ends the app's session.
+    pub fn take_key(&self, key: &Key) {
+        lock(&self.shared).open_session(key);
+    }
+
+    /// Whether `key` has a session now.
+    pub fn has_session(&self, key: &Key) -> bool {
+        lock(&self.shared).sessions.contains_key(key.key)
+    }
+
+    /// Every call is answered with HTTP 503 and the streams are dropped, as when the server goes away.
+    pub fn set_away(&self, is_away: bool) {
+        lock(&self.shared).is_away = is_away;
+        if is_away {
+            self.drop_streams();
+        }
+    }
+
+    /// The next `times` answers to `call` go wrong as `failure` says.
+    pub fn fail_next(&self, call: Call, failure: Failure, times: usize) {
+        lock(&self.shared).failures.entry(call).or_default().extend(std::iter::repeat_n(failure, times));
+    }
+
+    /// Drops every stream without a closing handshake, as when the network goes.
+    pub fn drop_streams(&self) {
+        let mut world = lock(&self.shared);
+        for (_, stream) in std::mem::take(&mut world.streams) {
+            let _ = stream.send(StreamCommand::Drop);
+        }
+        world.stats.streams = 0;
+    }
+
+    /// Stops sending prices and answering heartbeats, or starts again.
+    pub fn set_muted(&self, is_muted: bool) {
+        lock(&self.shared).is_muted = is_muted;
+    }
+}
+
+impl Drop for FakeXts {
+    fn drop(&mut self) {
+        self.drop_streams();
+        for task in &self.tasks {
+            task.abort();
+        }
+    }
+}
+
+/// Orders and everything else the app must not call.
+async fn other_call(State(shared): State<Shared>, method: Method, uri: Uri) -> Response {
+    lock(&shared).stats.other_calls.push(format!("{method} {}", uri.path()));
+    world::error(404, "e-pretend-0404", "The pretend XTS does not have this call")
+}

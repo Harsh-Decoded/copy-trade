@@ -1,0 +1,492 @@
+//! What the Master source page and the Master light show.
+
+use domain::ist::{ist, ist_day};
+use domain::master_file::{FileKind, Layout, positions};
+use domain::mirroring::{Segment, Side};
+use domain::trading_days::TradingDays;
+use jiff::civil::{Date, Time, time};
+use jiff::{SignedDuration, Timestamp};
+use rust_decimal::Decimal;
+use serde::Serialize;
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+
+use super::Holding;
+use super::book::Counted;
+use super::source::{Source, file_words};
+use super::state::{FileState, Running, State, Status};
+use super::store::SavedLine;
+pub use crate::status::{Latest, Light, Mark};
+
+/// Rule 13: from this time on a missing file is a warning.
+const FILE_EXPECTED_AT: Time = time(9, 30, 0, 0);
+/// The newest trades of today that the page lists.
+const MOST_TRADES: usize = 2000;
+
+pub(super) const fn segment_words(segment: Segment) -> &'static str {
+    segment.words()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MasterView {
+    /// The Master light at the top.
+    pub light: Mark,
+    /// Such as "Master TESTM1 (XTS files), TM01 (GETS files)".
+    pub title: Option<String>,
+    pub sources: Vec<SourceView>,
+    pub notices: Vec<Notice>,
+    pub positions: usize,
+    pub trades_today: usize,
+    pub lines_not_read: i64,
+    /// The newest thing that was read, for the line at the bottom.
+    pub latest: Option<Latest>,
+    /// Rule 16. Mirroring comes in part 5; until then nothing stands in the way.
+    pub can_change_master: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SourceView {
+    pub kind: FileKind,
+    pub is_on: bool,
+    pub account: String,
+    pub folder: String,
+    pub count_from: Date,
+    pub chosen: Vec<Segment>,
+    pub changed_columns: BTreeMap<Segment, Vec<Layout>>,
+    /// Sent back with a change, so nobody overwrites what another admin changed meanwhile.
+    pub version: i64,
+    pub mark: Mark,
+    pub last_read_at: Option<Timestamp>,
+    pub segments: Vec<SegmentView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SegmentView {
+    pub segment: Segment,
+    pub name: &'static str,
+    /// Trades of the master in today's file; None when the segment is off.
+    pub trades: Option<usize>,
+    pub last_trade: Option<String>,
+    pub mark: Mark,
+}
+
+/// Something a person must know or do. The page writes the sentences.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "about", rename_all = "snake_case")]
+pub enum Notice {
+    FolderLost {
+        kind: FileKind,
+        folder: String,
+        since: Timestamp,
+        problem: String,
+    },
+    CannotOpen {
+        kind: FileKind,
+        segment: &'static str,
+        problem: String,
+    },
+    WrittenAgain(WrittenAgain),
+    LinesNotRead {
+        count: i64,
+    },
+    NoFile {
+        kind: FileKind,
+        segments: Vec<&'static str>,
+    },
+    /// The year has no holiday list, so a day without a file cannot be told from a holiday.
+    NoHolidays {
+        year: i16,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WrittenAgain {
+    pub id: u64,
+    pub kind: FileKind,
+    pub segment: Segment,
+    pub name: &'static str,
+    pub day: Date,
+    pub since: Timestamp,
+    pub account: String,
+    pub trades_before: usize,
+    pub trades_now: usize,
+    /// How many contracts were compared.
+    pub contracts: usize,
+    pub differences: Vec<DifferenceView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DifferenceView {
+    pub contract: String,
+    pub before: i64,
+    pub now: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PositionView {
+    pub contract: String,
+    pub segment: &'static str,
+    pub from: Vec<FileKind>,
+    pub earlier_days: i64,
+    pub bought_today: i64,
+    pub sold_today: i64,
+    pub now: i64,
+    pub last_trade_at: Timestamp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TradeView {
+    pub at: Timestamp,
+    pub from: Vec<FileKind>,
+    pub contract: String,
+    pub is_buy: bool,
+    pub units: i64,
+    pub price: String,
+    pub order: Option<String>,
+    /// How long after the trade it was read, in tenths of a second.
+    pub read_after_tenths: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LineView {
+    pub id: i64,
+    pub read_at: Timestamp,
+    pub file: String,
+    pub day: Date,
+    pub line: Option<u64>,
+    /// How many later lines with the same reason this entry stands for.
+    pub more: i64,
+    pub reason: String,
+    pub text: Option<String>,
+    pub seen_at: Option<Timestamp>,
+    pub seen_by: Option<String>,
+}
+
+impl From<SavedLine> for LineView {
+    fn from(line: SavedLine) -> Self {
+        Self {
+            id: line.id,
+            read_at: line.read_at,
+            file: file_words(line.file.kind, line.file.segment),
+            day: line.file.day,
+            line: line.line,
+            more: line.more,
+            reason: line.reason,
+            text: line.text,
+            seen_at: line.seen_at,
+            seen_by: line.seen_by,
+        }
+    }
+}
+
+fn moment(at: jiff::civil::DateTime) -> Timestamp {
+    at.to_zoned_datetime(ist()).map_or(Timestamp::UNIX_EPOCH, |at| at.timestamp())
+}
+
+/// "84.35", "25948.20": two places at least, more when the price has them.
+fn price_words(price: Decimal) -> String {
+    let mut price = price;
+    if price.scale() < 2 {
+        price.rescale(2);
+    }
+    price.to_string()
+}
+
+/// Everything the page needs again and again.
+pub(super) struct Now<'d> {
+    pub at: Timestamp,
+    pub days: &'d TradingDays,
+}
+
+impl Now<'_> {
+    fn today(&self) -> Date {
+        ist_day(self.at)
+    }
+
+    fn file_is_late(&self) -> bool {
+        self.days.is_trading_day(self.today()) && self.at.to_zoned_datetime(ist()).time() >= FILE_EXPECTED_AT
+    }
+}
+
+pub(super) fn master(state: &State, now: &Now<'_>) -> MasterView {
+    let counted = state.book.counted(|kind| state.counts_from(kind));
+    let today = now.today();
+    let notices = notices(state, now);
+    let sources: Vec<SourceView> = state.sources.values().map(|running| source(state, running, now)).collect();
+    let lines_not_read = lines_not_read(state);
+    let named = state.sources.values().filter(|running| running.source.is_on);
+    let names: Vec<String> =
+        named.map(|r| format!("{} ({} files)", r.source.account.as_str(), r.source.kind.words())).collect();
+    MasterView {
+        light: light(state, &sources, &notices),
+        title: (!names.is_empty()).then(|| format!("Master {}", names.join(", "))),
+        sources,
+        positions: held(&counted, now).len(),
+        trades_today: counted.iter().filter(|one| one.trade.trade.at.date() == today).count(),
+        lines_not_read,
+        latest: latest(state, &counted),
+        can_change_master: !state.sources.is_empty(),
+        notices,
+    }
+}
+
+fn light(state: &State, sources: &[SourceView], notices: &[Notice]) -> Mark {
+    if state.sources.is_empty() {
+        return Mark::new(Light::None, "not set up");
+    }
+    if sources.iter().all(|source| !source.is_on) {
+        return Mark::new(Light::None, "switched off");
+    }
+    let of_notices = notices.iter().map(|notice| match notice {
+        Notice::FolderLost { .. } => (Light::Bad, "folder not reachable"),
+        Notice::CannotOpen { .. } => (Light::Bad, "file cannot be opened"),
+        Notice::WrittenAgain(_) => (Light::Warn, "a file was written again"),
+        Notice::LinesNotRead { .. } => (Light::Warn, "lines not read"),
+        Notice::NoFile { .. } => (Light::Warn, "no file yet"),
+        Notice::NoHolidays { .. } => (Light::Warn, "no holiday list"),
+    });
+    let (light, words) = of_notices.max_by_key(|(light, _)| *light).unwrap_or((Light::Ok, "reading"));
+    Mark::new(light, words)
+}
+
+fn lines_not_read(state: &State) -> i64 {
+    state.sources.values().flat_map(|running| running.new_lines.values()).map(|unseen| unseen.count).sum()
+}
+
+fn notices(state: &State, now: &Now<'_>) -> Vec<Notice> {
+    let today = now.today();
+    let mut notices = Vec::new();
+    for running in state.sources.values().filter(|running| running.source.is_on) {
+        let Source { kind, folder, account, segments, .. } = &running.source;
+        if let Some(lost) = &running.unreachable {
+            notices.push(Notice::FolderLost {
+                kind: *kind,
+                folder: folder.clone(),
+                since: lost.since,
+                problem: lost.words.clone(),
+            });
+        }
+        let mut without_file = Vec::new();
+        for (&(segment, day), file) in running.files.iter().filter(|((segment, _), _)| segments.contains(segment)) {
+            match &file.status {
+                Status::CannotOpen(problem) => notices.push(Notice::CannotOpen {
+                    kind: *kind,
+                    segment: segment_words(segment),
+                    problem: problem.clone(),
+                }),
+                Status::NoFile if day == today && now.file_is_late() => without_file.push(segment_words(segment)),
+                _ => {}
+            }
+            if let Some(again) = &file.again
+                && let Some((id, compared)) = again.asked()
+            {
+                let views = compared.recount.differences.iter().map(|difference| DifferenceView {
+                    contract: difference.contract.to_string(),
+                    before: difference.before,
+                    now: difference.now,
+                });
+                notices.push(Notice::WrittenAgain(WrittenAgain {
+                    id,
+                    kind: *kind,
+                    segment,
+                    name: segment_words(segment),
+                    day,
+                    since: again.since,
+                    account: account.as_str().to_owned(),
+                    trades_before: compared.trades_before,
+                    trades_now: compared.new_file.trades.len(),
+                    contracts: compared.recount.contracts,
+                    differences: views.collect(),
+                }));
+            }
+        }
+        if !without_file.is_empty() {
+            notices.push(Notice::NoFile { kind: *kind, segments: without_file });
+        }
+    }
+    let count = lines_not_read(state);
+    if count > 0 {
+        notices.push(Notice::LinesNotRead { count });
+    }
+    if !state.sources.is_empty() && !now.days.covers(today) {
+        notices.push(Notice::NoHolidays { year: today.year() });
+    }
+    notices
+}
+
+fn source(state: &State, running: &Running, now: &Now<'_>) -> SourceView {
+    let source = &running.source;
+    let segments: Vec<SegmentView> =
+        Segment::ALL.into_iter().map(|segment| segment_view(state, running, segment, now)).collect();
+    let mark = if !source.is_on {
+        Mark::new(Light::None, "Off")
+    } else if running.unreachable.is_some() {
+        Mark::new(Light::Bad, "Folder not reachable")
+    } else if running.files.values().any(|file| matches!(file.status, Status::CannotOpen(_))) {
+        Mark::new(Light::Bad, "File cannot be opened")
+    } else if running.files.values().any(|file| file.again.as_ref().is_some_and(|again| again.asked().is_some())) {
+        Mark::new(Light::Warn, "Needs you")
+    } else if running.last_read_at.is_none() {
+        Mark::new(Light::None, "Reading earlier trades")
+    } else {
+        Mark::new(Light::Ok, "Reading")
+    };
+    SourceView {
+        kind: source.kind,
+        is_on: source.is_on,
+        account: source.account.as_str().to_owned(),
+        folder: source.folder.clone(),
+        count_from: source.count_from,
+        chosen: source.segments.iter().copied().collect(),
+        changed_columns: source.changed_layouts.clone(),
+        version: source.version,
+        mark,
+        last_read_at: running.last_read_at,
+        segments,
+    }
+}
+
+fn segment_view(state: &State, running: &Running, segment: Segment, now: &Now<'_>) -> SegmentView {
+    let source = &running.source;
+    let name = segment_words(segment);
+    let off = |words: &str| SegmentView {
+        segment,
+        name,
+        trades: None,
+        last_trade: None,
+        mark: Mark::new(Light::None, words),
+    };
+    if source.layouts(segment).is_empty() {
+        return off("Needs a sample file");
+    }
+    if !source.segments.contains(&segment) {
+        return off("Off");
+    }
+    let id = super::book::FileId { kind: source.kind, segment, day: now.today() };
+    let trades = state.book.of_file(id);
+    let last = trades.iter().map(|trade| trade.trade.at).max();
+    let new_lines = running.new_lines.get(&segment).map_or(0, |unseen| unseen.count);
+    // An earlier day's file that waits for a person is told here too.
+    let waiting = running.files.iter().find(|((of, _), file)| *of == segment && file.again.is_some());
+    let file = waiting.map(|(_, file)| file).or_else(|| state.file(id));
+    SegmentView {
+        segment,
+        name,
+        trades: Some(trades.len()),
+        last_trade: last.map(|at| at.strftime("%H:%M:%S").to_string()),
+        mark: file_mark(running, file, trades.len(), new_lines, now),
+    }
+}
+
+fn file_mark(running: &Running, file: Option<&FileState>, trades: usize, new_lines: i64, now: &Now<'_>) -> Mark {
+    if !running.source.is_on {
+        return Mark::new(Light::None, "Off");
+    }
+    if running.unreachable.is_some() {
+        return Mark::new(Light::Bad, "Waiting for the folder");
+    }
+    let Some(file) = file else { return Mark::new(Light::None, "Not read yet") };
+    if let Some(again) = &file.again {
+        return match again.asked() {
+            None => Mark::new(Light::Warn, "Written again, counting"),
+            Some((_, compared)) => {
+                let count = compared.recount.differences.len();
+                let word = if count == 1 { "difference" } else { "differences" };
+                Mark::new(Light::Warn, format!("Written again, {count} {word}"))
+            }
+        };
+    }
+    match &file.status {
+        Status::CannotOpen(_) => Mark::new(Light::Bad, "Cannot be opened"),
+        Status::NoFile if !now.days.is_trading_day(now.today()) => Mark::new(Light::None, "No trading today"),
+        Status::NoFile if now.file_is_late() => Mark::new(Light::Warn, "No file yet"),
+        Status::NoFile => Mark::new(Light::None, "No file yet"),
+        Status::NotLooked => Mark::new(Light::None, "Not read yet"),
+        Status::Read if new_lines > 0 => {
+            let word = if new_lines == 1 { "line" } else { "lines" };
+            Mark::new(Light::Warn, format!("Reading, {new_lines} {word} unread"))
+        }
+        Status::Read if trades == 0 => Mark::new(Light::None, "No trades of the master yet"),
+        Status::Read => Mark::new(Light::Ok, "Reading"),
+    }
+}
+
+fn latest(state: &State, counted: &[Counted<'_>]) -> Option<Latest> {
+    let of_kind = |(&kind, running): (&FileKind, &'_ Running)| {
+        let segments = running.new_lines.iter();
+        segments.map(|(&segment, unseen)| (unseen.last_read_at, kind, segment)).max_by_key(|(at, ..)| *at)
+    };
+    let line = state.sources.iter().filter_map(of_kind).max_by_key(|(at, ..)| *at).map(|(at, kind, segment)| Latest {
+        at,
+        words: format!("A line of {} could not be read", file_words(kind, segment)),
+    });
+    latest_trade(state, counted).into_iter().chain(line).max_by_key(|latest| latest.at)
+}
+
+fn latest_trade(state: &State, counted: &[Counted<'_>]) -> Option<Latest> {
+    let last = counted.iter().max_by_key(|one| (one.trade.read_at, one.trade.trade.at))?;
+    let trade = &last.trade.trade;
+    let account = state.sources.get(&last.kind)?.source.account.as_str();
+    let did = if trade.side == Side::Buy { "bought" } else { "sold" };
+    let words = format!("{account} {did} {} {} at {}", trade.units, trade.contract, price_words(trade.price));
+    Some(Latest { at: last.trade.read_at, words })
+}
+
+fn held(counted: &[Counted<'_>], now: &Now<'_>) -> Vec<domain::master_file::Held> {
+    let today = now.today();
+    positions(counted.iter().map(|one| (one.files, &one.trade.trade)), today, now.days.session_of(today))
+}
+
+pub(super) fn position_rows(state: &State, now: &Now<'_>) -> Vec<PositionView> {
+    let counted = state.book.counted(|kind| state.counts_from(kind));
+    held(&counted, now)
+        .into_iter()
+        .map(|row| PositionView {
+            now: row.now(),
+            contract: row.contract.to_string(),
+            segment: segment_words(row.contract.segment),
+            from: row.from.into_iter().collect(),
+            earlier_days: row.earlier_days,
+            bought_today: row.bought_today,
+            sold_today: row.sold_today,
+            last_trade_at: moment(row.last_trade),
+        })
+        .collect()
+}
+
+/// Held contracts first, then those that were only traded today; both in the order of the page.
+pub(super) fn holdings(state: &State, now: &Now<'_>) -> Vec<Holding> {
+    let counted = state.book.counted(|kind| state.counts_from(kind));
+    let mut holdings: Vec<Holding> =
+        held(&counted, now).into_iter().map(|row| Holding { now: row.now(), contract: row.contract }).collect();
+    holdings.sort_by_key(|holding| holding.now == 0);
+    holdings
+}
+
+/// Today's trades, newest first.
+pub(super) fn trade_rows(state: &State, now: &Now<'_>) -> Vec<TradeView> {
+    let today = now.today();
+    let mut counted = state.book.counted(|kind| state.counts_from(kind));
+    counted.retain(|one| one.trade.trade.at.date() == today);
+    counted.sort_by_key(|one| Reverse((one.trade.trade.at, one.trade.line)));
+    counted.truncate(MOST_TRADES);
+    counted
+        .into_iter()
+        .map(|one| {
+            let trade = &one.trade.trade;
+            let at = moment(trade.at);
+            // The two PCs' clocks can differ by a little; a trade is never read before it happened.
+            let waited = one.trade.read_at.duration_since(at).max(SignedDuration::ZERO);
+            TradeView {
+                at,
+                from: one.files.to_vec(),
+                contract: trade.contract.to_string(),
+                is_buy: trade.side == Side::Buy,
+                units: trade.units,
+                price: price_words(trade.price),
+                order: trade.order.clone(),
+                read_after_tenths: i64::try_from(waited.as_millis() / 100).unwrap_or(i64::MAX),
+            }
+        })
+        .collect()
+}

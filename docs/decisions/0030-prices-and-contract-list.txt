@@ -1,0 +1,16 @@
+DECISION 0030: prices follow the master; only today's contract list is used
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Smit, with the brief of part 4 (rules 18 to 23)
+
+DECISION:
+The app asks for prices only for contracts that the master holds or traded today, held ones first, up to the key's limit, at most
+100 a request and 10 seconds apart. The list of NSE and BSE F&O and cash is loaded once a day from 08:30 IST. Yesterday's list
+is never used: until today's is there, nothing is sized. A master contract that is not in it is shown and not mirrored. A BSE
+contract of which the file names only the month is taken when exactly one contract of the list fits (closes K-9).
+
+WHY / SOURCE:
+Lot sizes, freeze quantities and price steps change from one day to the next; an old one makes wrong orders.
+
+REVISIT WHEN:
+The master trades more contracts than the key allows.

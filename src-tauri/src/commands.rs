@@ -13,6 +13,9 @@ use uuid::Uuid;
 use crate::state::{self, Shared, problem};
 use crate::view::{AboutView, AppStateView, about_view};
 
+pub mod accounts;
+pub mod market_data;
+pub mod master;
 pub mod users;
 
 /// Remembers and tells the window that the session ended when the engine says so.

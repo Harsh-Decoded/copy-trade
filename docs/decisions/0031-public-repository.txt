@@ -1,0 +1,21 @@
+DECISION 0031: The repository stays public; what may never be in it
+DATE: 2026-12-28
+STATUS: accepted; supersedes 0023
+DECIDED BY: Smit
+
+DECISION:
+Finished parts are committed and pushed to this public repository. Before every push the change is searched for code of
+Smit's private repositories, keys and passwords, client account codes, broker server addresses, real trade rows and names of
+people or brokers. The column layouts of the XTS and GETS trade files may be here; nothing else that comes from a private
+repository may.
+
+WHY / SOURCE:
+Smit, 18:26 UTC: "Repo are intentionally public but ensure no leaks of private repo data or critical informations".
+Smit's answer on a card, 18:27 UTC: "Layouts may be public".
+
+HOW THE SEARCH IS DONE:
+gitleaks (part of "just check"); a comparison of every new line with the lines of the private repository; a search for
+account codes, folder names, internet addresses and names. Test files use made-up accounts (TC0101, TESTM1, TM01).
+
+REVISIT WHEN:
+Smit makes the repository private or asks for more to be kept out.

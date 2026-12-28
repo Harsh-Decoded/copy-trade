@@ -3,14 +3,14 @@ Updated: 2026-12-28
 ID | TITLE | STATUS | OWNER | CREATED | UPDATED | LINKS | NOTES
 
 P-1  | Base: window, users and rights, records, logs, own database, installer, checks | in review | Claude | 2026-12-28 |
-       2026-12-28 | .agent/briefs/PART_1_BASE.txt, branch claude/project-thread-0x68w0 | built; open: run on GitHub and on Smit's Windows PC, then Smit's word
-P-2  | Mirroring rules: sizes, targets, closing first, missed trades, splitting, limits | todo | - | needs its brief
-P-3  | Master trade file: XTS (Symphony) and GETS (Non-Colo), daily contract list, Master source page | todo | - | Q-2, Q-3
-P-4  | Accounts: clients, sizes, segments, limits, XTS log in, funds | todo | - | Q-5
-P-5  | TEST mirroring: pretend orders, Dashboard, Orders, Positions, alert bell, Pause | todo | - | Q-4
+       2026-12-28 | .agent/briefs/PART_1_BASE.txt, branch claude/project-thread-0x68w0 | built, pushed, GitHub checks passed; installer 0.1.0 made (Installers run 52316223783 green, draft release); open: a try on Smit's Windows PC, then Smit's word
+P-2  | Mirroring rules: sizes, targets, closing first, missed trades, splitting, limits | in review: built, tested and pushed | Claude | 2026-12-28 | .agent/briefs/PART_2_MIRRORING_RULES.txt
+P-3  | Master trade file: XTS (Symphony) and GETS (Non-Colo), Master source page | in review: built, tested and pushed | Claude | 2026-12-28 | .agent/briefs/PART_3_MASTER_TRADE_FILE.txt | open: a real trading day of files (Q-2), Q-3
+P-4  | Accounts: clients, sizes, segments, limits, XTS log in, funds, prices, daily contract list | in review: built, tested and pushed | Claude | 2026-12-28 | .agent/briefs/PART_4_ACCOUNTS.txt | open: real XTS keys (Q-5, K-14)
+P-5  | TEST mirroring: pretend orders, Dashboard, Orders, Positions, alert bell, Pause | in progress | Claude | 2026-12-28 | Q-4
 P-6  | LIVE mirroring: real orders, broken connections, restart, kill switch | todo | - | Q-6 to Q-9
-P-7  | Corrections and risk: compare with the broker, Correct, Close, loss and profit limits | todo | -
-P-8  | Master from XTS | todo | -
-P-9  | Daily use: end-of-day report, Excel, set-up guide, backup and restore, BSE cash | todo | -
+P-7  | Corrections and risk: compare with the broker, Correct, Close, loss and profit limits | brief in its own thread, side by side (Smit, 2026-12-28 18:16 UTC) | Claude
+P-8  | Master from XTS | brief in its own thread, side by side | Claude
+P-9  | Daily use: end-of-day report, Excel, set-up guide, backup and restore, BSE cash | brief in its own thread, side by side | Claude
 P-10 | Office PCs: other PCs, encrypted, own log ins | todo | -
 Later| Zerodha, Angel One, Upstox; Telegram; pending orders | todo | -

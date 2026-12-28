@@ -226,7 +226,9 @@ async fn rule_7_12_hours_without_use_or_a_restart_ends_the_session() {
 async fn rule_8_a_new_right_password_switch_off_delete_or_log_out_now_ends_the_session_at_once() {
     let (app, asha) = TestApp::with_admin().await;
     let users = app.engine.users();
-    app.add(asha, "vikram", AccessRight::DailyWork).await;
+    // Only one session at a time, so the first event told is the one of `session`.
+    let first = app.add(asha, "vikram", AccessRight::DailyWork).await;
+    users.log_out(first).await;
     let mut events = app.engine.subscribe();
     for step in ["right", "password", "log out", "switch off", "delete"] {
         let session = match app.log_in("vikram", OWN_PASSWORD).await {

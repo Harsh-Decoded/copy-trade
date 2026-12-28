@@ -32,7 +32,7 @@ connect_timeout_secs = 5    # whole seconds, 1 to 60: how long start-up waits fo
 #          Its server log is in <data folder>/logs/database, one file a day.
 #   false  someone else starts the database, such as `just db-up` in development; APP_DB_PASSWORD holds the password.
 own_server = false
-# key_store (text; optional, default "system"): where the own database's two random passwords are kept when
-# own_server is true. "system" is Windows Credential Manager; "memory" only for tests, as the passwords are forgotten
-# when the app stops and the database cannot be opened again.
+# key_store (text; optional, default "system"): where the XTS keys are kept, and the two random passwords of the app's
+# own database. "system" is Windows Credential Manager; "memory" only for tests and for development away from Windows,
+# as everything in it is forgotten when the app stops.
 key_store = "system"

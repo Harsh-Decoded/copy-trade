@@ -1,0 +1,41 @@
+XTS: WHAT THE APP RELIES ON
+Updated: 2026-12-28 (part 4). Code: crates/engine/src/brokers/xts. Pretend server: tests/fake-xts (just fake-xts).
+
+SOURCES
+Symphony's XTS documents (Interactive API v2.0, Market Data API v2.0) and what one broker's servers really answered to the
+app this one started from, December 2026. "Seen" below means the second. UNVERIFIED means neither settles it. Another
+broker's server can differ: what it answers is shown in its own words and stands in the app log, without keys.
+
+INTERACTIVE API (accounts)
+Log in, one try each:
+  1. POST <server>/hostlookup {accesspassword: the document's fixed word, version} -> uniqueKey, connectionString. The version is
+     a setting of each log in: seen interactive_1.0.1 taken and interactive_1.0.2 refused by the same server. "type" may be
+     "success" or true (seen).
+  2. POST <connectionString>/user/session {appKey, secretKey, source: "WEBAPI", uniqueKey} -> token (at most 24 hours),
+     userID, isInvestorClient, clientCodes, exchangeSegmentArray (names are in "key").
+  An https:// server is never moved to http by the host lookup's answer.
+One session per key: a log in with the same key anywhere ends ours (rule 6).
+GET /user/balance (?clientID= for a dealer's key): funds, and whether the session still lives. One read a second for each
+  log in, so a dealer with many clients is read one after the other.
+Session ended: HTTP 401 or 403, a code that starts "e-session", or words that name the token or session. An answer 5xx or no
+  answer is the server being away, never a refused key.
+Orders, order book, trade book, positions: parts 5 to 7; nothing of them is in the code yet.
+
+MARKET DATA API
+The JSON server, <server>/apimarketdata. The binary one (/apibinarymarketdata) sends prices only as binary packets (seen).
+POST /auth/login {appKey, secretKey, source}. DELETE /auth/logout may not exist (seen): taken as logged out.
+POST /instruments/master {exchangeSegmentList}: rows with | between the fields, some 60 MB; time limit 180 s.
+  Fields from 0: 1 number, 2 kind (1 future, 2 option, 8 share), 3 name, 4 description, 5 series, 10 freeze quantity,
+  11 price step, 12 lot, 13 multiplier, 16 expiry, 17 strike, 18 option type (3 CE, 4 PE). A row whose multiplier is not 1
+  is left out.
+POST /instruments/subscription {instruments, xtsMessageCode: 1501}: at most 100 a request (seen: 400 e-quotes-0003). Sooner
+  than some 10 s after the last one is refused (seen: 404 e-apirl-0004 or a web page). The app waits 10 s and tries a refused
+  request again after 10, 20, 40, then every 60 s. The number of contracts per key is set by the broker (seen: 500).
+Prices: Socket.IO, Engine.IO 3 over a WebSocket, events "joined" and "1501-json-full". A log in elsewhere with the same key
+  ends the stream without a word (seen).
+Times: whole seconds since 1980-01-01 00:00 IST for NSE, since 1970-01-01 00:00 IST for BSE (seen).
+
+UNVERIFIED FOR THIS APP
+- Everything above with the keys Smit types in, and a dealer's key with many clients: K-14.
+- How many reads a second a broker takes from one dealer's key.
+- What the freeze quantity means to the unit: the app sends less than it.

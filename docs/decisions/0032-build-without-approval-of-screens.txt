@@ -1,0 +1,16 @@
+DECISION 0032: Screens and open choices go ahead without an approval
+DATE: 2026-12-28
+STATUS: accepted; changes sections 2.7 and 17.0 of the standard for this project
+DECIDED BY: Smit
+
+DECISION:
+Screens are built directly, in the look of the approved ones. Open choices of any part go ahead on the recommended option.
+Each choice is written in the brief of its part, under "CHOICES MADE WITHOUT ASKING", so that Smit can read and change it.
+A step that cannot be undone, and everything that reaches a real broker account, still waits for Smit.
+
+WHY / SOURCE:
+Smit, 18:26 UTC: "UI would not need approval from now you can build it directly" and "later work without my interection with
+your recommended decision on going".
+
+REVISIT WHEN:
+Smit asks to see pictures or briefs again before the build.

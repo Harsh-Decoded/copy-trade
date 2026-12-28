@@ -1,6 +1,6 @@
 DECISION 0023: Part 1 is pushed while the repository is still public
 DATE: 2026-12-28
-STATUS: accepted; supersedes 0004
+STATUS: superseded by 0031; superseded 0004
 DECIDED BY: Smit
 
 DECISION:

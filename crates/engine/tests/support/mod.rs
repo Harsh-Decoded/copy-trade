@@ -4,19 +4,25 @@
 // Each test file is its own crate and uses part of these helpers, so the rest is unused there.
 #![allow(dead_code)]
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use domain::master_file::{FileKind, file_of_day};
+use domain::mirroring::Segment;
 use domain::rights::AccessRight;
 use engine::access::SessionId;
 use engine::actions::read::{ActionRow, ActionsQuery};
 use engine::clock::{Clock, ManualClock};
+use engine::master::SourceDraft;
 use engine::platform::config::{EXAMPLE_SETTINGS, Secret};
+use engine::platform::keystore::{KeyStore, KeyStoreKind};
 use engine::problem::Problem;
 use engine::users::FirstAdmin;
 use engine::users::admin::{NewUser, Seen, UserView};
 use engine::{Engine, EngineOptions, VersionInfo};
 use jiff::Timestamp;
+use jiff::civil::date;
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, Connection, PgConnection};
 use uuid::Uuid;
@@ -57,13 +63,49 @@ pub fn options(data_dir: PathBuf, clock: Option<Arc<dyn Clock>>) -> EngineOption
         built_at: "2026-12-28T00:00:00Z".into(),
         environment: "test",
     };
-    EngineOptions { data_dir, version, clock, postgres: None }
+    // Outlives a restart in the same test, as the key store of Windows does.
+    let keys = KeyStore::new(KeyStoreKind::Memory, "test");
+    EngineOptions { data_dir, version, clock, postgres: None, keys: Some(keys) }
 }
 
 pub fn temporary_folder() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("engine test {}", Uuid::new_v4().simple()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
+}
+
+/// A made-up XTS line: `account` bought `units` of a NIFTY call of 29 December 2026 on Monday.
+pub fn bought(number: u32, strike: u32, units: i64, account: &str) -> String {
+    traded(number, strike, 1, units, account)
+}
+
+pub fn sold(number: u32, strike: u32, units: i64, account: &str) -> String {
+    traded(number, strike, 2, units, account)
+}
+
+fn traded(number: u32, strike: u32, side: u8, units: i64, account: &str) -> String {
+    format!(
+        "{number},11,,NIFTY,29DEC2026,{strike},CE,,,,,,,{side},{units},84.35,,{account},,,,28 Dec 2026 10:20:05,,7,,,\r\n"
+    )
+}
+
+/// Trade files of Monday with these texts, and the settings that read them.
+pub fn trade_files(kind: FileKind, account: &str, files: &[(Segment, String)]) -> SourceDraft {
+    let (folder, monday) = (temporary_folder(), date(2026, 12, 28));
+    for (segment, text) in files {
+        let path = folder.join(file_of_day(kind, *segment, monday));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    SourceDraft {
+        kind,
+        account: account.into(),
+        folder: folder.to_str().unwrap().into(),
+        count_from: monday,
+        segments: files.iter().map(|(segment, _)| *segment).collect(),
+        columns: BTreeMap::new(),
+        version: None,
+    }
 }
 
 pub struct TestApp {
@@ -109,6 +151,12 @@ impl TestApp {
     /// Adds a user who has not logged in yet.
     pub async fn add_only(&self, admin: SessionId, user_id: &str, right: AccessRight) {
         self.engine.users().add(admin, new_user(user_id, right)).await.unwrap();
+    }
+
+    /// Closes the app and opens it again.
+    pub async fn restart(&mut self) {
+        self.engine.shutdown().await;
+        self.engine = engine::start(&self.options).await.unwrap();
     }
 
     pub async fn log_in(&self, user_id: &str, password: &str) -> Result<SessionId, Problem> {

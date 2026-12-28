@@ -1,10 +1,10 @@
-// The whole of part 1 in the real app: the built window with its engine and a real PostgreSQL, driven as a person does
+// The parts built so far in the real app: the built window with its engine and a real PostgreSQL, driven as a person does
 // it, from the first admin to the log out. Run it with "just e2e", which builds the app first. It needs "just db-up",
 // tauri-driver ("cargo install tauri-driver --locked") and the driver of the webview: msedgedriver on Windows,
 // WebKitWebDriver on Linux. The WebDriver calls are plain HTTP (W3C WebDriver), so no npm package is needed.
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -13,6 +13,7 @@ import { after, before, test } from 'node:test'
 const ROOT = resolve(import.meta.dirname, '../..')
 const EXE = process.platform === 'win32' ? '.exe' : ''
 const APP = join(ROOT, 'target', 'debug', `trade-mirroring${EXE}`)
+const FAKE_XTS = join(ROOT, 'target', 'debug', `fake-xts${EXE}`)
 const PRODUCT = JSON.parse(readFileSync(join(ROOT, 'brand', 'brand.json'), 'utf8')).product
 const WAIT_MS = 30_000
 
@@ -90,6 +91,12 @@ let driver
 let browser
 let database
 let dataDir
+/** The made-up trade files of the dealer software. */
+let tradeFolder
+/** The pretend XTS: made-up keys, clients, contracts and prices. */
+let xts
+/** Its address, and the key and secret that it prints for each log in. */
+let broker
 
 const field = (label) => `//*[@data-slot='field'][.//label[normalize-space()='${label}']]//input`
 const button = (words) => `//button[normalize-space()='${words}' and not(@disabled)]`
@@ -119,6 +126,11 @@ async function logOut() {
   await waitFor('Log out', () => browser.click("//*[@role='menuitem'][normalize-space()='Log out']").then(() => true))
   await see('Mirroring goes on as set, also when nobody is logged in.')
 }
+async function fillKey(server, { key, secret }) {
+  await fill('API key', key)
+  await fill('Secret key', secret)
+  await fill(server, broker.address)
+}
 /** The body rows of a table, each as its cells. */
 const rows = (label) =>
   browser.script(
@@ -135,15 +147,37 @@ function endWithChildren(pid) {
   }
 }
 
+/** Starts the pretend XTS and reads from its first lines where it is and which keys it takes. */
+async function startXts() {
+  xts = spawn(FAKE_XTS, ['--port', String(await freePort())], { stdio: ['ignore', 'pipe', 'inherit'] })
+  let said = ''
+  xts.stdout.on('data', (text) => (said += text))
+  await waitFor('the pretend XTS', () => said.includes('Press Ctrl+C'))
+  const keyOf = (name) => {
+    const [, key, secret] = new RegExp(`^${name}.*: key (\\S+), secret (\\S+)$`, 'm').exec(said)
+    return { key, secret }
+  }
+  return { address: /http:\/\/[\d.:]+/.exec(said)[0], dealer: keyOf('Dealer'), prices: keyOf('Market Data') }
+}
+
 before(async () => {
   assert.ok(existsSync(APP), `no app at ${APP}: run "just e2e", which builds it first`)
+  assert.ok(existsSync(FAKE_XTS), `no pretend XTS at ${FAKE_XTS}: run "just e2e", which builds it first`)
   assert.ok(process.env.APP_DB_PASSWORD, 'APP_DB_PASSWORD comes from .env: run "just setup", then "just e2e"')
   database = devtool('test-db', 'create')
   dataDir = mkdtempSync(join(tmpdir(), 'app-e2e-'))
   const example = readFileSync(join(ROOT, 'config', 'settings.example.toml'), 'utf8')
-  const settings = example.replace('name = "mirroring"', `name = "${database}"`)
-  assert.ok(settings.includes(database))
+  // The keys of the pretend XTS stay in memory, out of this computer's own key store.
+  const settings = example
+    .replace('name = "mirroring"', `name = "${database}"`)
+    .replace('key_store = "system"', 'key_store = "memory"')
+  assert.ok(settings.includes(database) && settings.includes('key_store = "memory"'))
   writeFileSync(join(dataDir, 'settings.toml'), settings)
+
+  tradeFolder = mkdtempSync(join(tmpdir(), 'app-e2e-trades-'))
+  mkdirSync(join(tradeFolder, 'NSEFO'))
+
+  broker = await startXts()
 
   const [port, nativePort] = [await freePort(), await freePort()]
   driver = spawn('tauri-driver', ['--port', String(port), '--native-port', String(nativePort)], {
@@ -161,8 +195,9 @@ before(async () => {
 after(async () => {
   await browser?.stop()
   if (driver?.pid) endWithChildren(driver.pid)
+  xts?.kill()
   if (database) devtool('test-db', 'drop', database)
-  if (dataDir) rmSync(dataDir, { recursive: true, force: true })
+  for (const folder of [dataDir, tradeFolder]) if (folder) rmSync(folder, { recursive: true, force: true })
 })
 
 test('the first start asks for the first admin, who then sees the Dashboard', async () => {
@@ -208,6 +243,156 @@ test('the admin adds a user; the last admin cannot be deleted', async () => {
   assert.equal((await rows('Users')).length, 2)
 })
 
+/** The clock in India as the trade files write it, and the day in the file's name. */
+function ist() {
+  const [day, month, year, time] = new Date(Date.now() + 330 * 60_000).toUTCString().split(' ').slice(1)
+  const number = String(new Date(Date.now() + 330 * 60_000).getUTCMonth() + 1).padStart(2, '0')
+  return { moment: `${day} ${month} ${year} ${time}`, name: `${day}${number}${year}_Trade.txt` }
+}
+
+/** A contract that expires long after any run of this test. The pretend XTS does not list it. */
+const UNLISTED = { expiry: '29DEC2099', strike: 26000, type: 'CE', id: 7000412 }
+
+/** A made-up trade: only the columns that the app reads. */
+function trade({ number, side, units, account = 'TESTM1', contract = UNLISTED }) {
+  const cells = Array(27).fill('')
+  const filled = { 0: number, 1: 11, 3: 'NIFTY', 4: contract.expiry, 5: contract.strike, 6: contract.type, 13: side === 'buy' ? 1 : 2, 14: units, 15: '84.35', 17: account, 21: ist().moment, 23: contract.id }
+  for (const [column, value] of Object.entries(filled)) cells[column] = value
+  return `${cells.join(',')}\r\n`
+}
+const CONTRACT = 'NIFTY 29 Dec 2099 26000 CE'
+/** From earlier days, bought, sold and held of the only contract, once they are `wanted`. */
+const holds = (wanted) =>
+  waitFor(`the position ${wanted}`, async () => {
+    const found = (await rows('Positions of the master')).find(([contract]) => contract === CONTRACT)
+    return found && JSON.stringify(found.slice(3, 7)) === JSON.stringify(wanted)
+  }).catch(async (error) => {
+    throw new Error(`${error.message}; the page said:\n${await pageText()}`)
+  })
+
+test('the master’s trade files are test read, saved and read on', async () => {
+  const file = join(tradeFolder, 'NSEFO', ist().name)
+  const first = trade({ number: 1, side: 'buy', units: 130 }) + trade({ number: 2, side: 'buy', units: 65, account: 'ZZ9' })
+  writeFileSync(file, first)
+  await openPage('Master source')
+  await see('No master yet')
+  await press('Set up XTS files')
+  await fill('Folder', tradeFolder)
+  await fill('Account code of the master', 'TESTM1')
+  await see('Today’s file found, 27 columns')
+  await press('Test read')
+  await see('2 lines: 1 trade of TESTM1, 1 of other accounts, 0 not read')
+  await press('Save and start reading')
+  await holds(['0', '130', '0', '+130'])
+  await see('Master TESTM1 (XTS files)')
+
+  // A new trade is on the page soon after the dealer software wrote it; half a line is not a trade yet.
+  const second = trade({ number: 3, side: 'sell', units: 195 })
+  appendFileSync(file, second.slice(0, 40))
+  await sleep(500)
+  await holds(['0', '130', '0', '+130'])
+  const written = Date.now()
+  appendFileSync(file, second.slice(40))
+  await holds(['0', '130', '195', '−65'])
+  assert.ok(Date.now() - written < 3_000, `read ${Date.now() - written} ms after it was written`)
+
+  appendFileSync(file, trade({ number: 4, side: 'buy', units: '6S' }))
+  await see('1 new line could not be read')
+  await press('Show the lines')
+  await press('Mark as seen')
+  await see(`Seen by ${ADMIN.name}`)
+  assert.ok(!(await pageText()).includes('could not be read'))
+
+  // The dealer software writes the file again and leaves a trade out: a person decides.
+  writeFileSync(file, first)
+  await see('XTS wrote the NSE F&O file again')
+  await press('Compare')
+  await see('Before: 2 trades of TESTM1. Now: 1.')
+  await press('Use this')
+  // The first press can land on the closing dialog.
+  const positions = "//*[@role='tab'][starts-with(normalize-space(), 'Positions')]"
+  await waitFor('the Positions tab', async () => {
+    await browser.click(positions)
+    return browser.script("return document.querySelector('[role=tab][aria-selected=true]').innerText.startsWith('Positions')")
+  })
+  await holds(['0', '130', '0', '+130'])
+  assert.equal(readFileSync(file, 'utf8'), first, 'the app never writes to a trade file')
+})
+
+const isOn = (label) => browser.script('return document.querySelector(`[role=switch][aria-label="${arguments[0]}"]`)?.ariaChecked === "true"', [label])
+
+test('a log in is saved after a test that worked, and a client after the broker knows it', async () => {
+  await openPage('Accounts')
+  await see('No XTS log in yet')
+  await press('Add log in')
+  await fill('Name', 'Office dealer')
+  await fillKey('Interactive API server', { ...broker.dealer, secret: broker.dealer.secret.toUpperCase() })
+  await press('Test')
+  await see('The broker refused the log in')
+  await fill('Secret key', broker.dealer.secret)
+  await press('Test')
+  await see('Dealer log in DEALTEST with 12 clients.')
+  await press('Save')
+  const logIn = await waitFor('the log in', async () => (await rows('XTS log ins'))[0])
+  assert.match(logIn[0], /^Office dealer\s+Not encrypted\s+DEALTEST$/)
+  assert.deepEqual(logIn.slice(1, 4), ['Dealer, 12 clients', '0', 'Logged in'])
+
+  await press('Add client')
+  await fill('Name', 'Meera Iyer')
+  // The master's own code is never a client.
+  await fill('Client code', 'TESTM1')
+  await press('Test')
+  await see('This is the master. It cannot be a client.')
+  await fill('Client code', 'TC0101')
+  await press('Test')
+  await see('TC0101 belongs to this log in')
+  await press('Save')
+  const client = await waitFor('the client', async () => (await rows('Clients'))[0])
+  assert.match(client[0], /^Meera Iyer\s+TC0101$/)
+  assert.deepEqual(client.slice(1, 6), ['Off', 'Off', 'Office dealer', '1x', 'All'])
+  assert.match(client[6], /^₹[\d,]+$/)
+  await browser.click("//*[@role='switch'][@aria-label='Mirror for Meera Iyer']")
+  await waitFor('the client on', () => isOn('Mirror for Meera Iyer'))
+})
+
+test('Market Data gives the contract list and live prices of what the master holds', async (t) => {
+  await openPage('Market Data')
+  await see('Market Data is not set up')
+  await press('Set up Market Data')
+  await fillKey('Market Data API server', broker.prices)
+  await press('Test')
+  await see('Market Data log in PRICETEST.')
+  await press('Save')
+  await see('Connected')
+  const lists = await waitFor('the contract list', async () => {
+    const found = await rows('Contract list')
+    const isLoaded = found.length === 4 && found.every(([, , , state]) => state === 'Loaded')
+    return isLoaded || (await pageText()).includes('0 of 500') ? found : null
+  })
+  if (lists.some(([, , , state]) => state !== 'Loaded')) {
+    const [weekday, , , , time] = new Date(Date.now() + 330 * 60_000).toUTCString().split(' ')
+    if (/Sat|Sun/.test(weekday) || time < '08:30') return t.skip('XTS has no list of today before 08:30 IST or on a day without trading')
+    await waitFor('the contract list', async () => (await rows('Contract list')).every(([, , , state]) => state === 'Loaded'))
+  }
+
+  // The contract of the made-up trades is not in the list.
+  await openPage('Instruments')
+  await see('1 contract of the master is not in today’s list')
+  await waitFor('all contracts', async () => (await rows('Contracts')).length > 100)
+  const cut = await browser.script("return [...document.querySelectorAll('main section')].filter((s) => s.scrollHeight > s.clientHeight + 1).map((s) => s.ariaLabel)")
+  assert.deepEqual(cut, [], 'the page scrolls to its last row')
+  await browser.type("//input[@aria-label='Find a contract']", 'nifty 26000 ce')
+  const listed = await waitFor('the found contract', async () => (await rows('Contracts')).find(([name]) => /^NIFTY .* 26000 CE$/.test(name)))
+  const [day, month, year] = listed[2].split(' ')
+  const contract = { expiry: `${day.padStart(2, '0')}${month.toUpperCase()}${year}`, strike: 26000, type: 'CE', id: listed[6].replaceAll(',', '') }
+  appendFileSync(join(tradeFolder, 'NSEFO', ist().name), trade({ number: 5, side: 'buy', units: 65, contract }))
+
+  await openPage('Market Data')
+  const price = await waitFor('the live price', async () => (await rows('Live prices')).find(([name, , , , , , , state]) => name === listed[0] && state === 'Live'))
+  assert.equal(price[2], '+65')
+  assert.match(price[3], /^[\d,]+\.\d\d$/)
+})
+
 test('five wrong passwords lock the user, and an admin unlocks', async () => {
   await logOut()
   await logIn(USER.id, 'not the password')
@@ -240,7 +425,18 @@ test('the user chooses an own password at the first log in, and does not see Use
   // The admin left Users open; everyone starts on the Dashboard.
   await see('Getting ready')
   const pages = await browser.script("return [...document.querySelectorAll('nav a')].map((a) => a.innerText.trim())")
-  assert.deepEqual(pages, ['Dashboard', 'Logs and actions'])
+  assert.deepEqual(pages, ['Dashboard', 'Logs and actions', 'Accounts', 'Master source', 'Market Data', 'Instruments'])
+
+  const buttonsOn = async () => browser.script("return [...document.querySelectorAll('main button')].map((b) => b.innerText.trim()).filter(Boolean)")
+  await openPage('Accounts')
+  await waitFor('the client', async () => (await rows('Clients')).length === 1)
+  assert.deepEqual(await buttonsOn(), ['Log in all', 'Log out all', 'Log out'], 'daily work may log in and out, and set nothing up')
+
+  await openPage('Master source')
+  await see('XTS files · account TESTM1')
+  const buttons = await buttonsOn()
+  assert.ok(buttons.includes('Test read'), 'daily work may test read')
+  assert.ok(!buttons.includes('Change') && !buttons.includes('Change master'), 'daily work may not set up')
 })
 
 test('every action is in the records, and no password is anywhere', async () => {
@@ -255,6 +451,16 @@ test('every action is in the records, and no password is anywhere', async () => 
     `${ADMIN.id}: Created the first admin: Done`,
     `${ADMIN.id}: Added a user: Done`,
     `${ADMIN.id}: Delete refused: Refused`,
+    `${ADMIN.id}: Test read of master files: Done`,
+    `${ADMIN.id}: Set up master files: Done`,
+    `${ADMIN.id}: Marked a line as seen: Done`,
+    `${PRODUCT}: A master file was written again: Done`,
+    `${ADMIN.id}: Decided about a file written again: Done`,
+    `${ADMIN.id}: Test of an XTS log in failed: Refused`,
+    `${ADMIN.id}: Added an XTS log in: Done`,
+    `${ADMIN.id}: Added a client: Done`,
+    `${ADMIN.id}: Switched on a client: Done`,
+    `${ADMIN.id}: Changed the Market Data log in: Done`,
     `${USER.id}: Log in refused: Refused`,
     `${ADMIN.id}: Unlocked a user: Done`,
     `${USER.id}: Chose an own password: Done`,
@@ -274,7 +480,8 @@ test('every action is in the records, and no password is anywhere', async () => 
     .map((entry) => readFileSync(join(entry.parentPath, entry.name), 'utf8'))
     .join('\n')
   assert.match(written, /login\.done/)
-  for (const secret of [ADMIN.password, USER.first, USER.own, process.env.APP_DB_PASSWORD]) assert.ok(!written.includes(secret))
+  const keys = [broker.dealer, broker.prices].flatMap(({ key, secret }) => [key, secret])
+  for (const secret of [ADMIN.password, USER.first, USER.own, process.env.APP_DB_PASSWORD, ...keys]) assert.ok(!written.includes(secret))
 })
 
 /** Starts the app once more, as a person who presses its icon again; it must end by itself. */

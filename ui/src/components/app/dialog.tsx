@@ -9,7 +9,13 @@ import { cn } from '@/lib/utils'
 import { AppButton } from './button'
 import { Refusal } from './note'
 
-const WIDTH = { 440: 'sm:max-w-[440px]', 520: 'sm:max-w-[520px]' } as const
+const WIDTH = {
+  440: 'sm:max-w-[440px]',
+  520: 'sm:max-w-[520px]',
+  640: 'sm:max-w-[640px]',
+  700: 'sm:max-w-[700px]',
+  780: 'sm:max-w-[780px]',
+} as const
 
 export function AppDialog({
   title,
@@ -64,6 +70,8 @@ export function AskDialog({
   keep = 'Cancel',
   onAction,
   onClose,
+  width,
+  children,
 }: {
   title: string
   about: ReactNode
@@ -71,6 +79,8 @@ export function AskDialog({
   keep?: string
   onAction: () => Promise<unknown>
   onClose: () => void
+  width?: keyof typeof WIDTH
+  children?: ReactNode
 }) {
   const { busy, refusal, run } = useSubmit()
   const act = async () => {
@@ -80,6 +90,7 @@ export function AskDialog({
     <AppDialog
       title={title}
       about={about}
+      width={width}
       busy={busy}
       onClose={onClose}
       buttons={
@@ -93,6 +104,7 @@ export function AskDialog({
         </>
       }
     >
+      {children}
       <Refusal error={refusal} />
     </AppDialog>
   )

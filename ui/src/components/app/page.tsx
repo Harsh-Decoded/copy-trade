@@ -35,9 +35,10 @@ export function PageHead({ title, about, children }: { title: string; about: str
   )
 }
 
+/** It never shrinks: the page scrolls, and no row is cut off. */
 export function Panel({ children, className, ...props }: { children: ReactNode; className?: string; 'aria-label'?: string }) {
   return (
-    <section className={cn('min-w-0 overflow-hidden rounded-lg border bg-card', className)} {...props}>
+    <section className={cn('min-w-0 shrink-0 overflow-hidden rounded-lg border bg-card', className)} {...props}>
       {children}
     </section>
   )

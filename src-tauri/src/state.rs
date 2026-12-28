@@ -69,8 +69,13 @@ pub struct Shared {
 impl Shared {
     pub fn new(folders: Folders, version: VersionInfo, reset_asked: bool) -> Self {
         let Folders { data_dir, home, postgres } = folders;
-        let options =
-            data_dir.map(|data_dir| EngineOptions { data_dir, version: version.clone(), clock: None, postgres });
+        let options = data_dir.map(|data_dir| EngineOptions {
+            data_dir,
+            version: version.clone(),
+            clock: None,
+            postgres,
+            keys: None,
+        });
         Self {
             current: Mutex::new(Current { phase: Phase::Starting, reset_asked, revision: 0 }),
             options,

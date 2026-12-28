@@ -12,24 +12,36 @@ domain.workspace = true
 argon2.workspace = true
 dunce.workspace = true
 fs4.workspace = true
+futures-util.workspace = true
 jiff.workspace = true
 jiff-sqlx.workspace = true
 keyring-core.workspace = true
 rand.workspace = true
+reqwest.workspace = true
+rust_decimal.workspace = true
+rustls.workspace = true
+rustls-platform-verifier.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tokio-rustls.workspace = true
+tokio-tungstenite.workspace = true
 toml.workspace = true
 tracing.workspace = true
 tracing-appender.workspace = true
 tracing-subscriber.workspace = true
+url.workspace = true
 uuid.workspace = true
 
 # Windows Credential Manager keeps the passwords of the app's own database.
 [target.'cfg(windows)'.dependencies]
 windows-native-keyring-store.workspace = true
+
+[dev-dependencies]
+fake-xts.workspace = true
+rust_decimal_macros.workspace = true
 
 [lints]
 workspace = true

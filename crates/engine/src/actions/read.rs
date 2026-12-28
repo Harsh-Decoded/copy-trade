@@ -212,8 +212,8 @@ mod tests {
 
     #[test]
     fn a_search_finds_actions_by_their_words() {
-        assert_eq!(titles_with("delete"), ["user_deleted/done", "user_deleted/refused"]);
-        assert_eq!(titles_with("log in"), ["log_in/refused"]);
+        assert_eq!(titles_with("deleted a user"), ["user_deleted/done"]);
+        assert!(titles_with("log in").contains(&"log_in/refused".to_owned()));
         assert!(titles_with("nothing like it").is_empty());
     }
 }

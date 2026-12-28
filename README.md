@@ -3,13 +3,13 @@
 A Windows desktop app that mirrors the executed trades of one master account to many client accounts through the XTS
 broker API. The name people see is in `brand/brand.json` and nowhere else in the code (`brand/README.txt`).
 
-Status: part 1 of 10 (Base) is built: the window, users with three rights, the record of every action, logs, the app's
-own database, the installer and the GitHub checks. Nothing talks to a broker yet and there is only TEST. What comes next
-is in `.agent/memory/TASK_TRACKER.txt`. Project rules and memory: `.agent/README.txt`. Decisions: `docs/decisions/`.
+Status: parts 1 to 4 of 10 are built: the window, users with three rights, the record of every action, the mirroring rules,
+the master's trade files, XTS log ins, clients, prices and the daily contract list. The app cannot send an order yet. What
+comes next is in `.agent/memory/TASK_TRACKER.txt`. Project rules and memory: `.agent/README.txt`. Decisions: `docs/decisions/`.
 
 ## Install the app
 
-Windows 10 or 11. Run the setup outside market hours (09:15 to 15:30 IST). It is not signed, so Windows warns once: More
+Windows 10 or 11. Run the setup outside market hours (09:15 to 15:45 IST). It is not signed, so Windows warns once: More
 info, then Run anyway. It installs for your Windows user, without administrator rights. If PostgreSQL needs Microsoft's
 Visual C++ runtime and the PC lacks it, the setup downloads it from Microsoft and Windows asks for permission.
 
@@ -43,6 +43,7 @@ On Windows also Microsoft's C++ Build Tools. The code also builds and runs on Li
     just setup      # UI packages, .env with a random development password, .dev/settings.toml
     just db-up      # development PostgreSQL on 127.0.0.1:54439
     just run        # the app; UI changes reload at once
+    just fake-xts   # a pretend XTS server; prints its address and keys to type into the app
     just test       # Rust and UI tests (needs just db-up)
     just e2e        # builds the real app and uses it from the first admin to the log out
     just check      # everything GitHub checks; run it before every commit
@@ -56,12 +57,13 @@ Development keeps everything in `.dev/` and `.env`, which git ignores. Every set
 | Folder | Holds |
 |---|---|
 | `crates/domain` | The rules, without network, database or clock |
-| `crates/engine` | Users, sessions, rights, the record of actions, logs, health, the own database |
+| `crates/engine` | Users, rights, records, logs, the own database, the trade files, accounts, prices and the calls to XTS |
+| `tests/fake-xts` | The pretend XTS server for development and tests |
 | `src-tauri` | The window, the tray, one running copy, the installer's own steps |
 | `ui` | The screens |
 | `brand` | The name and the mark |
 | `scripts` | `devtool` behind the just commands, and what makes and tries the installer |
-| `docs` | Decisions, runbooks, approved screens |
+| `docs` | Decisions, runbooks, what XTS does, approved screens |
 
 ## Give the app a new name
 

@@ -37,10 +37,40 @@ pub enum ActionCode {
     UserSwitchedOn,
     UserDeleted,
     AdminPasswordReset,
+    MasterSourceAdded,
+    MasterSourceChanged,
+    MasterSourceOn,
+    MasterSourceOff,
+    MasterTestRead,
+    MasterChanged,
+    MasterLineSeen,
+    MasterFileDecided,
+    MasterFileWrittenAgain,
+    MasterFolderLost,
+    MasterFolderBack,
+    XtsLogInAdded,
+    XtsLogInChanged,
+    XtsLogInDeleted,
+    XtsLogInTested,
+    XtsLoggedIn,
+    XtsLoggedOut,
+    XtsKeyTaken,
+    ClientAdded,
+    ClientChanged,
+    ClientOn,
+    ClientOff,
+    ClientDeleted,
+    ClientTested,
+    MarketDataTested,
+    MarketDataChanged,
+    MarketDataLoggedIn,
+    MarketDataLoggedOut,
+    MarketDataStopped,
+    ContractsLoaded,
 }
 
 impl ActionCode {
-    pub const ALL: [ActionCode; 17] = [
+    pub const ALL: [ActionCode; 47] = [
         ActionCode::Started,
         ActionCode::Stopped,
         ActionCode::FirstAdmin,
@@ -58,6 +88,36 @@ impl ActionCode {
         ActionCode::UserSwitchedOn,
         ActionCode::UserDeleted,
         ActionCode::AdminPasswordReset,
+        ActionCode::MasterSourceAdded,
+        ActionCode::MasterSourceChanged,
+        ActionCode::MasterSourceOn,
+        ActionCode::MasterSourceOff,
+        ActionCode::MasterTestRead,
+        ActionCode::MasterChanged,
+        ActionCode::MasterLineSeen,
+        ActionCode::MasterFileDecided,
+        ActionCode::MasterFileWrittenAgain,
+        ActionCode::MasterFolderLost,
+        ActionCode::MasterFolderBack,
+        ActionCode::XtsLogInAdded,
+        ActionCode::XtsLogInChanged,
+        ActionCode::XtsLogInDeleted,
+        ActionCode::XtsLogInTested,
+        ActionCode::XtsLoggedIn,
+        ActionCode::XtsLoggedOut,
+        ActionCode::XtsKeyTaken,
+        ActionCode::ClientAdded,
+        ActionCode::ClientChanged,
+        ActionCode::ClientOn,
+        ActionCode::ClientOff,
+        ActionCode::ClientDeleted,
+        ActionCode::ClientTested,
+        ActionCode::MarketDataTested,
+        ActionCode::MarketDataChanged,
+        ActionCode::MarketDataLoggedIn,
+        ActionCode::MarketDataLoggedOut,
+        ActionCode::MarketDataStopped,
+        ActionCode::ContractsLoaded,
     ];
 
     /// The stored code, and the words when it was done and when it was refused.
@@ -82,6 +142,58 @@ impl ActionCode {
             ActionCode::UserSwitchedOn => ("user_switched_on", "Switched on a user", "Switch on refused"),
             ActionCode::UserDeleted => ("user_deleted", "Deleted a user", "Delete refused"),
             ActionCode::AdminPasswordReset => ("admin_password_reset", "Reset an admin password", "Reset refused"),
+            ActionCode::MasterSourceAdded => {
+                ("master_source_added", "Set up master files", "Setting up master files refused")
+            }
+            ActionCode::MasterSourceChanged => {
+                ("master_source_changed", "Changed the master files", "Change of the master files refused")
+            }
+            ActionCode::MasterSourceOn => ("master_source_on", "Switched on master files", "Switch on refused"),
+            ActionCode::MasterSourceOff => ("master_source_off", "Switched off master files", "Switch off refused"),
+            ActionCode::MasterTestRead => ("master_test_read", "Test read of master files", "Test read refused"),
+            ActionCode::MasterChanged => ("master_changed", "Changed the master", "Change of the master refused"),
+            ActionCode::MasterLineSeen => ("master_line_seen", "Marked a line as seen", "Mark as seen refused"),
+            ActionCode::MasterFileDecided => {
+                ("master_file_decided", "Decided about a file written again", "Decision refused")
+            }
+            ActionCode::MasterFileWrittenAgain => {
+                ("master_file_written_again", "A master file was written again", "File refused")
+            }
+            ActionCode::MasterFolderLost => {
+                ("master_folder_lost", "Lost the folder of the master files", "Folder refused")
+            }
+            ActionCode::MasterFolderBack => {
+                ("master_folder_back", "Reached the folder of the master files again", "Folder refused")
+            }
+            ActionCode::XtsLogInAdded => ("xts_log_in_added", "Added an XTS log in", "New log in refused"),
+            ActionCode::XtsLogInChanged => {
+                ("xts_log_in_changed", "Changed an XTS log in", "Change of the log in refused")
+            }
+            ActionCode::XtsLogInDeleted => ("xts_log_in_deleted", "Deleted an XTS log in", "Delete refused"),
+            ActionCode::XtsLogInTested => ("xts_log_in_tested", "Tested an XTS log in", "Test of an XTS log in failed"),
+            ActionCode::XtsLoggedIn => ("xts_logged_in", "Logged in to XTS", "XTS log in refused"),
+            ActionCode::XtsLoggedOut => ("xts_logged_out", "Logged out of XTS", "XTS log out refused"),
+            ActionCode::XtsKeyTaken => ("xts_key_taken", "Another program logged in with a key", "Log in refused"),
+            ActionCode::ClientAdded => ("client_added", "Added a client", "New client refused"),
+            ActionCode::ClientChanged => ("client_changed", "Changed a client", "Change of the client refused"),
+            ActionCode::ClientOn => ("client_on", "Switched on a client", "Switch on refused"),
+            ActionCode::ClientOff => ("client_off", "Switched off a client", "Switch off refused"),
+            ActionCode::ClientDeleted => ("client_deleted", "Deleted a client", "Delete refused"),
+            ActionCode::ClientTested => ("client_tested", "Tested a client", "Test of a client failed"),
+            ActionCode::MarketDataTested => ("market_data_tested", "Tested Market Data", "Test of Market Data failed"),
+            ActionCode::MarketDataChanged => {
+                ("market_data_changed", "Changed the Market Data log in", "Change of Market Data refused")
+            }
+            ActionCode::MarketDataLoggedIn => {
+                ("market_data_logged_in", "Logged in to Market Data", "Market Data log in refused")
+            }
+            ActionCode::MarketDataLoggedOut => {
+                ("market_data_logged_out", "Logged out of Market Data", "Market Data log out refused")
+            }
+            ActionCode::MarketDataStopped => {
+                ("market_data_stopped", "Market Data ended too often", "Market Data refused")
+            }
+            ActionCode::ContractsLoaded => ("contracts_loaded", "Loaded the contract list", "Contract list not loaded"),
         }
     }
 

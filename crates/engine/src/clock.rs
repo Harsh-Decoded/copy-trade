@@ -55,6 +55,12 @@ impl ManualClock {
         *at = (at.0.checked_add(step).expect("the test clock stays within the supported range"), at.1 + by);
     }
 
+    /// Lets the time pass until `then`, which is not in the past.
+    pub fn advance_to(&self, then: Timestamp) {
+        let step = then.duration_since(self.now());
+        self.advance(step.try_into().expect("a test moves the clock forward"));
+    }
+
     /// Sets only the time of day, as when someone changes the PC's clock.
     pub fn set_time_of_day(&self, now: Timestamp) {
         self.at.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0 = now;

@@ -1,0 +1,15 @@
+DECISION 0024: The order quantity goes to the broker in lots
+DATE: 2026-12-28
+STATUS: accepted; not yet proven at the broker
+DECIDED BY: Smit
+
+DECISION:
+The app counts in units everywhere. One function, order_lots, turns units into lots for the broker.
+A quantity that is not whole lots is refused. The first live order is quantity 1.
+
+WHY / SOURCE:
+Smit: "Order quantity is in lot for placing order". XTS's document says so too, but the broker's books
+and positions count units. Quantity 1 is safe either way: a server that counts units refuses it for F&O.
+
+REVISIT WHEN:
+The first live order (part 6) shows how the broker counts.

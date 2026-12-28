@@ -11,7 +11,7 @@ use engine::VersionInfo;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use crate::brand::Brand;
-use crate::commands::users;
+use crate::commands::{accounts, market_data, master, users};
 use crate::state::{Folders, Shared};
 
 /// The window's first size, as in the approved pictures; it cannot shrink below 1024 × 640.
@@ -49,6 +49,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         // Must be the first plugin, so a second copy ends before anything else starts.
         .plugin(tauri_plugin_single_instance::init(|app, args, _folder| on_second_start(app, args)))
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
@@ -72,6 +73,42 @@ pub fn run() {
             users::admins_to_reset,
             users::reset_admin_password,
             users::cancel_reset,
+            master::master_overview,
+            master::master_positions,
+            master::master_trades,
+            master::master_lines,
+            master::master_try_now,
+            master::master_mark_seen,
+            master::master_decide,
+            master::master_choose_folder,
+            master::master_look_at,
+            master::master_test_read,
+            master::master_test_read_saved,
+            master::master_test_read_change,
+            master::master_save,
+            master::master_switch,
+            master::master_change,
+            accounts::accounts_overview,
+            accounts::accounts_log_in,
+            accounts::accounts_log_out,
+            accounts::accounts_log_in_all,
+            accounts::accounts_log_out_all,
+            accounts::accounts_test_log_in,
+            accounts::accounts_cancel_test,
+            accounts::accounts_save_log_in,
+            accounts::accounts_delete_log_in,
+            accounts::accounts_test_client,
+            accounts::accounts_save_client,
+            accounts::accounts_switch_client,
+            accounts::accounts_delete_client,
+            market_data::market_data_overview,
+            market_data::market_data_instruments,
+            market_data::market_data_log_in,
+            market_data::market_data_log_out,
+            market_data::market_data_load_lists,
+            market_data::market_data_test,
+            market_data::market_data_cancel_test,
+            market_data::market_data_save,
         ])
         .setup(move |app| {
             let handle = app.handle();

@@ -16,3 +16,19 @@ GETS              The other dealer software whose trade files can be the master 
 Segment           Where a contract trades: NSE or BSE cash or F&O, MCX, currency.
 Lot, unit         A lot is the exchange's smallest F&O size; a unit is one share or one contract unit.
 IST               Indian Standard Time, the time on every screen.
+Held              What the app bought or sold for a client and has not closed yet.
+Target            What the client should hold to match the master. An order is target minus held.
+Entry, exit       An order that opens or adds; an order that makes a position smaller.
+Turn              The master goes from long to short, or back, in one trade.
+Waiting           The client missed an entry: it only gets smaller, and joins again when the master is flat.
+Left open         A missed exit. A person deals with it at the broker; the app forgets that part.
+Trade file        The file into which the dealer software writes every trade of a day, one line per trade.
+Count from        The first day whose trades count for the master's position.
+Test read         Reads the files once and shows what would be counted, without saving anything.
+Written again     The dealer software replaced a trade file instead of adding lines to it.
+Freeze quantity   The quantity from which the exchange refuses one order.
+XTS log in        A key and secret at one broker server: a dealer's (many clients) or a client's own.
+Market Data       The part of XTS that sends prices and the contract list. It has its own key.
+Contract list     Every contract that can be traded today, with lot, freeze quantity and price step.
+Low               The funds of a client are below the amount an admin has set. Only a warning.
+Old (price)       A price from before the price connection broke.

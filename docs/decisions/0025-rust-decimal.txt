@@ -1,0 +1,14 @@
+DECISION 0025: rust_decimal for prices
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the plan (same technology as the app this one started from); reported to Smit with part 2
+
+DECISION:
+rust_decimal 1.43.0 (MIT) holds prices and percentages as exact decimals. Quantities are whole numbers;
+a size is kept in hundredths, so quantities never touch a fraction.
+
+WHY / SOURCE:
+Addendum D.6 and standard 5.14: money is never a binary fraction. The standard library has no decimals.
+
+REVISIT WHEN:
+Rust itself gets a decimal type.

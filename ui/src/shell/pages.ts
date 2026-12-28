@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import type { Permission } from '@/lib/engine/types'
 
-export type PagePath = '/' | '/logs' | '/users'
+export type PagePath = '/' | '/logs' | '/accounts' | '/master' | '/market-data' | '/instruments' | '/users'
 export type Page = { name: string; icon: LucideIcon; path?: PagePath; needs?: Permission }
 
 export const PAGES: { group: string; pages: Page[] }[] = [
@@ -32,10 +32,10 @@ export const PAGES: { group: string; pages: Page[] }[] = [
   {
     group: 'Connections',
     pages: [
-      { name: 'Accounts', icon: UsersIcon },
-      { name: 'Master source', icon: FileTextIcon },
-      { name: 'Market Data', icon: TrendingUpIcon },
-      { name: 'Instruments', icon: ReceiptTextIcon },
+      { name: 'Accounts', icon: UsersIcon, path: '/accounts' },
+      { name: 'Master source', icon: FileTextIcon, path: '/master' },
+      { name: 'Market Data', icon: TrendingUpIcon, path: '/market-data' },
+      { name: 'Instruments', icon: ReceiptTextIcon, path: '/instruments' },
     ],
   },
   {
