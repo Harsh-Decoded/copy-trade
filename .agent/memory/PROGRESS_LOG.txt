@@ -171,3 +171,14 @@ NEXT STEP: a Windows setup with everything, then part 10.
 BLOCKERS / WAITING ON: Q-91; Smit's PC for the setup and one real restore (K-90).
 DECISIONS MADE: 0090 to 0097.
 NOTES: a development database that ran an earlier 0009 has to be made new. The window test needs a time after 08:30 IST (faketime).
+
+DATE: 2026-12-29   AGENT/PERSON: Claude   TASKS: P-10
+DONE: office PCs (brief PART_10_OFFICE_PCS.txt): the encrypted door of the main PC, connection codes, log ins of their own on every PC,
+  the pages on an office PC, and what happens when the connection breaks. Migration 0010, library rcgen. Joined with parts 1 to 9.
+IN PROGRESS: nothing.
+NEXT STEP: a Windows setup with all ten parts, then Smit tries it: one PC in TEST, two PCs (Q-100), a real day of files and XTS log ins.
+BLOCKERS / WAITING ON: Q-100, Q-101, and the open questions of the parts before.
+DECISIONS MADE: 0100 to 0104.
+NOTES: every call of the pages stands once in crates/engine/src/calls.rs, for the main PC and for office PCs. A new call is one line
+  there and call(name, arguments) in ui/src/lib/engine; nothing in src-tauri. The window test opens a second window as an office PC on
+  Linux only, because Windows runs one copy of the app for one person.

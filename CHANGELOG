@@ -44,14 +44,21 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
 - The start with Windows, when an admin switches it on.
 - Settings, This PC and version: what runs, its folders, what changed in each version, and a problem file without keys, names, codes and
   addresses for the person who helps.
+- Office PCs: other PCs of the office open the app in its own window, each person with their own user. Settings, Office PCs on the main PC
+  lets them in with a connection code. Everything between the PCs is encrypted, and only PCs of the office network get an answer.
+- Every action is saved with the PC where it was done. The page Actions shows it in a column and finds it.
+- An office PC says within seconds when the main PC does not answer, blocks its buttons and goes on by itself.
   This version adds tables to the database.
 ### Changed
+- "The main PC" stands wherever a folder or a key belongs to it. The button "Choose" beside a folder of a master is now "Browse".
+- Two people can each check a client list from Excel at the same time.
 - A saved XTS key counts only for the user ID and server it was tested with. When one of them changes, the key is typed again.
 ### Fixed
 - An intraday position of an earlier day no longer counts for a master, because the broker closes it in the evening.
 - Shares sold beyond the count no longer show below zero for earlier days.
 - Positions no longer shows shares as too many when the master sold more than was counted and bought them back the same day.
 - The market counts as open until 15:45, as futures and options trade since 2026-12-07.
+- The problem file no longer hides a word of the app because a person or a client once had that word as a name.
 - Long lists on a page were cut off at the bottom of a small window.
 - The papers name the market hours of NSE F&O up to 15:45.
 

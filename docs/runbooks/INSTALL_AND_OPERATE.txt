@@ -108,6 +108,22 @@ The top says LIVE after it: clients held something real when the backup was made
 the broker, and press Correct where the broker is right. Until then no trade of the master touches those positions. LIVE orders of the
 time after the backup are not in the app: their trades are in the broker's trade book.
 
+OFFICE PCS
+On the main PC: Settings, Office PCs, Let office PCs in. When Windows asks whether the app may be reached in the network: private
+networks, Allow. Then Add an office PC, a name, and the code.
+On the other PC: run the same setup, open the app, "This is an office PC", type the name or address of the main PC and the code.
+  No connection to the main PC     is the main PC on, is the app open there, is Let office PCs in switched on? The address stands there
+                                   under Settings, Office PCs
+  Nobody answers, all is on        Windows Firewall on the main PC: allow the app for private networks (Windows Security, Firewall,
+                                   Allow an app). The network of the main PC has to be "private", not "public"
+  Another PC answers               the address belongs to another PC now, or the app of the main PC was set up again: new code
+  The two PCs have different       install the version of the main PC. Update the main PC first, then the others
+  versions
+  This PC is not let in            an admin removed it, or the main PC was restored on another PC: new code
+A button that got no answer: look at the page first. It may have been done.
+A PC that is lost or sold: Remove it under Settings, Office PCs. It is out at once.
+Never open the port of the app in the router. For work from home use a VPN of the office.
+
 SOMEBODY HELPS FROM OUTSIDE
 Settings, This PC and version: Save problem file. Look at it if you like, then send it yourself. No keys, names, codes or addresses are in
 it. Never send a backup: it has all of them except the keys.
