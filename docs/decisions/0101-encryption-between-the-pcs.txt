@@ -1,0 +1,22 @@
+DECISION 0101: TLS 1.3 with the main PC's own certificate, known by its fingerprint
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: Claude, the recommended option of the brief of part 10 (decision 0032); Smit can change it
+
+DECISION:
+Everything between the PCs goes over HTTPS with TLS 1.3 only. The main PC makes its own certificate the first time an admin lets
+office PCs in. Its private key lies in the key store of Windows on that PC, never in the database, a backup, a file or a log. An
+office PC knows this one certificate and talks to nobody else, whatever address it is given. Nothing listens until an admin
+switches it on, and only private IPv4 addresses and the PC itself get an answer.
+
+OPTIONS CONSIDERED:
+- A certificate from an authority: needs a public name and the internet, for a PC that has neither.
+- Certificates on both sides: a second key pair for each PC, for what a secret of each PC already does.
+- An own scheme of encryption: never (standard 10.5).
+
+CONSEQUENCES:
+rcgen (MIT or Apache-2.0) is new in the app; axum and hyper (MIT) move from the pretend XTS into it. After a restore on another PC
+the key is missing: a new certificate is made and every office PC is connected again with a new code.
+
+REVISIT WHEN:
+An office PC has to connect from outside the office network without a VPN.

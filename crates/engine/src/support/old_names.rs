@@ -9,7 +9,7 @@ use super::hidden::Hidden;
 use crate::actions::ActionCode;
 
 /// The records whose values may name a client, a log in, a master or a server that is not here any more.
-const WITH_NAMES: [ActionCode; 22] = [
+const WITH_NAMES: [ActionCode; 23] = [
     ActionCode::MasterSourceAdded,
     ActionCode::MasterSourceChanged,
     ActionCode::MasterSourceOn,
@@ -32,6 +32,7 @@ const WITH_NAMES: [ActionCode; 22] = [
     ActionCode::ClientTested,
     ActionCode::MarketDataTested,
     ActionCode::MarketDataChanged,
+    ActionCode::OfficeCodeMade,
 ];
 
 /// The records that give a user a name.
@@ -44,9 +45,7 @@ const WITH_A_PERSON: [ActionCode; 3] =
 /// Tells everything that the records know. The names that are in use come first: they are told by their owners.
 pub(super) async fn tell_hidden(pool: &PgPool, hidden: &mut Hidden) -> Result<(), sqlx::Error> {
     for Earlier { name, code, server } in earlier(pool).await? {
-        if name.is_some() || code.is_some() {
-            hidden.earlier(name.as_deref(), code.as_deref());
-        }
+        hidden.earlier(name.as_deref(), code.as_deref());
         if let Some(server) = server {
             hidden.server(&server);
         }

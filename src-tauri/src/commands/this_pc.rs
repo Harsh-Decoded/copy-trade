@@ -1,35 +1,17 @@
-//! The Settings page: end of day, this PC and version.
+//! What the Settings page shows of this PC: the Windows user, the start with Windows, version and folders.
 
-use engine::daily::{EndOfDayDraft, EndOfDayView};
 use engine::dashboard::FreeDisk;
 use engine::problem::Problem;
 use engine::support::changes::Version;
-use engine::support::problem_file::ProblemDraft;
 use engine::support::{DatabaseSize, VersionView};
 use serde::Serialize;
 use tauri::{AppHandle, State};
 use uuid::Uuid;
 
-use super::{files, heard};
+use super::heard;
 use crate::start_with_windows;
-use crate::state::Shared;
+use crate::state::{Person, Shared};
 use crate::view::{AboutView, about_view};
-
-#[tauri::command]
-pub async fn end_of_day(app: AppHandle, shared: State<'_, Shared>) -> Result<EndOfDayView, Problem> {
-    let (engine, session) = shared.logged_in()?;
-    heard(&app, &shared, session, engine.daily().end_of_day(session).await)
-}
-
-#[tauri::command]
-pub async fn end_of_day_save(
-    app: AppHandle,
-    shared: State<'_, Shared>,
-    draft: EndOfDayDraft,
-) -> Result<EndOfDayView, Problem> {
-    let (engine, session) = shared.logged_in()?;
-    heard(&app, &shared, session, engine.daily().save_end_of_day(session, &draft).await)
-}
 
 /// The Windows user this app runs as.
 pub fn windows_user() -> String {
@@ -49,7 +31,8 @@ fn windows_user_in_full() -> String {
 #[derive(Debug, Clone, Serialize)]
 pub struct ThisPcView {
     windows_user: String,
-    /// None in a copy that runs from the source code: Windows must never start that one by itself.
+    /// None in a copy that runs from the source code, which Windows must never start by itself, and on an office PC
+    /// (part 10, rule 19).
     starts_with_windows: Option<bool>,
     /// The same facts with the home folder written as ~.
     about: AboutView,
@@ -60,9 +43,13 @@ pub struct ThisPcView {
 
 #[tauri::command]
 pub async fn this_pc(app: AppHandle, shared: State<'_, Shared>) -> Result<ThisPcView, Problem> {
-    let (engine, session) = shared.logged_in()?;
-    let version = heard(&app, &shared, session, engine.version(session).await)?;
-    let starts_with_windows = if cfg!(debug_assertions) { None } else { Some(is_started_with_windows()?) };
+    let (version, starts_with_windows) = match shared.person()? {
+        Person::AtMainPc(engine, session) => {
+            let version = heard(&app, &shared, session, engine.version(session).await)?;
+            (version, if cfg!(debug_assertions) { None } else { Some(is_started_with_windows()?) })
+        }
+        Person::AtOfficePc(link) => (link.version(), None),
+    };
     let VersionView { about, database, free_disk, changes } = version;
     let about = about_view(&about, shared.home.as_deref());
     Ok(ThisPcView { windows_user: windows_user_in_full(), starts_with_windows, about, database, free_disk, changes })
@@ -86,17 +73,4 @@ pub async fn start_with_windows(app: AppHandle, shared: State<'_, Shared>, on: b
     }
     let set = start_with_windows::set;
     heard(&app, &shared, session, engine.daily().start_with_windows(session, on, &windows_user_in_full(), set).await)
-}
-
-/// Saves the problem file where the person says. Gives the name of the file, or None when the window was closed.
-#[tauri::command]
-pub async fn problem_file_save(
-    app: AppHandle,
-    shared: State<'_, Shared>,
-    draft: ProblemDraft,
-) -> Result<Option<String>, Problem> {
-    let (engine, session) = shared.logged_in()?;
-    let Some(path) = files::save_as(&app, files::ZIP, engine.problem_file_name()).await? else { return Ok(None) };
-    heard(&app, &shared, session, engine.save_problem_file(session, &draft, &path).await)?;
-    Ok(Some(files::name_of(&path)))
 }

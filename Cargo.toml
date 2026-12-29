@@ -14,8 +14,9 @@ publish = false
 [workspace.dependencies]
 domain = { path = "crates/domain" }
 engine = { path = "crates/engine" }
-# The pretend XTS server of development and tests; axum and hyper are only in it, never in the app.
+# The pretend XTS server of development and tests.
 fake-xts = { path = "tests/fake-xts" }
+# The server of the main PC for the office PCs (decision 0101), and that of the pretend XTS.
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 hyper = { version = "1.13.1", features = ["server", "http1"] }
 hyper-util = { version = "0.1.22", features = ["tokio", "service"] }
@@ -36,11 +37,15 @@ jiff-sqlx = { version = "1.0.0", features = ["postgres"] }
 keyring-core = "1.1.0"
 proptest = "1.12.0"
 rand = "0.10.5"
+# The main PC's own certificate for the office PCs (decision 0101).
+rcgen = { version = "0.14.12", default-features = false, features = ["crypto", "ring"] }
 # The calls to XTS over HTTP, with certificates checked against Windows' own store.
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "json"] }
 # Prices are exact decimals, never binary fractions (standard 5.14).
 rust_decimal = { version = "1.43.0", default-features = false, features = ["serde", "std"] }
 rust_decimal_macros = "1.40.0"
+# SHA-256 of certificates and secrets; rustls brings it.
+ring = "0.17.14"
 # Excel files are written with it: downloads, reports and the client list (decision 0092).
 rust_xlsxwriter = { version = "0.107.0", features = ["constant_memory", "rust_decimal"] }
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12", "logging"] }

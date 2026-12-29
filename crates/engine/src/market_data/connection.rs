@@ -225,7 +225,9 @@ pub(super) async fn log_in(shared: &Shared, person: Option<&Person>) -> Result<(
     };
     let answer = match keys::load_keys(&shared.keys, KEYS_ENTRY, &saved.owner()).await {
         Ok(Some(keys)) => open(shared, &saved, &keys.key, &keys.secret).await,
-        Ok(None) => Err((true, "The key is not in the key store of this PC. Type it again under Change.".to_owned())),
+        Ok(None) => {
+            Err((true, "The key is not in the key store of the main PC. Type it again under Change.".to_owned()))
+        }
         Err(e) => Err((false, format!("The key cannot be read: {e}."))),
     };
     let who = || person.map_or(Who::System, Into::into);

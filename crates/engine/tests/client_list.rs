@@ -453,6 +453,29 @@ async fn a_check_stops_when_its_window_is_closed() {
 }
 
 #[tokio::test]
+async fn two_people_can_have_a_client_list_open_at_the_same_time() {
+    let desk = Desk::new().await;
+    desk.add_client("Kiran Rao", "TC0101").await;
+    let meena = desk.app.add(desk.asha, "meena", AccessRight::Everything).await;
+    let sheet = desk.saved().await;
+    let [mut first, mut second] = [sheet.clone(), sheet];
+    add(&mut first, "Asha Iyer", "TC0104");
+    add(&mut second, "Ravi Nair", "TC0105");
+    let ours = desk.check(&first).await.id.unwrap();
+    let path = desk.folder.join("theirs.xlsx");
+    write(&path, &second);
+    let theirs = desk.accounts().check_list(meena, &path).await.unwrap().id.unwrap();
+    // Nobody saves the list of somebody else, and closing one leaves the other.
+    let problem = desk.accounts().load_list(meena, ours).await.unwrap_err();
+    assert_eq!(problem.code, "client_list.check_again");
+    assert_eq!(desk.accounts().load_list(desk.asha, ours).await.unwrap().added, 1);
+    desk.accounts().cancel_list(desk.asha).await.unwrap();
+    assert_eq!(desk.accounts().load_list(meena, theirs).await.unwrap().added, 1);
+    assert_eq!(desk.clients().await.len(), 3);
+    desk.end().await;
+}
+
+#[tokio::test]
 async fn rule_11_a_log_in_that_is_out_cannot_confirm_a_new_code() {
     let desk = Desk::new().await;
     desk.add_client("Kiran Rao", "TC0101").await;

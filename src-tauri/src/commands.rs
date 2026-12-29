@@ -1,31 +1,28 @@
-//! The commands of the window (ui/src/lib/engine/api.ts). Each one goes to the engine with the session of the person
-//! logged in on this PC, and the engine checks the right. A failure answers with the engine's Problem (RFC 9457).
+//! The commands of the window (ui/src/lib/engine). What a page asks goes through one command, [`call`], to the table of
+//! the engine (part 10, rule 21): on the main PC directly, on an office PC over the network. The other commands need the
+//! window or this PC itself: log in, the file windows of Windows, a restore, the connection of an office PC. A failure
+//! answers with the engine's Problem (RFC 9457).
 
 use engine::access::SessionId;
-use engine::actions::read::{ActionsPage, ActionsQuery};
-use engine::dashboard::DashboardView;
-use engine::platform::logfile::read::{LogPage, LogQuery};
+use engine::calls;
 use engine::problem::Problem;
+use engine::users::Me;
+use tauri::ipc::Response;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 
-use crate::state::{self, Shared, problem};
+use crate::state::{self, Person, Shared, problem};
 use crate::view::{AboutView, AppStateView, about_view};
 
-pub mod accounts;
 pub mod backup;
-pub mod daily;
 pub mod files;
-pub mod guide;
-pub mod market_data;
-pub mod master;
-pub mod master_account;
-pub mod mirroring;
-pub mod positions;
-pub mod reports;
-pub mod risk;
+pub mod office;
+pub mod this_pc;
 pub mod users;
+
+/// The calls that answer with the person, whom the frame of the window shows.
+const CHANGE_THE_PERSON: [&str; 2] = ["change_own_password", "set_colours"];
 
 /// Remembers and tells the window that the session ended when the engine says so.
 fn heard<T>(app: &AppHandle, shared: &Shared, session: SessionId, answer: Result<T, Problem>) -> Result<T, Problem> {
@@ -36,6 +33,33 @@ fn heard<T>(app: &AppHandle, shared: &Shared, session: SessionId, answer: Result
         state::announce(app);
     }
     answer
+}
+
+/// One call of a page: its name and its arguments as JSON, the answer as JSON.
+#[tauri::command]
+pub async fn call(
+    app: AppHandle,
+    shared: State<'_, Shared>,
+    name: String,
+    arguments: String,
+) -> Result<Response, Problem> {
+    let person = shared.person()?;
+    let answer = match &person {
+        Person::AtMainPc(engine, session) => {
+            heard(&app, &shared, *session, calls::call(engine, *session, &name, &arguments).await)?
+        }
+        Person::AtOfficePc(link) => link.call(&name, arguments).await?,
+    };
+    if CHANGE_THE_PERSON.contains(&name.as_str())
+        && let Ok(me) = serde_json::from_str::<Me>(&answer)
+    {
+        match &person {
+            Person::AtMainPc(..) => shared.changed(me),
+            Person::AtOfficePc(link) => link.changed(me),
+        }
+        state::link_changed(&app);
+    }
+    Ok(Response::new(answer))
 }
 
 #[tauri::command]
@@ -51,34 +75,22 @@ pub fn retry_startup(app: AppHandle) {
 /// The person moved the mouse or pressed a key: the 12 hours of rule 7 start again. The window calls it at most once
 /// a minute.
 #[tauri::command]
-pub fn used(shared: State<'_, Shared>) {
-    if let Ok((engine, session)) = shared.logged_in() {
-        engine.used(session);
+pub async fn used(shared: State<'_, Shared>) -> Result<(), Problem> {
+    match shared.person() {
+        Ok(Person::AtMainPc(engine, session)) => engine.used(session),
+        Ok(Person::AtOfficePc(link)) => link.used().await,
+        Err(_) => {}
     }
+    Ok(())
 }
 
 #[tauri::command]
 pub fn about(app: AppHandle, shared: State<'_, Shared>) -> Result<AboutView, Problem> {
-    let (engine, session) = shared.logged_in()?;
-    heard(&app, &shared, session, engine.about(session)).map(|about| about_view(&about, shared.home.as_deref()))
-}
-
-#[tauri::command]
-pub async fn dashboard(app: AppHandle, shared: State<'_, Shared>) -> Result<DashboardView, Problem> {
-    let (engine, session) = shared.logged_in()?;
-    heard(&app, &shared, session, engine.dashboard(session).await)
-}
-
-#[tauri::command]
-pub async fn actions(app: AppHandle, shared: State<'_, Shared>, query: ActionsQuery) -> Result<ActionsPage, Problem> {
-    let (engine, session) = shared.logged_in()?;
-    heard(&app, &shared, session, engine.actions(session, &query).await)
-}
-
-#[tauri::command]
-pub async fn app_log(app: AppHandle, shared: State<'_, Shared>, query: LogQuery) -> Result<LogPage, Problem> {
-    let (engine, session) = shared.logged_in()?;
-    heard(&app, &shared, session, engine.app_log(session, query).await)
+    let about = match shared.person()? {
+        Person::AtMainPc(engine, session) => heard(&app, &shared, session, engine.about(session))?,
+        Person::AtOfficePc(link) => link.about().clone(),
+    };
+    Ok(about_view(&about, shared.home.as_deref()))
 }
 
 #[tauri::command]

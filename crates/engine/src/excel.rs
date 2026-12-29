@@ -190,12 +190,19 @@ pub(crate) async fn put(bytes: Vec<u8>, path: PathBuf) -> io::Result<()> {
     folders::work(folders::ANSWER_TIME, put).await
 }
 
-/// Writes the finished workbook where a person chose.
-pub(crate) async fn write(made: Result<Workbook, XlsxError>, path: &Path) -> Result<(), Problem> {
-    let bytes = made.and_then(|mut book| book.save_to_buffer()).map_err(|e| {
+/// Puts the finished workbook together. Away from the threads that mirror, because a long period takes seconds.
+pub(crate) async fn bytes(made: Result<Workbook, XlsxError>) -> Result<Vec<u8>, Problem> {
+    let not_made = |e: &dyn std::fmt::Display| {
         tracing::error!(event = "excel.not_made", error = %e, "An Excel file could not be made");
         not_written("The Excel file could not be made. The app log says why.".into())
-    })?;
+    };
+    let mut book = made.map_err(|e| not_made(&e))?;
+    let bytes = tokio::task::spawn_blocking(move || book.save_to_buffer()).await.map_err(|e| not_made(&e))?;
+    bytes.map_err(|e| not_made(&e))
+}
+
+/// Writes the file of [`bytes`] where a person chose.
+pub(crate) async fn write(bytes: Vec<u8>, path: &Path) -> Result<(), Problem> {
     let to = path.to_owned();
     let written = tokio::task::spawn_blocking(move || disk::put(&bytes, &to)).await.map_err(io::Error::other);
     written.and_then(|written| written).map_err(|e| {

@@ -26,7 +26,7 @@ use crate::problem::Problem;
 const DAYS_MOST: i32 = 366;
 
 /// What a person ticks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DownloadDraft {
     pub orders: bool,
     pub trades: bool,
@@ -127,7 +127,8 @@ impl Downloads {
             lines.sheets().into_iter().filter(|(_, lines)| lines.is_some()).map(|(name, _)| name.to_owned()).collect();
         let details = format!("{}: {}, {} lines", self.period(draft), what.join(", "), lines.all());
         let action = Action::done(now, (&person).into(), ActionCode::Downloaded, details, Uuid::new_v4());
-        self.commands.save_file(&action, path, excel::write(made, path)).await
+        let bytes = excel::bytes(made).await?;
+        self.commands.save_file(&action, path, excel::write(bytes, path)).await
     }
 
     async fn modes(&self) -> Result<Vec<Mode>, Problem> {

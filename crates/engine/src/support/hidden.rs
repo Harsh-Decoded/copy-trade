@@ -28,12 +28,14 @@ pub(crate) enum StandIn {
     WindowsUser,
     ThisPc,
     OtherPc,
+    /// One that an admin let in (part 10); its number is that of the app log.
+    OfficePc(i64),
     /// The folder of the Windows user, whose name is in it.
     Home,
 }
 
 /// How the stand-ins begin. The search of the finished file passes over them.
-const STAND_INS: [&str; 10] = [
+const STAND_INS: [&str; 11] = [
     "Client ",
     "Log in ",
     "Master ",
@@ -44,6 +46,7 @@ const STAND_INS: [&str; 10] = [
     "[Windows user]",
     "[this PC]",
     "[other PC]",
+    "Office PC ",
 ];
 
 /// Words that the app writes itself. As the name of a person or a PC they tell nobody who it is.
@@ -64,6 +67,7 @@ impl fmt::Display for StandIn {
             StandIn::WindowsUser => f.write_str("[Windows user]"),
             StandIn::ThisPc => f.write_str("[this PC]"),
             StandIn::OtherPc => f.write_str("[other PC]"),
+            StandIn::OfficePc(id) => write!(f, "Office PC {id}"),
             StandIn::Home => f.write_str("~"),
         }
     }
@@ -72,7 +76,8 @@ impl fmt::Display for StandIn {
 impl StandIn {
     /// The names of people and PCs stand in sentences and paths. Inside a longer word they would be found by chance.
     const fn is_only_a_word(&self) -> bool {
-        matches!(self, StandIn::User(_) | StandIn::WindowsUser | StandIn::ThisPc | StandIn::OtherPc | StandIn::Home)
+        use StandIn::{Home, OfficePc, OtherPc, ThisPc, User, WindowsUser};
+        matches!(self, User(_) | WindowsUser | ThisPc | OtherPc | OfficePc(_) | Home)
     }
 }
 
@@ -132,6 +137,10 @@ impl Hidden {
 
     /// A name and a code from the records of actions. They are often still in use, or one of them is.
     pub fn earlier(&mut self, name: Option<&str>, code: Option<&str>) {
+        let name = name.filter(|name| !is_a_word_of_the_app(name));
+        if name.is_none() && code.is_none() {
+            return;
+        }
         let known = code.and_then(|code| self.stand_in(code)).or_else(|| name.and_then(|name| self.stand_in(name)));
         let stands_for = known.unwrap_or_else(|| {
             self.earlier += 1;
@@ -191,6 +200,11 @@ impl Hidden {
         if !is_this_pc(name) {
             self.pc(name, StandIn::OtherPc);
         }
+    }
+
+    /// The name that an admin gave an office PC.
+    pub fn office_pc(&mut self, id: i64, name: &str) {
+        self.pc(name, StandIn::OfficePc(id));
     }
 
     /// A Windows user, such as "dealer1" or "OFFICE\dealer1".
@@ -583,6 +597,14 @@ mod tests {
         hidden.other_code("TC0300");
         let shown = hidden.replaced("Kiran R, Meena, TC0199, TC0101, TC0300");
         assert_eq!(shown, "Client 3, Earlier name 1, Earlier name 1, Client 3, Other code 1");
+    }
+
+    #[test]
+    fn an_earlier_name_that_is_a_word_of_the_app_does_not_spoil_the_words_of_the_app() {
+        let mut hidden = Hidden::default();
+        hidden.earlier(Some("Dealer"), None);
+        hidden.earlier(Some("Meena"), None);
+        assert_eq!(hidden.replaced("Meena has the key of a dealer"), "Earlier name 1 has the key of a dealer");
     }
 
     #[test]

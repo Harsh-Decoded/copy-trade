@@ -147,7 +147,7 @@ fn check(about: &'static str, title: &'static str, light: Light, words: impl Int
 }
 
 fn clock(facts: &Facts) -> Check {
-    let title = "Clock of this PC";
+    let title = "Clock of the main PC";
     let Some(behind) = facts.feed.clock_behind_ms else {
         return check("clock", title, Light::Warn, "Not compared with the exchange yet: that needs a live price");
     };

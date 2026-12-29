@@ -1,0 +1,21 @@
+DECISION 0104: No connection: say it, block the buttons, never press again by itself
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: Claude, the recommended option of the brief of part 10 (decision 0032); Smit can change it
+
+DECISION:
+The office PC asks the main PC every 10 seconds whether it is there. Without an answer a layer covers the pages within about 20
+seconds: what is shown may be old, and no button works. What was typed stays. The app tries again by itself every 2 seconds.
+A press is sent once. When its answer does not come, the app says that it may have been done and asks the person to look at the
+page; it never sends it again. A press that reached the main PC is finished there, also when the office PC is gone.
+
+OPTIONS CONSIDERED:
+- Sending it again with a number that the main PC remembers: right for a program, but by then the person may have done something
+  else at another PC.
+- Ending a press when the PC that sent it is gone: half of a Close or a Stop is worse than all of it.
+
+CONSEQUENCES:
+After a cut the person has to look before pressing again.
+
+REVISIT WHEN:
+The office network often breaks for a few seconds.

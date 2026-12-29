@@ -35,7 +35,7 @@ const ONLY_CLOSING: Refusal = Refusal {
 };
 const ADDRESS: Refusal = Refusal {
     words: "The broker does not take orders from this internet address",
-    to_do: "Ask the broker to register the internet address of this PC.",
+    to_do: "Ask the broker to register the internet address of the main PC.",
 };
 const OTHER: Refusal =
     Refusal { words: "The broker refused it", to_do: "Read the broker's own words, and ask the broker if in doubt." };

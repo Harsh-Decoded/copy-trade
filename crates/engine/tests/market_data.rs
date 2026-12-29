@@ -399,7 +399,7 @@ async fn rule_4_a_key_is_used_only_for_its_own_user_and_server() {
     desk.restart().await;
     let view = desk.until("refused", |view| view.notice.is_some()).await;
     let Some(FeedNotice::KeyRefused { words }) = &view.notice else { panic!("{view:?}") };
-    assert_eq!(words, "The key is not in the key store of this PC. Type it again under Change.");
+    assert_eq!(words, "The key is not in the key store of the main PC. Type it again under Change.");
     assert_eq!(desk.xts.stats().prices_log_ins, before, "the key of the other server is never sent");
     desk.end().await;
 }

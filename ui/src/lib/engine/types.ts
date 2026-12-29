@@ -2,6 +2,7 @@
 // the engine's own, snake_case.
 
 import type { AccountSource } from './account-source'
+import type { NoMainPc, OfficePc } from './office'
 
 export type AccessRight = 'everything' | 'daily_work' | 'only_look'
 export type Permission = 'see_pages' | 'own_account' | 'daily_work' | 'change_settings' | 'manage_users'
@@ -35,7 +36,7 @@ export type Me = {
 export type Mode = 'test' | 'live'
 export type Run = 'stopped' | 'running' | 'paused'
 
-export type EndReason = 'idle' | 'by_admin' | 'password_changed'
+export type EndReason = 'idle' | 'by_admin' | 'password_changed' | 'away' | 'pc_out'
 
 export type CheckName = 'one_copy' | 'settings' | 'log_folder' | 'database' | 'users'
 export type Check = { name: CheckName; state: 'passed' | 'failed' | 'not_checked'; detail: string }
@@ -50,12 +51,14 @@ export type Ready = {
   health: Health
   mode: Mode
   run: Run
+  office: OfficePc | null
 }
 
 export type AppState = { revision: number; version: Version } & (
   | { state: 'starting' }
   | { state: 'stopping' }
-  | { state: 'failed'; report: StartupReport }
+  | { state: 'failed'; report: StartupReport; is_office_pc: boolean }
+  | NoMainPc
   | Ready
 )
 
@@ -72,6 +75,7 @@ export type EngineEvent =
   | { kind: 'problems_changed' }
   | { kind: 'alert'; shows_message: boolean; plays_sound: boolean }
   | { kind: 'daily_changed' }
+  | { kind: 'office_changed' }
 
 export type About = {
   version: string

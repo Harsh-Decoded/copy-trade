@@ -39,17 +39,22 @@ pub enum EngineEvent {
     },
     /// The settings of the daily work, a report, a backup or the app's own files changed.
     DailyChanged,
+    /// An office PC was added, connected or removed, or somebody logged in there.
+    OfficeChanged,
     /// A session ended by itself or through an admin. The shell compares the id with its own and never passes it on.
     SessionEnded {
         #[serde(skip)]
         session: SessionId,
+        /// The office PC it was at; None for the main PC.
+        #[serde(skip)]
+        at: Option<i64>,
         reason: EndReason,
     },
 }
 
 impl EngineEvent {
     /// For a window that missed some: it reads every page again.
-    pub const EVERY_CHANGE: [Self; 9] = [
+    pub const EVERY_CHANGE: [Self; 10] = [
         Self::ActionsChanged,
         Self::UsersChanged,
         Self::MasterChanged,
@@ -59,6 +64,7 @@ impl EngineEvent {
         Self::ProblemsChanged,
         Self::RiskChanged,
         Self::DailyChanged,
+        Self::OfficeChanged,
     ];
 }
 

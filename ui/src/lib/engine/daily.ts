@@ -1,6 +1,6 @@
 // The daily work of the app (part 9): the types of the engine's answers, the commands, and what the pages read.
 import { queryOptions } from '@tanstack/react-query'
-import { call } from './api'
+import { call, saveFile, shell } from './api'
 import type { About, Dashboard } from './types'
 
 export type EndOfDay = {
@@ -90,20 +90,20 @@ export type Backups = {
 export const daily = {
   endOfDay: () => call<EndOfDay>('end_of_day'),
   saveEndOfDay: (draft: EndOfDayDraft) => call<EndOfDay>('end_of_day_save', { draft }),
-  thisPc: () => call<ThisPc>('this_pc'),
-  startWithWindows: (on: boolean) => call<void>('start_with_windows', { on }),
+  thisPc: () => shell<ThisPc>('this_pc'),
+  startWithWindows: (on: boolean) => shell<void>('start_with_windows', { on }),
   /** Gives the name of the file, or null when the file window was closed. */
-  saveProblemFile: (draft: ProblemDraft) => call<string | null>('problem_file_save', { draft }),
+  saveProblemFile: (draft: ProblemDraft) => saveFile({ what: 'problem_file', draft }),
   backups: () => call<Backups>('backups'),
   backUpNow: () => call<Backups>('back_up_now'),
   saveSecondFolder: (folder: string, version: number) => call<Backups>('second_folder_save', { folder, version }),
   trySecondFolder: () => call<Backups>('second_folder_try'),
   /** The engine starts again when this is done, so the window goes to the log in page. */
-  restore: (name: string, password: string) => call<void>('backup_restore', { name, password }),
+  restore: (name: string, password: string) => shell<void>('backup_restore', { name, password }),
   /** The three of a new PC, where nobody can log in yet. */
-  chooseBackup: () => call<string | null>('new_pc_choose_backup'),
-  lookAtBackup: (file: string) => call<Backup>('new_pc_look', { file }),
-  restoreOnNewPc: (file: string, oldAppIsClosed: boolean) => call<void>('new_pc_restore', { file, oldAppIsClosed }),
+  chooseBackup: () => shell<string | null>('new_pc_choose_backup'),
+  lookAtBackup: (file: string) => shell<Backup>('new_pc_look', { file }),
+  restoreOnNewPc: (file: string, oldAppIsClosed: boolean) => shell<void>('new_pc_restore', { file, oldAppIsClosed }),
 }
 
 export const endOfDayQuery = queryOptions({ queryKey: ['daily', 'end-of-day'], queryFn: daily.endOfDay })

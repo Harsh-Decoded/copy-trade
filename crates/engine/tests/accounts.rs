@@ -670,7 +670,7 @@ async fn rule_4_after_a_restore_no_log_in_uses_the_key_of_another_one() {
     let backups = desk.app.engine.daily().backups(desk.asha).await.unwrap().backups;
     let with_dealer = backups.iter().find(|backup| backup.name != empty).unwrap().name.clone();
     desk.app.clock.advance_to(at_ist("2026-12-28T10:42"));
-    let (tried, words) = (desk.xts.stats().log_ins, "The key is not in the key store of this PC.");
+    let (tried, words) = (desk.xts.stats().log_ins, "The key is not in the key store of the main PC.");
     desk.restore(&with_dealer).await;
     let view = desk.until_state("Refused by the broker").await;
     assert_eq!(view.log_ins[0].name, "Office dealer");

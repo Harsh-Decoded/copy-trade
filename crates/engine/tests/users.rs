@@ -246,7 +246,7 @@ async fn rule_8_a_new_right_password_switch_off_delete_or_log_out_now_ends_the_s
         }
         .unwrap();
         assert_eq!(code(users.me(session).await), "session.ended", "{step}");
-        let ended = EngineEvent::SessionEnded { session, reason: EndReason::ByAdmin };
+        let ended = EngineEvent::SessionEnded { session, at: None, reason: EndReason::ByAdmin };
         assert_eq!(events.try_recv().unwrap(), ended, "{step}");
         if step == "switch off" {
             let off = app.log_in("vikram", FIRST_PASSWORD).await.unwrap_err();

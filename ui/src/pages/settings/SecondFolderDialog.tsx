@@ -42,7 +42,7 @@ export function SecondFolderDialog({ view, isFirst, onClose }: { view: Backups; 
         </>
       }
     >
-      <FolderField label="Second folder" value={folder} onChange={setFolder} hint="Best on another PC or another disk. The app makes a folder with the name of this PC in it. Empty: only on this PC" error={fields.folder} disabled={busy} />
+      <FolderField label="Second folder" value={folder} onChange={setFolder} hint="Best on another PC or another disk. The app makes a folder with the name of the main PC in it. Empty: only on the main PC" error={fields.folder} disabled={busy} />
       <Note tone="info" title="A backup has no password">
         Anyone who can open the folder can read client names, codes, orders and results. Choose one that only the office can open.
       </Note>

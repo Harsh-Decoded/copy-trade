@@ -1,0 +1,104 @@
+PART 10 (OFFICE PCS): FEATURE BRIEF AND VERDICT
+Pictures: docs/design/screens/part-10/ (built)
+STATUS: built without an approval first, on Smit's word of 2026-12-28 18:26 UTC (decision 0032). Every choice that was not asked
+is marked (C) below; each can still be changed.
+
+VERDICT: GO-WITH-NOTE on Smit's word    RISK LEVEL: R3 (log ins, rights, sessions, the record of actions, keys, a port that listens
+in the office network). No new code sends an order: an office PC presses the same buttons through the same gate.
+FROM THE PLAN: 2.7 "Other office PCs open the app with their own login, over an encrypted connection"; build order 10 "Two people
+work at once, and every button press is saved under the right name". From 24 December: own user ID and password on every PC, own
+office staff only, no paid service, an own window with an icon and not a browser page.
+WORDS: the main PC is the one where the app mirrors. An office PC only shows that app and presses its buttons.
+
+HOW IT LOOKS
+On the main PC, an admin: Settings, Office PCs, Let office PCs in. Then Add an office PC, a name such as "Dealing desk 2": a
+connection code appears, good for 10 minutes. On the other PC: install the same setup, open it, and on the first page press
+"This is an office PC", type the name of the main PC and the code. From then on that PC opens at the log in page of the main PC.
+
+THE RULES (the code and the tests name these numbers)
+The main PC
+ 1. Off until an admin switches it on. Off means that nothing listens in the network.
+ 2. (C) Port 47810; an admin can change it (1024 to 65535). A port that is taken is said, and nothing is changed. After a
+    change each office PC needs the address with the new port, such as MAIN-PC:47811.
+ 3. (C) Only PCs of the office network get an answer: private IPv4 addresses (10.x, 172.16 to 31.x, 192.168.x, 169.254.x) and
+    this PC itself. Never open the port in the router; the app refuses the internet even then.
+ 4. (C) Switching on and off, the port, adding and removing an office PC: right Everything, and only at the main PC. Every
+    person can see on any PC which office PCs there are.
+ 5. Every one of these steps is in the record of actions.
+Encrypted
+ 6. Everything between the PCs goes through TLS 1.3. The main PC makes its own certificate; the private key lies in the Windows
+    key store of that PC, never in the database, a backup or a file.
+ 7. An office PC talks only to the main PC that it was connected to: it knows the certificate and refuses every other one.
+ 8. (C) After any restore office PCs are off until an admin switches them on again. On the same PC they then get in as before.
+    On a new PC the key is missing: a new certificate is made, and every office PC has to be connected again.
+Letting a PC in
+ 9. A PC gets in with a connection code from the main PC: one PC, once, within 10 minutes. After 5 wrong tries the code is
+    void. (C) A new code for another PC makes an open one void.
+10. The code also proves the main PC to the office PC, before the office PC sends anything of it.
+11. After that the office PC has a secret of its own in its Windows key store. The main PC keeps only a fingerprint (hash) of it.
+12. Remove: that PC is out at once, its person is logged out, and it needs a new code. Its window says so within seconds.
+13. (C) Names of PCs: 2 to 40 characters, each name once. The name "main PC" is not allowed.
+Log in, rights and records
+14. The same users, passwords, rights and locks as on the main PC. A log in without a connected PC is not possible.
+15. Every action is saved with the person and the PC. The page Actions shows it in an own column, and finds it (C).
+16. A session belongs to one PC. On another PC it is worth nothing.
+17. (C) One person can be logged in on two PCs at once, and on one office PC one person at a time.
+18. (C) Closing the app on an office PC logs the person out. A PC that is gone for 10 minutes is logged out by the main PC.
+    The 12 hours without use hold too. When the main PC cannot be told, it ends that log in as soon as the PC is back.
+19. The first admin, an admin's forgotten password, a restore and the start with Windows stay at the main PC. An office PC
+    cannot call them at all.
+20. Everything else goes by the person's right, as on the main PC: also LIVE, the kill switch and the XTS keys. (C)
+Working at two PCs
+21. All calls of a window exist once in the code, for the main PC and for office PCs, so both always do the same.
+22. What one person changes shows on the other PCs by itself. Of two people who change the same thing at once, the second is
+    told to look again (as since part 1).
+23. An alert shows as a Windows message on every PC where somebody is logged in.
+24. A button press is sent once. When no answer comes, the app says so, never sends it again by itself, and asks the person to
+    look at the page first. (C) A press that reached the main PC is finished there, also when the office PC is gone by then.
+    An answer may take up to 10 minutes (a backup); it ends at once when the connection does.
+No connection
+25. Told within 25 seconds: the pages stay, but a layer over them says "No connection to the main PC. What you see may be
+    old". No button works until it is back. What was typed stays, and afterwards the typing goes on in the same field.
+26. The office PC tries again by itself: every 2 seconds, and every 15 seconds while it is not let in or has another version.
+    When it is back within 10 minutes, the person goes on without a log in.
+27. Mirroring goes on at the main PC, whatever an office PC does. Quit on an office PC stops nothing there, and says so.
+28. (C) The main PC has got another address: it can be typed on the page "No connection", without a new code. The same page
+    opens from the log in page with "Change the connection of this PC".
+Versions and files
+29. Both PCs need the same version. Otherwise the office PC says which version stands where and what to install; nothing else
+    works until then.
+30. Files (Excel, reports, client list, problem file) are saved to and read from the office PC. (C) A report that is opened
+    there is a copy in the folder "opened", which is emptied when the app closes. Folders in the settings are folders of the
+    main PC; the button Browse is only there.
+31. (C) An office PC keeps nothing of the business: no keys, no client list, no trades. Only the address and certificate of the
+    main PC, its own name and its app log. The empty database of its first start stays there unused.
+32. (C) Same setup for both. Only a PC without users can become an office PC, and it can become a PC of its own again.
+Limits
+33. (C) At most 20 office PCs. At most 256 connections at once, 16 for each address, counted until their work is finished;
+    10 seconds for a handshake, 30 for a request to arrive; a request has at most 1 MB, a log in 4 KB, a client list 21 MB. After 20
+    refused tries in a minute an address has to wait a minute. Two Excel files at once are made or read for all office PCs together;
+    the next one waits. How much a person who is logged in may press is not limited: a limit could hold back a Stop.
+
+RIGHTS: see the list = all; all changes = Everything at the main PC.
+NOT IN THIS PART: a browser or a phone, a PC outside the office (a VPN that gives a private address works), updates sent from the
+main PC, a second main PC that takes over.
+WHAT IS SAVED: migration 0010: office_access (on, port, certificate, version), office_pc (name, hash of its secret, added by and
+when, last seen, removed by and when). Decisions 0100 to 0104.
+NEW ACTIONS: office PCs let in / not let in / settings changed / code made / office PC connected / removed / address of an office PC
+changed is not one (it happens on that PC).
+LIBRARIES
+- axum, hyper, hyper-util (MIT): the server of the main PC. They were already in the repository for the pretend XTS; now they
+  are in the app. The same way as in the owner's AlgoTrade.
+- rcgen (MIT or Apache-2.0), new: makes the certificate. The standard library and rustls cannot make one, and writing it by
+  hand would be own crypto code (standard 3.6).
+- ring (Apache-2.0 and ISC), already in the app through rustls: SHA-256 and random numbers.
+Nothing leaves the office: no certificate authority, no cloud service, nothing to pay.
+
+ACCEPTANCE
+A. Two people work at once on two PCs; every press is in the record under the right name and PC (plan).
+B. Somebody who listens in the network sees no password, key or client code; a false main PC gets nothing.
+C. Pull the cable: within 25 seconds the office PC says so; plug it in: it goes on. Nothing was pressed twice.
+D. Remove a PC on the main PC: it is out at once.
+TESTS: each rule has a test named after it (crates/engine/tests/office_pcs.rs over real TLS on this computer), and the window test
+runs a main PC and an office PC side by side.
+NOT TRIED HERE: a real Windows network, its firewall question and a real cable (Q-100, K-100).

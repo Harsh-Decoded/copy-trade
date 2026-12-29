@@ -6,6 +6,7 @@ import { Note } from '@/components/app/note'
 import { RUN } from '@/components/run/words'
 import { brand } from '@/lib/brand'
 import { useAppState, useDatabase } from '@/lib/engine/live'
+import type { AppState } from '@/lib/engine/types'
 import { fmtClock } from '@/lib/format'
 
 /** Four made-up clients, to show what mirroring is. */
@@ -40,6 +41,13 @@ function Picture() {
       </text>
     </svg>
   )
+}
+
+/** Which PC this is, once it is known: a new one can still become either. */
+function pcWords(app: AppState): string {
+  if (app.state === 'no_main_pc') return ` · ${app.pc}, office PC`
+  if (app.state !== 'ready' || app.first_admin_needed) return ''
+  return app.office ? ` · ${app.office.pc}, office PC of ${app.office.main_pc}` : ' · Main PC'
 }
 
 export function EntryPage({
@@ -94,7 +102,10 @@ export function EntryPage({
           )}
           {children}
         </form>
-        <p className="mx-auto w-full max-w-[360px] text-2xs text-muted-foreground">Version {app?.version.version} · Main PC</p>
+        <p className="mx-auto w-full max-w-[360px] text-2xs text-muted-foreground">
+          Version {app?.version.version}
+          {app && pcWords(app)}
+        </p>
       </main>
     </div>
   )

@@ -51,7 +51,7 @@ function CheckRow({ check }: { check: Check }) {
   )
 }
 
-export function StartCheckPage({ report }: { report: StartupReport }) {
+export function StartCheckPage({ report, isOffice }: { report: StartupReport; isOffice: boolean }) {
   const openLogs = () => void engine.openLogFolder().catch((e: unknown) => toastFailure('The log folder did not open', e))
   return (
     <div className="flex h-full items-center justify-center overflow-y-auto bg-sidebar p-6">
@@ -62,7 +62,9 @@ export function StartCheckPage({ report }: { report: StartupReport }) {
         </div>
         <div>
           <h1 className="text-[1.1875rem] leading-[25px] font-semibold">{brand.product} could not start</h1>
-          <p className="mt-0.5 text-muted-foreground">One check failed. Nothing is mirrored until every check passes.</p>
+          <p className="mt-0.5 text-muted-foreground">
+            One check failed. {isOffice ? 'The main PC goes on: mirroring does not need this PC.' : 'Nothing is mirrored until every check passes.'}
+          </p>
         </div>
         <ul className="overflow-hidden rounded-lg border">
           {report.checks.map((check) => (

@@ -139,7 +139,7 @@ function Form({ view: { now, usual } }: { view: RulesView }) {
       </SettingsPart>
       <SettingsPart
         title="When something goes wrong"
-        about="On this PC, also while the window is closed."
+        about="On the main PC, and on every office PC where somebody is logged in. Also while the window is closed."
         side={
           maySet && (
             <AppButton size="small" className="mt-2" disabled={!draft.shows_message && !draft.plays_sound} onClick={tryIt}>

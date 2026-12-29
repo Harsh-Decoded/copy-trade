@@ -8,6 +8,7 @@ import { toMs } from '../format'
 import { playAlert } from '../sound'
 import { createStore, useStore } from '../store'
 import { engine } from './api'
+import type { OfficePc } from './office'
 import type { AppState, DatabaseHealth, EngineEvent, Me, Mode } from './types'
 
 /** The engine tells about every change, so nothing is read again on focus and a failure is not retried blindly. */
@@ -38,11 +39,15 @@ function acceptState(next: AppState) {
   if (now && next.revision < now.revision) return
   const me = meOf(next)
   if (meOf(now)?.user_id !== me?.user_id || meOf(now)?.right !== me?.right) queries.clear()
+  // What was missed while the main PC was away.
+  else if (officeOf(now)?.lost_since && !officeOf(next)?.lost_since) void queries.invalidateQueries()
   if (me) colours.use(me.colours)
   if (next.state === 'ready') acceptDatabase(next.health.database)
   else database.set(null)
   state.set(next)
 }
+
+const officeOf = (s: AppState | null): OfficePc | null => (s?.state === 'ready' ? s.office : null)
 
 const readAgain = async () => acceptState(await engine.appState())
 
@@ -102,6 +107,9 @@ function onEvent(event: EngineEvent) {
       return
     case 'daily_changed':
       void queries.invalidateQueries({ queryKey: ['daily'] })
+      return
+    case 'office_changed':
+      void queries.invalidateQueries({ queryKey: ['office'] })
   }
 }
 
@@ -143,6 +151,9 @@ export function useMode(): Mode {
   if (now?.state !== 'ready') throw new Error('the engine does not run')
   return now.mode
 }
+
+/** The connection of this window when it runs on an office PC; null on the main PC. */
+export const useOffice = (): OfficePc | null => officeOf(useStore(state))
 
 /** The database's state; null until the engine runs. */
 export const useDatabase = (): DatabaseHealth | null => useStore(database)

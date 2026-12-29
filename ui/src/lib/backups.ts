@@ -26,7 +26,7 @@ export function holdsWords(backup: Backup): string {
 
 /** Under the second folder. */
 export function secondWords({ second_folder, second }: Pick<Backups, 'second_folder' | 'second'>, today: string): string {
-  if (!second_folder) return 'If this PC breaks, its backups are gone too'
+  if (!second_folder) return 'If the main PC breaks, its backups are gone too'
   switch (second.state) {
     case 'unknown':
       return 'Not asked yet since the start of the app'
@@ -58,7 +58,7 @@ export function backupProblem(view: Pick<Backups, 'failed' | 'is_late' | 'second
     }
   }
   if (view.second_folder && view.second.state === 'away') {
-    const text = `The backups are made and good, but only on this PC. The app tries again every hour. Check whether ${view.second_folder} can be opened from this PC.`
+    const text = `The backups are made and good, but only on the main PC. The app tries again every hour. Check whether ${view.second_folder} can be opened from the main PC.`
     return { about: 'second', tone: 'warning', title: `The second folder cannot be reached since ${fmtWhen(view.second.since, today)}`, text }
   }
   return null
@@ -69,7 +69,7 @@ export function backupMark(view: Backups | undefined, today: string): { tone: 'o
   if (!view) return { tone: 'neutral', words: 'Not known' }
   const last = view.last_good_at
   const problem = backupProblem(view, today)
-  if (problem?.about === 'second') return { tone: 'warning', words: 'Only on this PC' }
+  if (problem?.about === 'second') return { tone: 'warning', words: 'Only on the main PC' }
   if (problem) return { tone: 'warning', words: view.failed ? 'Not made' : last ? `Late, last ${fmtShortDate(last)}` : 'None yet' }
   return last ? { tone: 'ok', words: fmtWhen(last, today) } : { tone: 'neutral', words: 'None yet' }
 }

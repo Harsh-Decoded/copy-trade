@@ -6,11 +6,12 @@ import { useNow } from '@/hooks/use-now'
 import { useSubmit } from '@/hooks/use-submit'
 import { brand } from '@/lib/brand'
 import { engine, EngineError } from '@/lib/engine/api'
-import { useCanSave } from '@/lib/engine/live'
+import { useCanSave, useOffice } from '@/lib/engine/live'
 import type { EndReason } from '@/lib/engine/types'
 import { ENDED } from '@/lib/engine/words'
 import { fmtHm, toMs } from '@/lib/format'
 import { EntryPage } from './EntryPage'
+import { ChangeConnectionPage } from './NoMainPcPage'
 
 function Forgot() {
   return (
@@ -28,6 +29,8 @@ export function LogInPage({ ended }: { ended: EndReason | null }) {
   const [userId, setUserId] = useState('')
   const [password, setPassword] = useState('')
   const [forgot, setForgot] = useState(false)
+  const office = useOffice()
+  const [isChanging, setIsChanging] = useState(false)
   const { busy, refusal, run, clear } = useSubmit()
   const canSave = useCanSave()
   const now = useNow(1000)
@@ -42,6 +45,7 @@ export function LogInPage({ ended }: { ended: EndReason | null }) {
     if (!filled || !canSave || lockedUntil) return
     if (!(await run(() => engine.logIn({ user_id: userId, password })))) setPassword('')
   }
+  if (office && isChanging) return <ChangeConnectionPage pc={office} onBack={() => setIsChanging(false)} />
   return (
     <EntryPage title="Log in" about="Mirroring goes on as set, also when nobody is logged in." onSubmit={() => void logIn()}>
       {ended && !refusal && (
@@ -74,6 +78,11 @@ export function LogInPage({ ended }: { ended: EndReason | null }) {
       ) : (
         <button type="button" className="self-start text-primary hover:underline" onClick={() => setForgot(true)}>
           Forgot your password?
+        </button>
+      )}
+      {office && (
+        <button type="button" className="self-start text-primary hover:underline" onClick={() => setIsChanging(true)}>
+          Change the connection of this PC
         </button>
       )}
     </EntryPage>

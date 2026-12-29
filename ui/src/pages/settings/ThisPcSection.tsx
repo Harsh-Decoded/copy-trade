@@ -13,7 +13,8 @@ import { useSubmit } from '@/hooks/use-submit'
 import { brand } from '@/lib/brand'
 import { engine } from '@/lib/engine/api'
 import { daily, thisPcQuery, type ThisPc, type VersionChanges } from '@/lib/engine/daily'
-import { useCanSave, useMe } from '@/lib/engine/live'
+import { useCanSave, useMe, useOffice } from '@/lib/engine/live'
+import type { OfficePc } from '@/lib/engine/office'
 import { count, fmtDate, fmtTime } from '@/lib/format'
 import { fileSize } from '@/lib/size'
 import { toastFailure } from '@/lib/toast'
@@ -24,13 +25,26 @@ import { versionTitle } from './words'
 
 export function ThisPcSection() {
   const pc = useQuery(thisPcQuery)
+  const office = useOffice()
   if (!pc.data) return pc.error ? <div className="p-4"><Refusal error={pc.error} title="The version could not be read" onRetry={() => void pc.refetch()} /></div> : <Loading />
   return (
     <>
-      <StartWithWindows pc={pc.data} />
+      {office ? <AnOfficePc office={office} /> : <StartWithWindows pc={pc.data} />}
       <VersionPart pc={pc.data} />
       <Support />
     </>
+  )
+}
+
+function AnOfficePc({ office }: { office: OfficePc }) {
+  return (
+    <SettingsPart title={office.pc} about="This is an office PC.">
+      <Facts items={[{ name: 'Main PC', value: office.main_pc }]} />
+      <Hint>
+        {brand.product} runs on the main PC and mirrors there. This PC shows it over an encrypted connection and keeps nothing of it but its own app log. To
+        connect it to another address, or to use it without the main PC: log out and press “Change the connection” on the log in page.
+      </Hint>
+    </SettingsPart>
   )
 }
 

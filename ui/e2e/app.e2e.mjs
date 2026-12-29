@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
+import { connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -242,6 +242,7 @@ before(async () => {
 
 after(async () => {
   await browser?.stop()
+  await closeOfficePc()
   if (driver?.pid) endWithChildren(driver.pid)
   xts?.kill()
   if (database) devtool('test-db', 'drop', database)
@@ -883,7 +884,7 @@ test('every action is in the records, and no password is anywhere', async () => 
     const all = await rows('Actions')
     return all.length > 0 ? all : null
   })
-  const did = actions.map(([, who, action, , result]) => `${who}: ${action}: ${result}`)
+  const did = actions.map(([, who, , action, , result]) => `${who}: ${action}: ${result}`)
   for (const wanted of [
     `${PRODUCT}: Started: Done`,
     `${ADMIN.id}: Created the first admin: Done`,
@@ -958,6 +959,201 @@ test('a second start shows the running window and ends', async () => {
 
 test('log out', logOut)
 
+/** The office PC of the test: a second window with a data folder, a database and a key store of its own. */
+let officePc = null
+const OFFICE_PC = 'Dealing desk 2'
+/** Windows runs one copy of the app for each person, whatever its data folder is. */
+const twoWindows = { skip: process.platform === 'win32' && 'two copies of the app cannot run beside each other on one Windows PC' }
+
+/** The cable between the two PCs: while it is `cut`, nothing arrives, and nobody is told. */
+async function layCable(toPort) {
+  const [ends, port] = [new Set(), await freePort()]
+  let isCut = false
+  const server = createServer((near) => {
+    const far = connect(toPort, '127.0.0.1')
+    for (const end of [near, far]) {
+      ends.add(end)
+      end.on('error', () => {})
+      end.on('close', () => ends.delete(end))
+    }
+    near.on('close', () => far.destroy())
+    far.on('close', () => near.destroy())
+    if (isCut) return
+    near.pipe(far)
+    far.pipe(near)
+  })
+  await new Promise((done) => server.listen(port, '127.0.0.1', done))
+  const drop = () => ends.forEach((end) => end.destroy())
+  return {
+    port,
+    cut() {
+      isCut = true
+      ends.forEach((end) => end.unpipe().pause())
+    },
+    mend() {
+      isCut = false
+      drop()
+    },
+    end() {
+      server.close()
+      drop()
+    },
+  }
+}
+
+async function openOfficePc() {
+  officePc = { database: devtool('test-db', 'create'), dataDir: mkdtempSync(join(tmpdir(), 'app-e2e-office-')) }
+  writeFileSync(join(officePc.dataDir, 'settings.toml'), readFileSync(join(dataDir, 'settings.toml'), 'utf8').replace(database, officePc.database))
+  const [port, nativePort] = [await freePort(), await freePort()]
+  // One session runs one copy of the app, so the second one gets a session of its own.
+  officePc.driver = spawn('dbus-run-session', ['--', 'tauri-driver', '--port', String(port), '--native-port', String(nativePort)], {
+    env: { ...process.env, APP_DATA_DIR: officePc.dataDir },
+    stdio: ['ignore', 'ignore', 'inherit'],
+    detached: true,
+  })
+  officePc.browser = webdriver(port)
+  await waitFor('the tauri-driver of the office PC', () => officePc.browser.ready())
+  await officePc.browser.start(APP)
+}
+async function closeOfficePc() {
+  if (!officePc) return
+  await officePc.browser?.stop()
+  if (officePc.driver?.pid) endWithChildren(officePc.driver.pid)
+  officePc.cable?.end()
+  devtool('test-db', 'drop', officePc.database)
+  rmSync(officePc.dataDir, { recursive: true, force: true })
+  officePc = null
+}
+/** Does something in the window of the office PC. Everything outside of it is at the main PC. */
+async function atOffice(what) {
+  const main = browser
+  browser = officePc.browser
+  try {
+    return await what()
+  } finally {
+    browser = main
+  }
+}
+/** The newest actions as the page shows them: who, on which PC, what. */
+async function newestActions(words) {
+  await openPage('Logs and actions')
+  await waitFor('the Actions tab', () => browser.click("//*[@role='tab'][normalize-space()='Actions']").then(() => true))
+  return waitFor(`the action “${words}”`, async () => {
+    const found = (await rows('Actions')).map(([, who, pc, action]) => `${who}, ${pc}: ${action}`)
+    return found.some((row) => row.endsWith(words)) ? found : null
+  })
+}
+
+test('an admin lets an office PC in with a code, and a person logs in there', twoWindows, async () => {
+  await logIn(ADMIN.id, ADMIN.password)
+  await openSettings('Office PCs')
+  await see('Off: only this main PC')
+  await opens("//*[@role='switch'][@aria-label='Let office PCs in']", 'Office PCs are let in')
+  const port = await freePort()
+  await fill('Port', String(port))
+  await press('Save port')
+  await waitFor('the saved port', () => browser.script("return [...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Save port' && b.disabled)"))
+  await press('Add an office PC')
+  await fill('Name of the PC', OFFICE_PC)
+  await press('Make a code')
+  const code = await waitFor('the code', () => browser.script("return document.querySelector('[aria-label=\"Connection code\"]')?.innerText.trim()"))
+  await picture('Office-code')
+
+  await openOfficePc()
+  officePc.cable = await layCable(port)
+  await atOffice(async () => {
+    await see('Create the first admin')
+    await press('This is an office PC')
+    await fill('Main PC', `127.0.0.1:${officePc.cable.port}`)
+    await fill('Connection code', `${code.slice(0, -4)}0000`)
+    await press('Connect this PC')
+    await see('The code is not right. Read it again on the main PC.')
+    await picture('Office-connect-refused')
+    await fill('Connection code', code.toLowerCase())
+    await press('Connect this PC')
+    await see('Forgot your password?')
+    await see(`${OFFICE_PC}, office PC of `)
+    await picture('Office-log-in')
+  })
+  await see(`${OFFICE_PC} is connected`)
+  await picture('Office-connected')
+  await press('Done')
+
+  await atOffice(async () => {
+    await logIn(USER.id, USER.own)
+    await see('Result today')
+    await openSettings('Office PCs')
+    await see('This is changed at the main PC')
+    await picture('Office-settings')
+  })
+  await waitFor('who is logged in there', async () => (await rows('Office PCs'))[0]?.slice(0, 3).join(' | ') === `${OFFICE_PC} | Connected | ${USER.id}`)
+  await picture('Office-list')
+})
+
+test('two people work at once, and every press is saved under the right name and PC', twoWindows, async () => {
+  await atOffice(async () => {
+    await press('Kill switch')
+    await press('Stop everything now')
+    await see('The kill switch is on')
+  })
+  // The other PC shows it by itself.
+  await see('The kill switch is on')
+  await press('Release')
+  await press('Release it')
+  await atOffice(() => waitFor('the released kill switch', async () => !(await pageText()).includes('The kill switch is on')))
+
+  const wanted = [`${USER.id}, ${OFFICE_PC}: Pressed the kill switch`, `${ADMIN.id}, main PC: Released the kill switch`, `${USER.id}, ${OFFICE_PC}: Logged in`]
+  const [atMain, there] = [await newestActions('Released the kill switch'), await atOffice(() => newestActions('Released the kill switch'))]
+  for (const row of wanted) assert.ok(atMain.includes(row) && there.includes(row), `“${row}” in ${JSON.stringify(atMain)} and ${JSON.stringify(there)}`)
+  await atOffice(() => picture('Office-actions'))
+})
+
+test('without a connection an office PC says so within 25 seconds, and goes on when it is back', twoWindows, async () => {
+  await atOffice(async () => {
+    await browser.type("//input[@aria-label='Find an action']", 'kill switch')
+    await waitFor('the found actions', async () => (await rows('Actions')).every(([, , , action]) => action.includes('kill switch')))
+  })
+  officePc.cable.cut()
+  const since = Date.now()
+  await atOffice(async () => {
+    await see('What you see may be old')
+    assert.ok(Date.now() - since < 25_000, `said after ${Date.now() - since} ms`)
+    assert.equal(await browser.script('return document.activeElement.tagName'), 'DIALOG', 'who goes on typing does not type into the address')
+    await picture('Office-no-connection')
+  })
+  await openSettings('Office PCs')
+  await waitFor('the PC that is away', async () => (await rows('Office PCs'))[0]?.[1] === 'Not connected')
+
+  officePc.cable.mend()
+  await atOffice(async () => {
+    await waitFor('the connection', async () => !(await pageText()).includes('What you see may be old'))
+    assert.equal(await browser.value("//input[@aria-label='Find an action']"), 'kill switch', 'what was typed is still there')
+    await waitFor('the field that had the focus', () => browser.script("return document.activeElement.getAttribute('aria-label') === 'Find an action'"))
+    await openPage('Dashboard')
+    await see('Result today')
+  })
+})
+
+test('a removed office PC is out at once, and can become a PC of its own again', twoWindows, async () => {
+  await waitFor('the PC that is back', async () => (await rows('Office PCs'))[0]?.[1] === 'Connected')
+  await opens(`//button[@aria-label='Remove ${OFFICE_PC}']`, `Remove ${OFFICE_PC}?`)
+  await waitFor('the removal', () => browser.click(`//*[@role='alertdialog' or @role='dialog']${button('Remove')}`).then(() => true))
+  await see('No office PC yet')
+  await atOffice(async () => {
+    await see('This PC is not let in')
+    await see('This PC is not let in any more.')
+    await picture('Office-removed')
+    await press('Use this PC without the main PC')
+    await press('Forget the main PC')
+    await see('Create the first admin')
+  })
+  await closeOfficePc()
+  await opens("//*[@role='switch'][@aria-label='Let office PCs in']", 'Let office PCs in no more?')
+  await press('Switch off')
+  await see('Off: only this main PC')
+  await logOut()
+})
+
 test('the Start menu entry resets the password of an admin, which works once', async () => {
   await startAgain('--reset-admin-password')
   await see('Reset an admin password')
@@ -997,5 +1193,5 @@ test('a restore brings back the app as it was at the backup, with the passwords 
   await picture('After-restore')
   // No key is in a backup. Those of this test were only in memory, so it is as on another PC: a person types them again.
   await openPage('Accounts')
-  await see('The key is not in the key store of this PC.')
+  await see('The key is not in the key store of the main PC.')
 })

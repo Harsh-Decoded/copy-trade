@@ -92,9 +92,10 @@ pub struct ActionsPage {
 const COLUMNS: &str = "action_id, at, actor::text AS actor, user_id, actor_name, access_right::text AS access_right, \
                        pc, action, result = 'done' AS done, reason, subject, details, before, after, trace_id";
 
+/// Nearly every action is of the main PC, so its name finds nothing.
 const FILTER: &str = "($1::timestamptz IS NULL OR at >= $1) AND ($2::timestamptz IS NULL OR at < $2) \
                       AND ($3::text IS NULL OR user_id = $3) AND (NOT $4 OR actor = 'system') \
-                      AND ($5::text IS NULL OR strpos(lower(concat_ws(' ', user_id, actor_name, subject, details)), $5) > 0 \
+                      AND ($5::text IS NULL OR strpos(lower(concat_ws(' ', user_id, actor_name, subject, details, nullif(pc, 'main PC'))), $5) > 0 \
                            OR action || '/' || result::text = ANY($6))";
 
 pub async fn page(pool: &PgPool, query: &ActionsQuery) -> Result<ActionsPage, sqlx::Error> {

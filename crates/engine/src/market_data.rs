@@ -343,7 +343,7 @@ impl MarketData {
         check_keys(&draft.key, &draft.secret, draft.version.is_none(), &mut fields);
         let Some(server) = server.filter(|_| fields.is_right()) else { return Err(fields.problem()) };
         if draft.key.trim().is_empty() {
-            let words = "The saved key is not in the key store of this PC. Type it again.";
+            let words = "The saved key is not in the key store of the main PC. Type it again.";
             let keys = self.saved_keys().await?.ok_or_else(|| wrong_field("key", words))?;
             return Ok((server, keys));
         }
