@@ -34,7 +34,7 @@ export function NameDialog({ master, onSaved, onClose }: { master?: MasterView; 
       >
         <ul className="flex list-disc flex-col gap-[3px] pl-[18px]">
           <li>Its clients must follow another master first.</li>
-          <li>Its trade files are not touched.</li>
+          <li>{seen.account ? 'Its account at the broker is not touched.' : 'Its trade files are not touched.'}</li>
           <li>All earlier records stay.</li>
         </ul>
       </AskDialog>

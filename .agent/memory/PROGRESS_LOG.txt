@@ -119,3 +119,22 @@ IN PROGRESS: parts 8 and 9 are joined next.
 NEXT STEP: join part 8, then part 9, then a new Windows setup.
 BLOCKERS / WAITING ON: Q-2, Q-3, Q-5; Q-6 to Q-9 and Smit for the first real order.
 DECISIONS MADE: 0040.
+
+DATE: 2026-12-29   AGENT/PERSON: Claude   TASKS: P-8
+DONE: a master of the type "XTS account" (migration 0008, crates/domain/src/master_account, crates/engine/src/master/account): set-up after a
+  test read, reading every second, the morning comparison with the broker and a person's decisions, missing trades, silence, a key used
+  elsewhere, "Compare with the files"; its page parts on Master source. Its trades reach its clients through the same book as the files.
+  Three whole days are played with a master of each type side by side (crates/engine/tests/master_account_days.rs).
+  Changed for every master: an intraday position of an earlier day is gone in the count (decision 0081, point 6).
+  A second review found 17 rare cases, all confirmed and repaired, each with a test: which contracts wait when a trade is missing, a trade
+  that comes back, shares after another missed day, trades that waited overnight, sessions that end at night, a log in that stays closed
+  in the morning, one request to XTS for each turn, what the check before the start names, and the choices of the dialog.
+  With part 7: Positions and Correct compare the clients with the number that mirroring works with (Master::followed); before, every
+  position under an account master looked as too many. This also corrects masters of files for shares sold beyond the count and bought back
+  the same day. Tests: crates/engine/tests/account_corrections.rs.
+IN PROGRESS: nothing.
+NEXT STEP: a real log in and a real day (Q-80, Q-81).
+BLOCKERS / WAITING ON: Q-5, Q-80, Q-81.
+DECISIONS MADE: 0080 to 0082.
+NOTES: joined with parts 6 and 7: the tag of every order of the app starts with MTMR, and rule 9 looks for it. The pretend XTS takes typed lines: fill, hold, take-back, refuse (tests/fake-xts/src/main.rs). In a container without a graphics card
+  the dialogs of the window test hang unless animations are off (gtk-3.0/settings.ini, gtk-enable-animations=0).

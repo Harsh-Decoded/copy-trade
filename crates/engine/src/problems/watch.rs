@@ -14,6 +14,7 @@ use crate::accounts::Accounts;
 use crate::accounts::view as accounts_view;
 use crate::market_data::MarketData;
 use crate::market_data::view::FeedNotice;
+use crate::master::account::view as account_view;
 use crate::master::view as master_view;
 use crate::masters::Masters;
 use crate::status::Light;
@@ -105,6 +106,9 @@ async fn causes(watched: &Watched) -> BTreeMap<String, NewProblem> {
     for master in watched.masters.all() {
         let view = master.view().await;
         causes.extend(view.notices.iter().map(|notice| of_master(&view, notice)));
+        if let Some(account) = &view.account {
+            causes.extend(account.notices.iter().filter_map(|notice| of_account(&view, account, notice)));
+        }
     }
     let accounts = watched.accounts.view().await;
     causes.extend(accounts.notices.iter().map(of_log_in));
@@ -196,6 +200,72 @@ fn of_master(master: &master_view::MasterView, notice: &master_view::Notice) -> 
             "Install a newer version of the app.",
         ),
     }
+}
+
+/// A master that is one XTS account. A missing contract list has its own problem.
+fn of_account(
+    master: &master_view::MasterView,
+    account: &account_view::AccountView,
+    notice: &account_view::AccountNotice,
+) -> Option<NewProblem> {
+    use account_view::AccountNotice;
+    let (id, name, code) = (master.id, &master.name, &account.account);
+    let decide = "Decide on the Master source page.";
+    Some(match notice {
+        AccountNotice::NoAnswer { problem, .. } => cause(
+            &format!("account:{id}:answer"),
+            ("Master not read", Light::Bad),
+            format!("{name}: XTS does not answer for the account {code}"),
+            Some(problem.clone()),
+            "The app tries again every second. The next answer holds the whole day, so no trade is lost.",
+        ),
+        AccountNotice::LoggedOut { words, .. } => cause(
+            &format!("account:{id}:log_in"),
+            ("Master not read", Light::Bad),
+            format!("{name}: the account {code} is not read, because {} is logged out", account.log_in),
+            words.clone(),
+            "Press Log in on the Accounts page. Everything is read as soon as the log in is back.",
+        ),
+        AccountNotice::NoContracts { .. } => return None,
+        AccountNotice::NotCompared { .. } => cause(
+            &format!("account:{id}:compared"),
+            ("Trades wait", Light::Warn),
+            format!("{name}: the earlier positions could not be compared with the broker's list"),
+            Some("New trades of this master wait until then.".to_owned()),
+            "Look at the Master source page.",
+        ),
+        AccountNotice::Different { count, .. } => cause(
+            &format!("account:{id}:different"),
+            ("Trades wait", Light::Warn),
+            format!(
+                "{name}: {}",
+                count_words(*count, "position of earlier days differs", "positions of earlier days differ")
+            ),
+            Some("New trades of the master in the same contracts wait.".to_owned()),
+            decide,
+        ),
+        AccountNotice::Missing { count, .. } => cause(
+            &format!("account:{id}:missing"),
+            ("Trades wait", Light::Warn),
+            format!(
+                "{name}: XTS no longer lists {}",
+                count_words(*count, "trade that was counted", "trades that were counted")
+            ),
+            Some("New trades of the master in the same contracts wait.".to_owned()),
+            decide,
+        ),
+        AccountNotice::NotRead { .. } => cause(
+            &format!("account:{id}:lines"),
+            ("Lines not read", Light::Warn),
+            format!("{name}: trades of the account {code} could not be read"),
+            None,
+            "Look at them on the Master source page and mark them as seen.",
+        ),
+    })
+}
+
+fn count_words(count: usize, one: &str, more: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { more })
 }
 
 fn of_log_in(notice: &accounts_view::Notice) -> NewProblem {

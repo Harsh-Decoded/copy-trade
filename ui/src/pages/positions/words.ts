@@ -12,7 +12,7 @@ const units = (n: number) => n.toLocaleString('en-IN')
 
 const WAITS = {
   missed: 'Missed the entry, waits',
-  recounted: 'The master’s file was counted again, waits',
+  recounted: 'The master’s position was counted again, waits',
   closed_by_hand: 'Closed by hand, waits for the master',
   closed_at_limit: 'Closed at a limit, waits for the master',
   joined_later: 'The master was in before, waits',

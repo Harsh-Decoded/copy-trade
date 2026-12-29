@@ -16,6 +16,7 @@ use crate::view::{AboutView, AppStateView, about_view};
 pub mod accounts;
 pub mod market_data;
 pub mod master;
+pub mod master_account;
 pub mod mirroring;
 pub mod positions;
 pub mod risk;

@@ -171,6 +171,13 @@ enum Reading {
     Orders,
 }
 
+/// What one request gave.
+enum Asked {
+    Answer(Value),
+    /// The key is not offered the usual path, so the next request takes the dealers' one.
+    OtherPath(XtsError),
+}
+
 impl Reading {
     const COUNT: usize = 4;
 
@@ -273,19 +280,34 @@ impl InteractiveClient {
 
     /// One list or amount of an account, when it is the turn of its kind.
     async fn read(&self, session: &ApiSession, what: Reading, client: Option<&str>) -> Result<Value, XtsError> {
+        self.wait_turn(what).await;
+        match self.read_once(session, what, client).await? {
+            Asked::Answer(answer) => return Ok(answer),
+            Asked::OtherPath(_) => self.wait_turn(what).await,
+        }
+        match self.read_once(session, what, client).await? {
+            Asked::Answer(answer) => Ok(answer),
+            Asked::OtherPath(refusal) => Err(refusal),
+        }
+    }
+
+    /// One request, for a caller whose turn has come. The other path is a request of its own, so it needs its own turn.
+    async fn read_once(&self, session: &ApiSession, what: Reading, client: Option<&str>) -> Result<Asked, XtsError> {
         let is_on_dealers_path = &self.on_dealers_path[what as usize];
         let dealers_path = client.and(what.dealers_path());
         if let Some(path) = dealers_path.filter(|_| is_on_dealers_path.load(Ordering::Relaxed)) {
-            return self.read_at(session, what, path, client).await;
-        }
-        let answer = self.read_at(session, what, what.path(), client).await;
-        match (&answer, dealers_path) {
-            (Err(error), Some(path)) if error.is_not_available() => {
-                let answer = self.read_at(session, what, path, client).await;
-                is_on_dealers_path.store(answer.is_ok(), Ordering::Relaxed);
-                answer
+            let answer = self.read_at(session, what, path, client).await;
+            if answer.as_ref().is_err_and(XtsError::is_not_available) {
+                is_on_dealers_path.store(false, Ordering::Relaxed);
             }
-            _ => answer,
+            return answer.map(Asked::Answer);
+        }
+        match self.read_at(session, what, what.path(), client).await {
+            Err(refusal) if refusal.is_not_available() && dealers_path.is_some() => {
+                is_on_dealers_path.store(true, Ordering::Relaxed);
+                Ok(Asked::OtherPath(refusal))
+            }
+            answer => answer.map(Asked::Answer),
         }
     }
 
@@ -296,7 +318,6 @@ impl InteractiveClient {
         path: &str,
         client: Option<&str>,
     ) -> Result<Value, XtsError> {
-        self.wait_turn(what).await;
         let mut url = session.api.join(path);
         let pairs = what.asks().iter().copied().chain(client.map(|client| ("clientID", client)));
         for (name, value) in pairs {

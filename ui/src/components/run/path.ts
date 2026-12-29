@@ -17,5 +17,7 @@ export function fillWords({ state, filled, average, ended_at: endedAt, words }: 
 }
 
 export function tradeSource({ kind, segment, line, number }: TradeLine): string {
+  // The line of an account's trade is the app's own number, which nobody can look up at the broker.
+  if (kind === null) return ['XTS account', segment, number && `trade ${number}`].filter(Boolean).join(', ')
   return [`Trade file of ${kind}`, segment, line !== null && `line ${line}`, number && `trade ${number}`].filter(Boolean).join(', ')
 }

@@ -29,7 +29,7 @@ impl Master {
     /// What the app counts, for the comparison with the broker (rule 20).
     pub async fn counted(&self) -> Vec<NetPosition> {
         let state = self.shared.state.lock().await;
-        net(&state, &state.book.counted(|kind| state.counts_from(kind)), &self.now())
+        net(&state, &state.counted(), &self.now())
     }
 
     /// The account whose trades are read, when every kind of file names the same one: only then can its count be compared
@@ -60,7 +60,7 @@ impl Master {
                  itself once it does, so nothing was taken over."
             )));
         }
-        let counted = state.book.counted(|kind| state.counts_from(kind));
+        let counted = state.counted();
         let last_read = counted.iter().map(|one| one.trade.read_at).max();
         let own = net(&state, &counted, &self.now());
         reading.may_take_over(confirmed, &own, last_read, now).map_err(|not_yet| refused(&not_yet.to_string()))?;
@@ -98,7 +98,7 @@ fn refused(words: &str) -> Problem {
     Problem::new(409, "master.not_taken_over", words, Uuid::new_v4())
 }
 
-fn net(state: &State, counted: &[Counted<'_>], now: &view::Now<'_>) -> Vec<NetPosition> {
+pub(super) fn net(state: &State, counted: &[Counted<'_>], now: &view::Now<'_>) -> Vec<NetPosition> {
     let rows = view::held(state, counted, now).into_iter().filter(|row| row.now() != 0);
     rows.map(|row| NetPosition { units: row.now(), product: row.product, contract: row.contract }).collect()
 }

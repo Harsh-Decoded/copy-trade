@@ -253,7 +253,8 @@ pub(super) async fn missed_since(pool: &PgPool, mode: Mode, since: Timestamp) ->
 
 /// One trade of a step, with the place it was read from.
 pub(super) struct TradeRow {
-    pub kind: String,
+    /// The kind of file; None when the broker's list of an XTS account gave it.
+    pub kind: Option<String>,
     pub segment: &'static str,
     pub line: Option<i64>,
     pub number: Option<String>,

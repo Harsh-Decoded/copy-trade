@@ -12,6 +12,7 @@ use crate::accounts::MirrorClient;
 use crate::accounts::view::AccountsView;
 use crate::market_data::FeedFacts;
 use crate::master::Holding;
+use crate::master::account::view::AccountNotice;
 use crate::master::view::MasterView;
 use crate::platform::config::Mode;
 use crate::status::{Light, Mark};
@@ -181,9 +182,8 @@ fn trading_day(shared: &Shared, facts: &Facts) -> Check {
 }
 
 fn trade_files(facts: &Facts) -> Check {
-    let title = "Trade files";
     let mut worst = Mark::new(Light::Ok, "");
-    let mut sources = 0;
+    let (mut sources, mut accounts) = (0, 0);
     for master in &facts.masters {
         for source in master.sources.iter().filter(|source| source.is_on) {
             sources += 1;
@@ -200,12 +200,46 @@ fn trade_files(facts: &Facts) -> Check {
                 }
             }
         }
+        if let Some(account) = &master.account {
+            accounts += 1;
+            let name = format!("{}, account {}", master.name, account.account);
+            if account.mark.light != Light::Ok {
+                // An account that is not read yet holds up nothing: the broker's next list holds the whole day.
+                worst = worse(worst, account.mark.light.max(Light::Warn), format!("{name}: {}", account.mark.words));
+            }
+            for segment in account.segments.iter().filter(|segment| segment.mark.light >= Light::Warn) {
+                let words = format!("{name}, {}: {}", segment.name, segment.mark.words);
+                worst = worse(worst, segment.mark.light, words);
+            }
+            for notice in &account.notices {
+                // Also of trades whose segment the app could not read.
+                if let AccountNotice::NotRead { count } = notice {
+                    let trades = if *count == 1 { "trade" } else { "trades" };
+                    worst = worse(worst, Light::Warn, format!("{name}: {count} {trades} not read"));
+                }
+            }
+        }
     }
+    let title = match (sources, accounts) {
+        (_, 0) => "Trade files",
+        (0, _) => "XTS account",
+        _ => "Trade files and accounts",
+    };
     if worst.light == Light::Ok {
-        worst.words = match sources {
-            0 => return check("files", title, Light::Bad, "No trade files are set up for a master with clients"),
-            1 => "The folder is reachable and read".to_owned(),
-            several => format!("All {several} folders are reachable and read"),
+        worst.words = match (sources, accounts) {
+            (0, 0) => {
+                return check(
+                    "files",
+                    title,
+                    Light::Bad,
+                    "A master with clients has no trade files and no XTS account yet",
+                );
+            }
+            (1, 0) => "The folder is reachable and read".to_owned(),
+            (several, 0) => format!("All {several} folders are reachable and read"),
+            (0, 1) => "The account is read".to_owned(),
+            (0, several) => format!("All {several} accounts are read"),
+            _ => "All folders and accounts are read".to_owned(),
         };
     }
     Check { about: "files", title, mark: worst }

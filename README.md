@@ -3,8 +3,8 @@
 A Windows desktop app that mirrors the executed trades of one master account to many client accounts through the XTS
 broker API. The name people see is in `brand/brand.json` and nowhere else in the code (`brand/README.txt`).
 
-Status: parts 1 to 7 of 10 are built: the window, users with three rights, the record of every action, the mirroring rules,
-the master's trade files, XTS log ins, clients, prices, the daily contract list, mirroring in TEST and LIVE, and corrections
+Status: parts 1 to 8 of 10 are built: the window, users with three rights, the record of every action, the mirroring rules,
+the master's trades from files or from an XTS account, XTS log ins, clients, prices, the daily contract list, mirroring in TEST and LIVE, and corrections
 with limits of the day. LIVE orders were tried only against the pretend XTS: a development build sends orders to this
 computer only. What comes next is in `.agent/memory/TASK_TRACKER.txt`. Project rules and memory: `.agent/README.txt`. Decisions: `docs/decisions/`.
 

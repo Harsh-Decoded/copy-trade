@@ -50,6 +50,17 @@ pub enum ActionCode {
     MasterAdded,
     MasterRenamed,
     MasterDeleted,
+    MasterAccountAdded,
+    MasterAccountChanged,
+    MasterAccountTested,
+    MasterAccountCompared,
+    MasterAccountLost,
+    MasterAccountBack,
+    MasterEarlierDifferent,
+    MasterTradeMissing,
+    MasterPositionDecided,
+    MasterWentOn,
+    MasterComparedAgain,
     XtsLogInAdded,
     XtsLogInChanged,
     XtsLogInDeleted,
@@ -96,7 +107,7 @@ pub enum ActionCode {
 }
 
 impl ActionCode {
-    pub const ALL: [ActionCode; 74] = [
+    pub const ALL: [ActionCode; 85] = [
         ActionCode::Started,
         ActionCode::Stopped,
         ActionCode::FirstAdmin,
@@ -128,6 +139,17 @@ impl ActionCode {
         ActionCode::MasterAdded,
         ActionCode::MasterRenamed,
         ActionCode::MasterDeleted,
+        ActionCode::MasterAccountAdded,
+        ActionCode::MasterAccountChanged,
+        ActionCode::MasterAccountTested,
+        ActionCode::MasterAccountCompared,
+        ActionCode::MasterAccountLost,
+        ActionCode::MasterAccountBack,
+        ActionCode::MasterEarlierDifferent,
+        ActionCode::MasterTradeMissing,
+        ActionCode::MasterPositionDecided,
+        ActionCode::MasterWentOn,
+        ActionCode::MasterComparedAgain,
         ActionCode::XtsLogInAdded,
         ActionCode::XtsLogInChanged,
         ActionCode::XtsLogInDeleted,
@@ -221,6 +243,41 @@ impl ActionCode {
             ActionCode::MasterAdded => ("master_added", "Added a master", "New master refused"),
             ActionCode::MasterRenamed => ("master_renamed", "Renamed a master", "New name refused"),
             ActionCode::MasterDeleted => ("master_deleted", "Deleted a master", "Delete refused"),
+            ActionCode::MasterAccountAdded => {
+                ("master_account_added", "Set up a master account", "Setting up a master account refused")
+            }
+            ActionCode::MasterAccountChanged => {
+                ("master_account_changed", "Changed a master account", "Change of a master account refused")
+            }
+            ActionCode::MasterAccountTested => {
+                ("master_account_tested", "Test read of a master account", "Test read of a master account failed")
+            }
+            ActionCode::MasterAccountCompared => (
+                "master_account_compared",
+                "Compared a master account with the files",
+                "Comparing with the files failed",
+            ),
+            ActionCode::MasterAccountLost => {
+                ("master_account_lost", "The broker does not answer for a master account", "Reading refused")
+            }
+            ActionCode::MasterAccountBack => {
+                ("master_account_back", "The broker answers again for a master account", "Reading refused")
+            }
+            ActionCode::MasterEarlierDifferent => {
+                ("master_earlier_different", "Earlier positions of the master differ", "Comparison refused")
+            }
+            ActionCode::MasterTradeMissing => {
+                ("master_trade_missing", "A trade of the master is missing at the broker", "Trade refused")
+            }
+            ActionCode::MasterPositionDecided => {
+                ("master_position_decided", "Decided about positions of the master", "Decision refused")
+            }
+            ActionCode::MasterWentOn => {
+                ("master_went_on", "Went on with the app's count of the master", "Going on refused")
+            }
+            ActionCode::MasterComparedAgain => {
+                ("master_compared_again", "Compared the positions of the master again", "Comparing again refused")
+            }
             ActionCode::XtsLogInAdded => ("xts_log_in_added", "Added an XTS log in", "New log in refused"),
             ActionCode::XtsLogInChanged => {
                 ("xts_log_in_changed", "Changed an XTS log in", "Change of the log in refused")

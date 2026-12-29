@@ -12,7 +12,8 @@ files) and part 4 (accounts, prices, contract list) approved and built and pushe
 public on purpose, decision 0031).
 Part 5 (mirroring in TEST with pretend orders, and its screens) built 2026-12-28. Part 7 (Positions,
 Correct, Close, limits) and part 6 (LIVE orders, decision 0040) built 2026-12-29. LIVE was tried only against the pretend XTS; a
-development build sends orders to this computer only, and the first real order is Smit's (Q-6 to Q-9, K-31). Parts 5 to 10 follow without an approval first (decision 0032);
+development build sends orders to this computer only, and the first real order is Smit's (Q-6 to Q-9, K-31). Part 8 (an XTS
+account as a master) built 2026-12-29 with the pretend XTS; a real day is still to come (Q-81). Parts 5 to 10 follow without an approval first (decision 0032);
 7, 8 and 9 are made side by side in threads of their own.
 
 STACK
@@ -27,6 +28,7 @@ crates/engine     users, sessions, the permission gate, the record of actions, l
                   brokers/xts the calls to XTS (docs/xts/XTS_NOTES.txt); accounts/ log ins, clients, funds; market_data/
                   prices and the daily contract list; masters.rs the
                   list of masters; master/ one master: reads its trade files, keeps its trades, positions and unread lines
+                  master/account/ a master that is one XTS account (rules: crates/domain master_account)
                   corrections/ the page Positions, Correct and Close, reading the broker once a second in LIVE; risk/ the
                   limits of the day and who is stopped (the rules: crates/domain corrections, risk)
 src-tauri         the window, the tray, one running copy, and one thin command per engine action

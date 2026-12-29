@@ -1,0 +1,17 @@
+DECISION 0082: An account that also stands in the trade files
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Claude on decision 0032; that the files win is Smit's (0035)
+
+DECISION:
+1. An account is a master once and has one type. It cannot be added a second time under the other type.
+2. When the app sees trades of an XTS account master in the trade files of another master today, it says so and advises the files. It
+   does not change the type alone.
+3. "Compare with the files" reads today's XTS files of a folder and the broker's list once each and shows the trades in both, only in
+   one, and with other numbers. Nothing is saved and nothing goes to a client.
+
+WHY:
+The files are read five times a second and hold every account; the broker's list allows one reading a second for each key.
+
+CONSEQUENCES:
+Going from one type to the other means a new master, and moving its clients while they hold nothing of the old one.

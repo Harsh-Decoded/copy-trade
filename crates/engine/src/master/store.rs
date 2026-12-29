@@ -18,7 +18,8 @@ use super::book::{BookTrade, FileId};
 use super::source::Source;
 use super::tail::Cursor;
 use crate::platform::codes::{
-    contract_columns, read_contract, read_segment, read_side, segment_code, side_code, unreadable,
+    contract_columns, product_code, read_contract, read_product, read_segment, read_side, segment_code, side_code,
+    unreadable,
 };
 
 /// A master as it is saved.
@@ -102,7 +103,7 @@ pub(crate) async fn save_master(
     Ok(())
 }
 
-/// Its files are not read any more; what was read stays in the records.
+/// Its files or its account are not read any more; what was read stays in the records.
 pub(crate) async fn delete_master(
     conn: &mut PgConnection,
     id: i64,
@@ -115,6 +116,8 @@ pub(crate) async fn delete_master(
     ] {
         sqlx::query(sql).bind(id).bind(jiff_sqlx::Timestamp::from(at)).bind(by.as_str()).execute(&mut *conn).await?;
     }
+    // The settings alone: they would keep the log in and the account from being used for anything else.
+    sqlx::query("DELETE FROM master_account WHERE master_id = $1").bind(id).execute(&mut *conn).await?;
     Ok(())
 }
 
@@ -125,15 +128,17 @@ pub(crate) async fn is_there(conn: impl PgExecutor<'_>, master: i64) -> Result<b
         .await
 }
 
-/// The name of another master whose files are read under one of these codes.
+/// The name of another master that is read under one of these codes, from files or as an XTS account.
 pub(super) async fn other_master_among(
     conn: impl PgExecutor<'_>,
     master: i64,
     codes: &[String],
 ) -> Result<Option<(String, String)>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT s.account, m.name FROM master_source s JOIN master m USING (master_id) \
-         WHERE s.is_on AND master_id <> $1 AND upper(s.account) = ANY($2) ORDER BY master_id LIMIT 1",
+        "SELECT s.account, m.name \
+         FROM (SELECT master_id, account FROM master_source WHERE is_on \
+               UNION ALL SELECT master_id, account FROM master_account) s JOIN master m USING (master_id) \
+         WHERE master_id <> $1 AND upper(s.account) = ANY($2) ORDER BY master_id LIMIT 1",
     )
     .bind(master)
     .bind(codes)
@@ -298,10 +303,11 @@ pub(super) async fn save_trades(
         let traded_at = trade.at.to_zoned_datetime(ist()).map_err(|e| sqlx::Error::Encode(e.into()))?.timestamp();
         *id = sqlx::query_scalar(
             "INSERT INTO master_trade (kind, count_no, segment, day, line, account, trade_number, order_number, symbol, \
-                                       series, expiry, strike, option_type, side, units, price, traded_at, read_at, \
-                                       master_id, passed_on_at) \
+                                       series, expiry, strike, option_type, side, product, units, price, traded_at, \
+                                       read_at, master_id, passed_on_at) \
              VALUES ($1::master_file_kind, $2, $3::market_segment, $4, $5, $6, $7, $8, $9, $10, $11, $12, \
-                     $13::option_type, $14::trade_side, $15, $16, $17, $18, $19, CASE WHEN $20 THEN $18 END) \
+                     $13::option_type, $14::trade_side, $15::trade_product, $16, $17, $18, $19, $20, \
+                     CASE WHEN $21 THEN $19 END) \
              RETURNING id",
         )
         .bind(kind_code(file.kind))
@@ -318,6 +324,7 @@ pub(super) async fn save_trades(
         .bind(strike)
         .bind(option_type)
         .bind(side_code(trade.side))
+        .bind(product_code(trade.product))
         .bind(trade.units)
         .bind(trade.price)
         .bind(jiff_sqlx::Timestamp::from(traded_at))
@@ -369,8 +376,8 @@ pub(super) async fn trades(
 ) -> Result<Vec<(FileId, BookTrade)>, sqlx::Error> {
     let rows = sqlx::query(
         "SELECT id, segment::text AS segment, day, line, trade_number, order_number, symbol, series, expiry, strike, \
-                option_type::text AS option_type, side::text AS side, units, price, traded_at, read_at, \
-                passed_on_at IS NOT NULL AS is_passed_on \
+                option_type::text AS option_type, side::text AS side, product::text AS product, units, price, \
+                traded_at, read_at, passed_on_at IS NOT NULL AS is_passed_on \
          FROM master_trade WHERE kind = $1::master_file_kind AND count_no = $2 AND withdrawn_at IS NULL ORDER BY id",
     )
     .bind(kind_code(kind))
@@ -381,13 +388,12 @@ pub(super) async fn trades(
         .map(|row| {
             let segment = read_segment(row.try_get("segment")?)?;
             let day = row.try_get::<jiff_sqlx::Date, _>("day")?.to_jiff();
-            let side = read_side(row.try_get("side")?)?;
             let trade = FileTrade {
                 number: row.try_get("trade_number")?,
                 order: row.try_get("order_number")?,
                 contract: read_contract(row, segment)?,
-                product: segment.product_of_files(),
-                side,
+                product: read_product(row.try_get("product")?)?,
+                side: read_side(row.try_get("side")?)?,
                 units: row.try_get("units")?,
                 price: row.try_get::<Decimal, _>("price")?.normalize(),
                 at: row.try_get::<jiff_sqlx::Timestamp, _>("traded_at")?.to_jiff().to_zoned_datetime(ist()).datetime(),

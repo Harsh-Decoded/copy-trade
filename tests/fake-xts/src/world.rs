@@ -203,6 +203,9 @@ impl World {
     }
 
     pub fn set_contracts(&mut self, contracts: Vec<Listed>) {
+        let same = |old: &Listed| contracts.iter().any(|new| new.number == old.number && new.line == old.line);
+        let expired: Vec<u64> = self.contracts.iter().filter(|old| !same(old)).map(|old| old.number).collect();
+        self.portfolio.forget(&expired);
         self.prices = contracts.iter().map(|one| ((one.segment, one.number), one.price_paise)).collect();
         self.contracts = contracts;
     }

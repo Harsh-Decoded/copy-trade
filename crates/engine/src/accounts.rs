@@ -2,6 +2,7 @@
 //! numbers). [`sessions`] keeps the log ins open and reads the funds, [`view`] says what the page shows, and the
 //! commands here set everything up. Nothing here sends, changes or cancels an order.
 
+pub(crate) mod for_master;
 pub mod forms;
 pub(crate) mod keys;
 pub(crate) mod ordering;
@@ -412,6 +413,7 @@ impl Accounts {
         if let Some(tested) = &tested {
             saved = sessions::with_answer(saved, &tested.login);
             belong_to(&state, &saved)?;
+            self.still_has_masters(&saved).await?;
         }
         let (now, trace_id) = (self.commands().clock.now(), Uuid::new_v4());
         let is_new_key = !draft.key.trim().is_empty();
@@ -490,6 +492,7 @@ impl Accounts {
             let words = format!("{who} this log in. Give them another log in or delete them first.");
             return Err(Problem::new(409, "log_in.in_use", words, Uuid::new_v4()));
         }
+        self.reads_no_master(id).await?;
         let code = ActionCode::XtsLogInDeleted;
         let action =
             Action::done(self.commands().clock.now(), (&person).into(), code, log_in.saved.words(), Uuid::new_v4())

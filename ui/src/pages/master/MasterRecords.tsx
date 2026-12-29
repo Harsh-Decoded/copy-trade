@@ -48,6 +48,9 @@ const TRADES: Column<MasterTrade>[] = [
   { id: 'after', head: 'Read after', right: true, cell: (t) => <Num>{afterWords(t.read_after_tenths)}</Num> },
 ]
 
+/** An account has one source, so nobody asks which file a trade came from. */
+const of = <Row,>(columns: Column<Row>[], isAccount: boolean) => (isAccount ? columns.filter((column) => column.id !== 'from') : columns)
+
 /** A busy master has thousands of trades a day; more rows than a person reads would only slow the page down. */
 const ROWS_AT_ONCE = 200
 
@@ -73,7 +76,7 @@ function Rows<Row>({
   if (error && canRead) {
     return (
       <div className="p-4">
-        <Refusal error={error} title="The master’s files could not be shown" onRetry={() => void refetch()} />
+        <Refusal error={error} title="This could not be shown" onRetry={() => void refetch()} />
       </div>
     )
   }
@@ -97,16 +100,16 @@ function Rows<Row>({
 
 const NOT_YET = 'No trade of the master was read yet.'
 
-function PositionsTab({ search }: { search: string }) {
+function PositionsTab({ search, isAccount }: { search: string; isAccount: boolean }) {
   const today = useToday()
   return (
     <Rows query={useQuery(masterPositionsQuery(useChosenMaster()))} search={search} words={(p) => `${p.contract} ${p.segment}`} what="contract" none={NOT_YET}>
-      {(rows) => <DataTable label="Positions of the master" columns={[...POSITIONS, lastTrade(today)]} rows={rows} rowKey={(p) => `${p.segment} ${p.contract} ${p.product}`} minWidth={900} />}
+      {(rows) => <DataTable label="Positions of the master" columns={[...of(POSITIONS, isAccount), lastTrade(today)]} rows={rows} rowKey={(p) => `${p.segment} ${p.contract} ${p.product}`} minWidth={900} />}
     </Rows>
   )
 }
 
-function TradesTab({ search }: { search: string }) {
+function TradesTab({ search, isAccount }: { search: string; isAccount: boolean }) {
   return (
     <Rows
       query={useQuery(masterTradesQuery(useChosenMaster()))}
@@ -118,7 +121,7 @@ function TradesTab({ search }: { search: string }) {
       {(rows) => (
         <DataTable
           label="Trades of the master today"
-          columns={TRADES}
+          columns={of(TRADES, isAccount)}
           // Trades have no number of their own here; two alike in every column are still two trades.
           rows={rows.map((trade, place) => ({ ...trade, key: rows.length - place }))}
           rowKey={(t) => t.key}
@@ -197,10 +200,11 @@ export type RecordsTab = 'positions' | 'trades' | 'lines'
 
 export function MasterRecords({ master, may, tab, onTab }: { master: MasterView; may: boolean; tab: RecordsTab; onTab: (tab: RecordsTab) => void }) {
   const [search, setSearch] = useState('')
+  const isAccount = master.account !== null
   const tabs: { value: RecordsTab; words: string; n: number }[] = [
     { value: 'positions', words: 'Positions', n: master.positions },
     { value: 'trades', words: 'Trades today', n: master.trades_today },
-    { value: 'lines', words: 'Lines not read', n: master.lines_not_read },
+    { value: 'lines', words: isAccount ? 'Not read' : 'Lines not read', n: master.lines_not_read },
   ]
   return (
     <Panel aria-label="What was read" className="shrink-0 grow">
@@ -219,10 +223,10 @@ export function MasterRecords({ master, may, tab, onTab }: { master: MasterView;
           <SearchBox label={tab === 'lines' ? 'Find a line' : 'Find a contract'} value={search} onChange={setSearch} className="h-7 w-[210px]" />
         </div>
         <TabsContent value="positions" className="text-xs">
-          <PositionsTab search={search} />
+          <PositionsTab search={search} isAccount={isAccount} />
         </TabsContent>
         <TabsContent value="trades" className="text-xs">
-          <TradesTab search={search} />
+          <TradesTab search={search} isAccount={isAccount} />
         </TabsContent>
         <TabsContent value="lines" className="text-xs">
           <LinesTab search={search} may={may} />

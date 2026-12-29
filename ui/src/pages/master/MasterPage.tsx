@@ -1,7 +1,7 @@
-// The Master source page: the masters, which trade files each one has, whether they are read, and what they say.
+// The Master source page: the masters, where the trades of each one come from, whether they are read, and what they say.
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeftRightIcon, FileTextIcon, FolderIcon, PencilIcon, PlusIcon } from 'lucide-react'
+import { ArrowLeftRightIcon, FileTextIcon, FolderIcon, PencilIcon, PlusIcon, UserIcon } from 'lucide-react'
 import { AppButton } from '@/components/app/button'
 import { Banner, Refusal } from '@/components/app/note'
 import { Loading, PageHead, Panel } from '@/components/app/page'
@@ -10,6 +10,11 @@ import { useCanSave, useMe } from '@/lib/engine/live'
 import { accountsQuery, mastersQuery } from '@/lib/engine/queries'
 import type { FileKind, MasterView, Notice, TestRead, WrittenAgain } from '@/lib/engine/types'
 import { toastFailure } from '@/lib/toast'
+import { AccountButtons } from './account/AccountButtons'
+import { AccountCard } from './account/AccountCard'
+import { AccountDialogs } from './account/AccountDialogs'
+import { AccountNotices } from './account/AccountNotices'
+import type { AccountOpen } from './account/open'
 import { ChangeMasterDialog } from './ChangeMasterDialog'
 import { ChosenMaster, useChosenMaster } from './chosen'
 import { CompareDialog } from './CompareDialog'
@@ -30,7 +35,9 @@ type Open =
   | { dialog: 'name'; master?: MasterView }
   | { dialog: 'read'; reads: TestRead[] }
   | { dialog: 'compare'; file: string }
+  | AccountOpen
 
+const isOfAccount = (open: Open): open is AccountOpen => open.dialog.startsWith('account')
 const fileOf = (again: WrittenAgain): string => `${again.kind} ${again.segment} ${again.day}`
 
 function NoMaster({ maySet, onAdd }: { maySet: boolean; onAdd: () => void }) {
@@ -55,20 +62,27 @@ function NoMaster({ maySet, onAdd }: { maySet: boolean; onAdd: () => void }) {
 }
 
 /** A master that was only named. */
-function NoFiles({ maySet, onSetUp }: { maySet: boolean; onSetUp: (kind: FileKind) => void }) {
+function NoFiles({ maySet, onSetUp, onAccount }: { maySet: boolean; onSetUp: (kind: FileKind) => void; onAccount: () => void }) {
   const canSave = useCanSave()
   return (
     <Panel aria-label="No trade files yet" className="flex flex-col items-center gap-2.5 px-5 py-10 text-center">
       <h2 className="text-base font-semibold">No trade files yet</h2>
-      <p className="max-w-[460px] text-muted-foreground">Choose where this master’s trades come from. You can use one kind of file or both.</p>
+      <p className="max-w-[520px] text-muted-foreground">
+        Choose where this master’s trades come from: the trade files of the dealer software, one kind or both, or one XTS account read through its log in. When the
+        account’s trades are in the files, the files are the better source.
+      </p>
       {maySet ? (
-        <div className="flex flex-wrap gap-2 pt-1.5">
+        <div className="flex flex-wrap justify-center gap-2 pt-1.5">
           {KINDS.map((kind, place) => (
             <AppButton key={kind} kind={place === 0 ? 'primary' : 'outline'} disabled={!canSave} onClick={() => onSetUp(kind)}>
               <FolderIcon />
               Set up {kindWords(kind)} files
             </AppButton>
           ))}
+          <AppButton disabled={!canSave} onClick={onAccount}>
+            <UserIcon />
+            Set up an XTS account
+          </AppButton>
         </div>
       ) : (
         <p className="pt-1.5 text-muted-foreground">A person with the right “Everything” sets it up.</p>
@@ -146,19 +160,27 @@ const noticeKey = (notice: Notice): string => {
 function Sources({ master, maySet, may, onOpen }: { master: MasterView; maySet: boolean; may: boolean; onOpen: (open: Open) => void }) {
   const canSave = useCanSave()
   const [tab, setTab] = useState<RecordsTab>('positions')
+  const onLines = tab === 'lines' ? undefined : () => setTab('lines')
   return (
     <>
       {master.notices.map((notice) => (
-        <NoticeBanner key={noticeKey(notice)} notice={notice} may={may} onOpen={onOpen} onLines={tab === 'lines' ? undefined : () => setTab('lines')} />
+        <NoticeBanner key={noticeKey(notice)} notice={notice} may={may} onOpen={onOpen} onLines={onLines} />
       ))}
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(420px,1fr))] gap-3">
-        {KINDS.map((kind) => {
-          const source = sourceOf(master, kind)
-          const change = () => onOpen({ dialog: 'source', kind })
-          if (source) return <SourceCard key={kind} source={source} maySet={maySet} canSave={canSave} onChange={change} />
-          return maySet && <SetUpOther key={kind} kind={kind} onSetUp={change} />
-        })}
-      </div>
+      {master.account ? (
+        <>
+          <AccountNotices account={master.account} may={may} onOpen={onOpen} onLines={onLines} />
+          <AccountCard account={master.account} maySet={maySet} may={may} onChange={() => onOpen({ dialog: 'account' })} />
+        </>
+      ) : (
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(420px,1fr))] gap-3">
+          {KINDS.map((kind) => {
+            const source = sourceOf(master, kind)
+            const change = () => onOpen({ dialog: 'source', kind })
+            if (source) return <SourceCard key={kind} source={source} maySet={maySet} canSave={canSave} onChange={change} />
+            return maySet && <SetUpOther key={kind} kind={kind} onSetUp={change} />
+          })}
+        </div>
+      )}
       <MasterRecords master={master} may={may} tab={tab} onTab={setTab} />
     </>
   )
@@ -174,7 +196,8 @@ export function MasterPage() {
   const clients = useQuery(accountsQuery).data?.clients ?? []
   const [maySet, may] = [me.may.includes('change_settings'), me.may.includes('daily_work')]
   const master = data?.masters.find((m) => m.id === pressed) ?? data?.masters[0]
-  const isSetUp = !!master && master.sources.length > 0
+  const hasFiles = !!master && master.sources.length > 0
+  const isSetUp = hasFiles || !!master?.account
   const close = () => setOpen(null)
   const testRead = async (id: number) => {
     setIsReading(true)
@@ -189,14 +212,15 @@ export function MasterPage() {
   const again = master?.notices.find((n) => n.about === 'written_again' && open?.dialog === 'compare' && fileOf(n) === open.file)
   return (
     <>
-      <PageHead title="Master source" about="The masters’ own trades, read from the trade files of the dealer software. Files are only read, never changed.">
-        {isSetUp && may && (
+      <PageHead title="Master source" about="The masters’ own trades, from the trade files of the dealer software or from an XTS account. The app only reads them.">
+        {master?.account && may && <AccountButtons master={master.id} onOpen={setOpen} />}
+        {hasFiles && may && (
           <AppButton busy={isReading} disabled={!canSave} onClick={() => void testRead(master.id)}>
             <FileTextIcon />
             Test read
           </AppButton>
         )}
-        {isSetUp && maySet && (
+        {hasFiles && maySet && (
           <AppButton disabled={!canSave} onClick={() => setOpen({ dialog: 'change' })}>
             <ArrowLeftRightIcon />
             Change master
@@ -225,11 +249,12 @@ export function MasterPage() {
           {isSetUp ? (
             <Sources master={master} maySet={maySet} may={may} onOpen={setOpen} />
           ) : (
-            <NoFiles maySet={maySet} onSetUp={(kind) => setOpen({ dialog: 'source', kind })} />
+            <NoFiles maySet={maySet} onSetUp={(kind) => setOpen({ dialog: 'source', kind })} onAccount={() => setOpen({ dialog: 'account' })} />
           )}
           {open?.dialog === 'source' && <SourceDialog kind={open.kind} source={sourceOf(master, open.kind)} onClose={close} />}
           {open?.dialog === 'change' && <ChangeMasterDialog master={master} onClose={close} />}
           {again?.about === 'written_again' && <CompareDialog again={again} onClose={close} />}
+          {open && isOfAccount(open) && <AccountDialogs master={master} open={open} onClose={close} />}
         </ChosenMaster>
       )}
       {open?.dialog === 'read' && <TestReadDialog reads={open.reads} back="Close" onBack={close} />}

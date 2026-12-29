@@ -566,7 +566,7 @@ async fn reached(shared: &Shared, source: &Source) {
     }
 }
 
-async fn record(shared: &Shared, action: Action) {
+pub(super) async fn record(shared: &Shared, action: Action) {
     let saved = async { actions::save(&mut *shared.pool.acquire().await?, &action).await };
     match saved.await {
         Ok(()) => shared.bus.publish(EngineEvent::ActionsChanged),

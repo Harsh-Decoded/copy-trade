@@ -4,6 +4,11 @@ import type { MasterView } from '@/lib/engine/types'
 import { count } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
+function codesOf(master: MasterView): string {
+  if (master.account) return `XTS account ${master.account.account}`
+  return [...new Set(master.sources.map((s) => s.account))].join(', ') || 'No files yet'
+}
+
 export function MasterList({ masters, clientsOf, chosen, onChoose }: { masters: MasterView[]; clientsOf: (id: number) => number; chosen: number; onChoose: (id: number) => void }) {
   return (
     <div role="group" aria-label="Masters" className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-2">
@@ -25,7 +30,7 @@ export function MasterList({ masters, clientsOf, chosen, onChoose }: { masters: 
             <StateBadge tone={markTone(master.light)}>{master.light.words}</StateBadge>
           </span>
           <span className="truncate text-2xs text-muted-foreground">
-            {master.sources.length > 0 ? [...new Set(master.sources.map((s) => s.account))].join(', ') : 'No files yet'} · {count(clientsOf(master.id), 'client')}
+            {codesOf(master)} · {count(clientsOf(master.id), 'client')}
           </span>
         </button>
       ))}

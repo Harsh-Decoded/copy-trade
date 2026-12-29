@@ -1,0 +1,60 @@
+PART 8 (XTS ACCOUNT AS A MASTER): FEATURE BRIEF AND VERDICT
+Pictures: docs/design/screens/part-8/ (built)
+STATUS: built without an approval first, on Smit's word of 2026-12-28 18:26 UTC (decision 0032). Every choice that was not asked
+is marked (C) below; each can still be changed. That there are several masters of two types is Smit's (decision 0035).
+
+VERDICT: GO-WITH-NOTE on Smit's word    RISK LEVEL: R3 (the master's trades decide every later order). The app only reads this
+account; no code sends, changes or cancels an order for it.
+TECHNICAL IMPACT: migration 0008; crates/domain/src/master_account (pure rules), crates/engine/src/master/account and
+accounts/for_master.rs; page Master source. Decisions 0080 to 0082. No new library.
+
+THE RULES (the code and the tests name these numbers)
+Choosing the account
+ 1. Read through a log in of Accounts: the master's own key, or a dealer key whose list holds the master's code.
+ 2. Saved only after a test read that worked.
+ 3. It is a master of its own beside the other masters, with its own clients. An account is a master only once. When its trades
+    stand in the files of another master too, the app says so and advises the files.
+ 4. Another account, or fewer segments: only while mirroring is stopped and none of its clients holds a position.
+    (C) Another segment can be switched on at any time. It starts with what the broker says it holds.
+ 5. A master's code is never a client of any master, a client's code never a master. A log in that a master uses cannot be deleted.
+Reading
+ 6. The broker's list of today's trades is read once a second (XTS allows no more) from 08:30 to 16:00 IST on trading days,
+    otherwise once a minute while logged in. (C) Masters of one log in share that second.
+ 7. Each trade counts once by its trade number, also after a restart or a lost connection.
+    (C) The trades of the day of the set-up count for the master and never go to its clients.
+ 8. Only the master's code and NSE F&O, BSE F&O, NSE cash, BSE cash. Others are a number, not stored. Rows of another day
+    are not counted.
+ 9. A trade sent by this app is never a master trade.
+10. The broker says how each trade is held: NRML, MIS or CNC; positions are kept per contract and per way of holding.
+    (C) An intraday position (MIS) of an earlier day is gone, because the broker closes it.
+11. A trade that cannot be read is listed with the reason; yellow until a person marks it as seen.
+    (C) So is a quantity that is no whole number of lots, and a trade that comes back with other numbers (the first ones stay).
+Positions
+12. From earlier days + bought - sold. Earlier F&O positions come from the broker's own list at set-up.
+13. Every trading day before the first trade is passed on, the app's count is compared with the broker's list. Same: goes on by
+    itself. Different: both numbers shown, a person chooses per contract; only those contracts wait. Until the broker has
+    answered nothing is passed on; a person can go on with the app's count.
+    (C) A difference is seen twice before a person is asked. A person can have it compared again.
+14. Shares of earlier days are not in the broker's list: counted from the day of set-up. After a missed trading day a
+    person confirms them. (C) A day is read to its end by an answer at 16:00 IST or later. After another missed day the
+    app asks again, with the number of that day.
+When something is wrong
+15. No answer for 5 seconds: red, tried every second. The next answer holds the whole day, so nothing is lost.
+    (C) From 08:30 on, a log in that stays closed counts as no answer too. What was wrong at night does not.
+16. Key used by another program: red, no log in by itself; a person presses Log in again.
+    (C) A session that ends outside the hours of rule 6 is no alarm: the app logs in again at 08:30.
+17. An empty or shorter answer never removes a trade. A counted trade missing for 10 seconds: both numbers shown, a person
+    chooses; that contract waits.
+    (C) What a decision changes in the master's number is not mirrored: clients only get smaller until the master is flat.
+    (C) A contract with a missing trade is left out of the comparison of rule 13 and compared once that trade is settled;
+    the other contracts do not wait for it. A trade that was taken out and comes back is compared too.
+    (C) A trade that waited past the end of its intraday position reaches no client, and neither do shares that waited
+    until a person counted them from zero.
+The records
+18. Every set-up, test read, change and decision is in the record of actions.
+
+RIGHTS: see = all; test read, compare, mark as seen, decide on a difference = Daily work and Everything; set up, change = Everything.
+NOT IN THIS PART: orders (5, 6), comparing on a button and taking over (7), the live trade messages of XTS (measured on a real day
+first). (C) The dealer's own account (PRO) cannot be a master: the broker lists it in another way (K-80).
+PROVEN: "Compare with the files" reads today's XTS files of a folder and the broker's list once and shows the trades in both and only
+in one. The same day from the files and from XTS gives the same trades. With the pretend XTS: done. With a real day: open (Q-81).

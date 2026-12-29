@@ -2,22 +2,14 @@
 import { StateBadge, markTone } from '@/components/app/badges'
 import { AppButton } from '@/components/app/button'
 import { Panel } from '@/components/app/page'
-import { DataTable, type Column } from '@/components/app/table'
 import { Switch } from '@/components/ui/switch'
 import { useNow } from '@/hooks/use-now'
 import { engine } from '@/lib/engine/api'
-import type { SegmentView, SourceView } from '@/lib/engine/types'
+import type { SourceView } from '@/lib/engine/types'
 import { toastFailure } from '@/lib/toast'
-import { Num } from '@/components/app/numbers'
 import { useChosenMaster } from './chosen'
+import { SegmentTable } from './SegmentTable'
 import { kindWords, readWords } from './words'
-
-const COLUMNS: Column<SegmentView>[] = [
-  { id: 'segment', head: 'Segment', width: '26%', cell: (s) => s.name },
-  { id: 'trades', head: 'Trades', width: '14%', right: true, cell: (s) => s.trades !== null && <Num>{s.trades.toLocaleString('en-IN')}</Num> },
-  { id: 'last', head: 'Last trade (IST)', width: '24%', cell: (s) => s.last_trade && <Num>{s.last_trade}</Num> },
-  { id: 'file', head: 'File', cell: (s) => <StateBadge tone={markTone(s.mark)}>{s.mark.words}</StateBadge> },
-]
 
 export function SourceCard({ source, maySet, canSave, onChange }: { source: SourceView; maySet: boolean; canSave: boolean; onChange: () => void }) {
   const chosen = useChosenMaster()
@@ -44,7 +36,7 @@ export function SourceCard({ source, maySet, canSave, onChange }: { source: Sour
           </AppButton>
         )}
       </div>
-      <DataTable label={`${name} by segment`} columns={COLUMNS} rows={source.segments} rowKey={(s) => s.segment} minWidth={420} />
+      <SegmentTable label={`${name} by segment`} state="File" segments={source.segments} />
     </Panel>
   )
 }

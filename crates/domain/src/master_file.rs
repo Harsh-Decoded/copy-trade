@@ -12,7 +12,7 @@ mod moment;
 mod name;
 
 pub use contract::{Kind, OptionType, TradedContract};
-pub use count::{AdjustedBy, Adjustment, Difference, Held, Recount, also_in, positions, recount};
+pub use count::{AdjustedBy, Adjustment, Difference, Held, Recount, also_in, is_still_held, positions, recount};
 pub use layout::{BadLayout, Layout, PriceUnit, Separator, Value, usual_layouts};
 pub use line::{AccountCode, BadAccountCode, FileTrade, NotRead, ReadLine, read_line, sample};
 pub use name::{FileKind, file_of_day};

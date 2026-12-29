@@ -1,7 +1,8 @@
 //! One master: its trades, read from the trade files of the dealer software (brief of part 3; the rule numbers in this
-//! module are its numbers). [`reader`] reads the files five times a second, [`view`] says what the page shows, and the
-//! commands here set everything up. Nothing here writes to a trade file or sends anything to a broker.
+//! module are its numbers) or, in [`account`], from one XTS account. [`reader`] reads the files five times a second,
+//! [`view`] says what the page shows, and the commands here set everything up. Nothing here writes to a trade file or sends anything to a broker.
 
+pub mod account;
 mod book;
 pub(crate) mod handover;
 mod reader;
@@ -39,12 +40,12 @@ use self::store::SavedMaster;
 pub use self::test_read::{SegmentLook, TestRead};
 use self::view::{LineView, MasterView, Now, PositionView, TradeView};
 use crate::access::{Person, SessionId};
-use crate::accounts;
+use crate::accounts::{self, Accounts};
 use crate::actions::{self, Action, ActionCode};
 use crate::clock::Clock;
 use crate::command::{Commands, Fields, same_version, wrong_field};
 use crate::events::{EngineEvent, EventBus};
-use crate::mirroring;
+use crate::mirroring::{self, TAG_START as APP_TAG};
 use crate::problem::Problem;
 
 /// GETS uses a file name again after a year.
@@ -66,6 +67,9 @@ struct Shared {
     wake_gets: Notify,
     /// Rings when there may be something new to mirror; one for all masters.
     new_trades: Arc<Notify>,
+    wake_account: Notify,
+    /// The log in that reads a master that is an XTS account.
+    accounts: Accounts,
     /// The readers, while they run.
     running: std::sync::Mutex<Option<Readers>>,
 }
@@ -73,7 +77,7 @@ struct Shared {
 #[derive(Debug)]
 struct Readers {
     stop: watch::Sender<bool>,
-    tasks: [JoinHandle<()>; 2],
+    tasks: Vec<JoinHandle<()>>,
 }
 
 impl Shared {
@@ -140,6 +144,7 @@ pub struct Decision {
 impl Master {
     pub(crate) async fn load(
         commands: Commands,
+        accounts: Accounts,
         saved: SavedMaster,
         new_trades: Arc<Notify>,
     ) -> Result<Self, sqlx::Error> {
@@ -156,15 +161,20 @@ impl Master {
             wake_xts: Notify::new(),
             wake_gets: Notify::new(),
             new_trades,
+            wake_account: Notify::new(),
+            accounts,
             running: std::sync::Mutex::default(),
         };
         Ok(Self { shared: Arc::new(shared), commands })
     }
 
-    /// Starts reading: each kind of file on its own, so one that does not answer does not hold up the other.
+    /// Starts reading: each kind of file on its own, so one that does not answer does not hold up the other, and the XTS
+    /// account of a master that is one.
     pub(crate) fn start(&self) {
         let stop = watch::Sender::new(false);
-        let tasks = FileKind::ALL.map(|kind| reader::spawn(Arc::clone(&self.shared), kind, stop.subscribe()));
+        let files = FileKind::ALL.map(|kind| reader::spawn(Arc::clone(&self.shared), kind, stop.subscribe()));
+        let account = account::spawn(Arc::clone(&self.shared), stop.subscribe());
+        let tasks = files.into_iter().chain([account]).collect();
         *self.readers() = Some(Readers { stop, tasks });
     }
 
@@ -186,7 +196,11 @@ impl Master {
     }
 
     pub(crate) async fn renamed(&self, saved: SavedMaster) {
-        self.shared.state.lock().await.master = saved;
+        let mut state = self.shared.state.lock().await;
+        if let Some(account) = &mut state.account {
+            account.settings.master_name.clone_from(&saved.name);
+        }
+        state.master = saved;
     }
 
     /// Today's contracts, for a master that is added later.
@@ -236,6 +250,9 @@ impl Master {
     pub async fn lines(&self, session: SessionId) -> Result<Vec<LineView>, Problem> {
         self.commands.access.allow(session, Permission::SeePages)?;
         let since = start_of_day(ist_day(self.shared.clock.now()));
+        if let Some(lines) = self.account_lines(since).await {
+            return lines.map_err(|e| self.commands.database_problem(&e));
+        }
         let lines = store::lines(&self.shared.pool, self.saved().await.id, since, MOST_LINES_LISTED).await;
         lines
             .map(|lines| lines.into_iter().map(LineView::from).collect())
@@ -269,6 +286,9 @@ impl Master {
         let person = self.commands.gate(session, Permission::DailyWork, ActionCode::MasterLineSeen).await?;
         let (now, trace_id) = (self.shared.clock.now(), Uuid::new_v4());
         let mut state = self.shared.state.lock().await;
+        if state.account.is_some() {
+            return self.account_line_seen(&mut state, &person, id).await;
+        }
         let mut tx = self.shared.pool.begin().await.map_err(|e| self.commands.database_problem(&e))?;
         let marked = store::mark_seen(&mut tx, state.master.id, id, &person.user_id, now).await;
         let Some(line) = marked.map_err(|e| self.commands.database_problem(&e))? else {
@@ -362,6 +382,10 @@ impl Master {
         let mut source = self.check(draft)?;
         self.readable(&source).await?;
         let mut state = self.shared.state.lock().await;
+        if state.account.is_some() {
+            let words = "This master is read from an XTS account. Add another master for the files.";
+            return Err(Problem::new(409, "master.is_account", words, Uuid::new_v4()));
+        }
         let before = state.sources.get(&source.kind).map(|running| running.source.clone());
         same_version(before.as_ref().map(|before| before.version), draft.version)?;
         if let Some(before) = &before {

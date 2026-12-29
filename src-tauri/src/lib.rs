@@ -11,7 +11,7 @@ use engine::VersionInfo;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use crate::brand::Brand;
-use crate::commands::{accounts, market_data, master, mirroring, positions, risk, users};
+use crate::commands::{accounts, market_data, master, master_account, mirroring, positions, risk, users};
 use crate::state::{Folders, Shared};
 
 /// The window's first size, as in the approved pictures; it cannot shrink below 1024 × 640.
@@ -90,6 +90,14 @@ pub fn run() {
             master::master_change,
             master::master_save_name,
             master::master_delete,
+            master_account::master_account_codes,
+            master_account::master_account_test_read,
+            master_account::master_account_test_read_saved,
+            master_account::master_account_save,
+            master_account::master_account_compare_files,
+            master_account::master_account_decide,
+            master_account::master_account_go_on,
+            master_account::master_account_compare_again,
             accounts::accounts_overview,
             accounts::accounts_log_in,
             accounts::accounts_log_out,

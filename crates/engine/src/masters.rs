@@ -12,6 +12,7 @@ use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use crate::access::SessionId;
+use crate::accounts::Accounts;
 use crate::actions::{self, Action, ActionCode};
 use crate::command::{Commands, Fields, same_version};
 use crate::events::EngineEvent;
@@ -33,6 +34,7 @@ pub struct Masters {
 #[derive(Debug)]
 struct Shared {
     commands: Commands,
+    accounts: Accounts,
     /// Held for a moment only.
     list: RwLock<BTreeMap<i64, Master>>,
     /// Adding, renaming and deleting take turns.
@@ -64,14 +66,17 @@ pub struct MastersView {
 }
 
 impl Masters {
-    pub(crate) async fn load(commands: Commands) -> Result<Self, sqlx::Error> {
+    pub(crate) async fn load(commands: Commands, accounts: Accounts) -> Result<Self, sqlx::Error> {
         let mut list = BTreeMap::new();
         let new_trades = Arc::new(Notify::new());
         for saved in store::masters(&commands.pool).await? {
-            list.insert(saved.id, Master::load(commands.clone(), saved, Arc::clone(&new_trades)).await?);
+            let master =
+                Master::load(commands.clone(), accounts.clone(), saved.clone(), Arc::clone(&new_trades)).await?;
+            list.insert(saved.id, master);
         }
         let shared = Shared {
             commands,
+            accounts,
             list: RwLock::new(list),
             turn: tokio::sync::Mutex::default(),
             stop: OnceLock::new(),
@@ -203,9 +208,10 @@ impl Masters {
         match before {
             Some((_, master)) => master.renamed(saved).await,
             None => {
-                let master = Master::load(commands.clone(), saved, Arc::clone(&self.shared.new_trades))
-                    .await
-                    .map_err(|e| commands.database_problem(&e))?;
+                let shared = &self.shared;
+                let new_trades = Arc::clone(&shared.new_trades);
+                let master = Master::load(commands.clone(), shared.accounts.clone(), saved, new_trades).await;
+                let master = master.map_err(|e| commands.database_problem(&e))?;
                 if let Some(other) = self.all().first() {
                     master.use_contract_list(other.contract_list().await).await;
                 }

@@ -313,10 +313,13 @@ pub(crate) async fn clients_of_master(conn: impl PgExecutor<'_>, master: i64) ->
 
 /// Whether the trades of a master are read under this code (rule 11).
 pub(super) async fn is_master(conn: impl PgExecutor<'_>, account: &Account) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar("SELECT EXISTS (SELECT FROM master_source WHERE is_on AND upper(account) = $1)")
-        .bind(account.code())
-        .fetch_one(conn)
-        .await
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM master_source WHERE is_on AND upper(account) = $1) \
+             OR EXISTS (SELECT FROM master_account WHERE account = $1)",
+    )
+    .bind(account.code())
+    .fetch_one(conn)
+    .await
 }
 
 /// The name of the client with one of these codes, if there is one (rule 11).

@@ -69,23 +69,23 @@ pub struct MasterPosition {
 }
 
 impl MasterPosition {
-    /// A position that began before the trades that follow.
-    pub fn starting_at(net: i64) -> Self {
-        Self { net, counted_orders: HashSet::new() }
-    }
-
     pub fn net(&self) -> i64 {
         self.net
     }
 
-    pub fn apply(&mut self, trade: &MasterTrade, product: Product) -> MasterStep {
-        let before = self.net;
-        let mut after = before + trade.side.signed(trade.units);
+    /// A change that no trade shows: it is no step for the clients.
+    pub fn adjust(&mut self, units: i64, product: Product) {
+        self.net += units;
         if product == Product::Cnc {
             // Anything sold beyond this came from shares the master had before.
-            after = after.max(0);
+            self.net = self.net.max(0);
         }
-        self.net = after;
+    }
+
+    pub fn apply(&mut self, trade: &MasterTrade, product: Product) -> MasterStep {
+        let before = self.net;
+        self.adjust(trade.side.signed(trade.units), product);
+        let after = self.net;
         let is_first_of_order = after != 0 && self.counted_orders.insert((trade.order.clone(), after > 0));
         MasterStep { side: trade.side, before, after, is_first_of_order }
     }

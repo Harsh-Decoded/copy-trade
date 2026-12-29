@@ -36,7 +36,7 @@ export function GettingReady({ data, master, prices }: { data?: Dashboard; maste
     <TitledPanel title="Getting ready" about="What is needed before mirroring can start">
       <ol>
         <Step done title="Users" about={data ? usersWords(data) : 'Who can log in'} {...(mayUsers && { page: '/users', name: 'Users' })} />
-        <Step done={!!master?.title} title="Master source" about={master?.title ?? 'XTS and GETS trade files'} page="/master" name="Master source" />
+        <Step done={!!master?.title} title="Master source" about={master?.title ?? 'Trade files, or an XTS account'} page="/master" name="Master source" />
         <Step done={!!prices?.feed} title="Market Data" about={prices?.feed ? `Log in ${prices.feed.user_id}` : 'Live prices and the daily contract list'} page="/market-data" name="Market Data" />
         <Step done={false} title="Accounts" about="The XTS log ins, and the clients with their size and master" page="/accounts" name="Accounts" />
         <Step done={false} title="Start in TEST" about="Mirrors with pretend orders. The button is at the top of this page" />

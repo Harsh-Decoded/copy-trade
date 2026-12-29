@@ -17,6 +17,7 @@ use super::Shared;
 use super::table::{ClientFacts, Moment, Source, Table};
 use crate::accounts::MirrorClient;
 use crate::accounts::view::{account_words, size_words};
+use crate::master::handover::Followed;
 use crate::mirroring::change::Counted;
 use crate::mirroring::{Run, WaitsWhy};
 use crate::platform::config::Mode;
@@ -26,7 +27,10 @@ use crate::platform::config::Mode;
 pub(super) struct MasterFacts {
     pub id: i64,
     pub name: String,
+    /// With every trade that was read, for the comparison with the broker.
     pub counted: Vec<NetPosition>,
+    /// What mirroring works with, for the comparison with the clients: a trade that waits for a person is not in it.
+    pub followed: Vec<NetPosition>,
     pub clients: Vec<ClientFacts>,
 }
 
@@ -67,21 +71,19 @@ impl Look {
         let mut masters = Vec::new();
         for master in shared.masters.all() {
             let saved = master.saved().await;
-            // Before the trades that are not mirrored yet, so that every one of them that is in the count is known.
-            let counted = master.counted().await;
-            let new = master.handover(today).await.new;
+            let Followed { counted, positions: followed, new } = master.followed(today).await;
             let around = Around {
                 mode: door.mode,
                 master_id: saved.id,
                 positions: &positions,
                 list: &list,
-                just_traded: new.iter().map(|new| as_listed(&list, &new.contract)).collect(),
+                just_traded: new.iter().map(|contract| as_listed(&list, contract)).collect(),
             };
             let mut facts = Vec::new();
             for client in clients.iter().filter(|client| client.master_id == Some(saved.id)) {
                 facts.push(around.client(shared, client).await);
             }
-            masters.push(MasterFacts { id: saved.id, name: saved.name, counted, clients: facts });
+            masters.push(MasterFacts { id: saved.id, name: saved.name, counted, followed, clients: facts });
         }
         let mut look = Self {
             mode: door.mode,
@@ -107,7 +109,7 @@ impl Look {
         let moment = Moment {
             mode: self.mode,
             source: self.source,
-            master: &master.counted,
+            master: &master.followed,
             market: Market { list: &self.list, prices: &self.prices, now: self.now },
             rules: &self.rules,
             door: self.door,
@@ -126,7 +128,7 @@ impl Look {
     }
 
     fn live_prices(&self, shared: &Shared) -> BTreeMap<TradedContract, Decimal> {
-        let of_master = self.masters.iter().flat_map(|master| master.counted.iter().map(|row| &row.contract));
+        let of_master = self.masters.iter().flat_map(|master| master.followed.iter().map(|row| &row.contract));
         let clients = || self.masters.iter().flat_map(|master| &master.clients);
         let of_app = clients().flat_map(|client| client.app.iter().map(|app| &app.contract));
         let at_broker = clients().filter_map(|client| client.reading.as_ref()).flat_map(|reading| &reading.holdings);

@@ -1,18 +1,19 @@
 //! What the engine knows about the master's files while it runs. The tables hold the same; this is what is read on from.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use domain::contract_list::ContractList;
 use domain::master_file::{
-    AccountCode, FileKind, FileTrade, Layout, NotRead, ReadLine, Recount, TradedContract, read_line,
+    AccountCode, AdjustedBy, FileKind, FileTrade, Layout, NotRead, ReadLine, Recount, TradedContract, read_line,
 };
 use domain::mirroring::Segment;
 use jiff::Timestamp;
 use jiff::civil::Date;
 use sqlx::PgPool;
 
-use super::book::{Book, BookTrade, FileId};
+use super::account::state::Account;
+use super::book::{Book, BookTrade, Counted, FileId};
 use super::source::Source;
 use super::store::{self, NewLine, Progress, SavedMaster};
 use super::tail::Cursor;
@@ -96,6 +97,8 @@ pub(super) struct State {
     pub master: SavedMaster,
     pub sources: BTreeMap<FileKind, Running>,
     pub book: Book,
+    /// Set for a master that is one XTS account; it has no files then.
+    pub account: Option<Account>,
     /// Today's contracts, for the names of BSE that leave the expiry day out. Empty until the list is loaded.
     pub listed: Arc<ContractList>,
     pub next_id: u64,
@@ -111,10 +114,12 @@ impl State {
             master,
             sources: BTreeMap::new(),
             book: Book::default(),
+            account: None,
             listed: Arc::default(),
             next_id: 0,
             recounted: Vec::new(),
         };
+        state.load_account(pool).await?;
         for source in sources {
             state.load_source(pool, source).await?;
         }
@@ -137,6 +142,35 @@ impl State {
         let running = Running { source, files, unreachable: None, last_read_at: None, new_lines };
         self.sources.insert(kind, running);
         Ok(())
+    }
+
+    /// Takes over the XTS account as saved, with what was counted under its count number.
+    pub async fn load_account(&mut self, pool: &PgPool) -> Result<(), sqlx::Error> {
+        if let Some((mut account, adjustments)) = Account::load(pool, self.master.id).await? {
+            if let Some(before) = self.account.take() {
+                account.link = before.link;
+            }
+            self.book.adjustments.retain(|one| one.by != AdjustedBy::Account);
+            self.book.adjustments.extend(adjustments);
+            self.account = Some(account);
+        }
+        Ok(())
+    }
+
+    /// Every trade that counts, from the files or from the account.
+    pub fn counted(&self) -> Vec<Counted<'_>> {
+        match &self.account {
+            Some(account) => account.counted(),
+            None => self.book.counted(|kind| self.counts_from(kind)),
+        }
+    }
+
+    /// Marks trades, by their numbers, as given to mirroring.
+    pub fn passed_on(&mut self, ids: &HashSet<i64>) {
+        self.book.passed_on(ids);
+        if let Some(account) = &mut self.account {
+            account.passed_on(ids);
+        }
     }
 
     /// The first day that counts for a kind of file (rule 9).

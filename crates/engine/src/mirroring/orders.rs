@@ -19,7 +19,8 @@ use crate::platform::config::Mode;
 
 /// Letters that cannot be mistaken for each other or for a digit.
 const TAG_SIGNS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const TAG_START: &str = "MT";
+/// How the tag of every order of this app starts; a trade with it is never one of a master (rule 5).
+pub(crate) const TAG_START: &str = "MTMR";
 const TAG_LENGTH: usize = 14;
 const TOO_LATE: &str = "Given up: too many opening orders in one minute";
 const NOT_RUNNING: &str = "Given up: mirroring was paused or stopped";

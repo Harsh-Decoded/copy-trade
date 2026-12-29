@@ -1,0 +1,37 @@
+DECISION 0081: Earlier positions of an XTS account are compared before anything is passed on
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Claude, on Smit's standing word of 2026-12-28 18:26 UTC (decision 0032). Each point can still be changed.
+
+DECISION:
+1. Every trading day the app compares its own count of the F&O positions of earlier days with the broker's net-wise list. New trades wait
+   until that is done; they are counted and shown at once.
+2. Equal positions go on alone. A difference must be seen twice, one look after the other; then a person chooses the broker's number or
+   the app's, and only that contract waits.
+3. Shares of earlier days are not in the broker's list. They are counted from the day of set-up, and after a missed trading day a person
+   confirms them.
+4. A person can go on with the app's count when the broker's list cannot be used, and can have it compared again.
+5. When a decision changes the master's number, nothing is bought or sold for it. The clients in that contract only get smaller until
+   the master is flat, the same as for a trade file that was written again.
+6. Intraday (MIS) positions of an earlier day are gone in the app's count, because the broker closes them in the evening. This holds for
+   every kind of master.
+
+WHY:
+A trade of a day on which the app was not running is in no list of the next day. Without the comparison the app would take a closing trade
+for an opening one and send clients the wrong way.
+
+OPTIONS CONSIDERED:
+- Taking the broker's number over without a question: a list with a missing row would then change what clients hold.
+- Comparing shares with the holdings of the broker: they hold shares bought years ago too.
+
+ADDED 2026-12-29, after two reviews of the code (same authority):
+7. A contract with a missing trade is left out of the comparison and compared once that trade is settled. The others do not wait for it,
+   and what a person settled in them is not asked again.
+8. Shares are confirmed once a day, also while a trade in them is missing, and again after each further day that was not read to its end.
+9. An open question whose numbers stay the same stays open; it is not asked anew.
+10. A trade that waited for a decision never opens a position for a client that is over by then: an intraday trade of the day before, or
+   shares that a person counted from zero meanwhile.
+
+CONSEQUENCES:
+If the broker's net-wise list does not hold earlier days (Q-80), every contract kept overnight becomes a question each morning. Then this
+decision has to be looked at again before such a master is used.

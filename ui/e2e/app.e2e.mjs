@@ -96,6 +96,8 @@ let database
 let dataDir
 /** The made-up trade files of the dealer software. */
 let tradeFolder
+/** Whether the contract list was there, so that a master could be read from the pretend XTS. */
+let hasAccountMaster = false
 /** The pretend XTS: made-up keys, clients, contracts and prices. */
 let xts
 /** Its address, and the key and secret that it prints for each log in. */
@@ -177,6 +179,11 @@ async function startXts() {
   xts = spawn(FAKE_XTS, ['--port', String(await freePort())], { stdio: ['pipe', 'pipe', 'inherit'] })
   let said = ''
   xts.stdout.on('data', (text) => (said += text))
+  xts.type = async (line) => {
+    const before = said.length
+    xts.stdin.write(`${line}\n`)
+    return waitFor(`the pretend XTS to do “${line}”`, () => said.endsWith('\n') && said.slice(before).trim())
+  }
   await waitFor('the pretend XTS', () => said.includes('Press Ctrl+C'))
   const keyOf = (name) => {
     const [, key, secret] = new RegExp(`^${name}.*: key (\\S+), secret (\\S+)$`, 'm').exec(said)
@@ -279,9 +286,9 @@ function ist() {
 const UNLISTED = { expiry: '29DEC2099', strike: 26000, type: 'CE', id: 7000412 }
 
 /** A made-up trade: only the columns that the app reads. */
-function trade({ number, side, units, account = 'TESTM1', contract = UNLISTED }) {
+function trade({ number, side, units, price = '84.35', account = 'TESTM1', contract = UNLISTED }) {
   const cells = Array(27).fill('')
-  const filled = { 0: number, 1: 11, 3: 'NIFTY', 4: contract.expiry, 5: contract.strike, 6: contract.type, 13: side === 'buy' ? 1 : 2, 14: units, 15: '84.35', 17: account, 21: ist().moment, 23: contract.id }
+  const filled = { 0: number, 1: 11, 3: contract.symbol ?? 'NIFTY', 4: contract.expiry, 5: contract.strike, 6: contract.type, 13: side === 'buy' ? 1 : 2, 14: units, 15: price, 17: account, 21: ist().moment, 23: contract.id }
   for (const [column, value] of Object.entries(filled)) cells[column] = value
   return `${cells.join(',')}\r\n`
 }
@@ -571,7 +578,7 @@ test('the rules of the orders are changed on Settings', async () => {
 })
 
 /** What the pretend broker does with the orders from now on: hold, fill, or refuse with words. */
-const brokerDoes = (what) => xts.stdin.write(`${what}\n`)
+const brokerDoes = (what) => xts.type(what)
 
 test('LIVE: real orders to the pretend broker, a cancelled one, and the kill switch', async (t) => {
   if (!listedContract) return t.skip('nothing can be mirrored without a contract list of today')
@@ -603,7 +610,7 @@ test('LIVE: real orders to the pretend broker, a cancelled one, and the kill swi
   await picture('Dashboard-LIVE')
 
   // An exit that the exchange does not fill waits until a person cancels it.
-  brokerDoes('hold')
+  await brokerDoes('hold')
   await openPage('Orders')
   masterTrades(12, 'sell', 65)
   const waiting = await waitFor('the order on its way', async () => (await rows('Orders on their way'))[0])
@@ -625,7 +632,7 @@ test('LIVE: real orders to the pretend broker, a cancelled one, and the kill swi
   await see('Mirroring is stopped')
 
   // A Close that a person confirms goes out all the same.
-  brokerDoes('fill')
+  await brokerDoes('fill')
   await openPage('Positions')
   await waitFor('Close', () => browser.click(`//button[starts-with(@aria-label, 'Close ${listedContract.name}') and contains(@aria-label, 'of Meera Iyer')]`).then(() => true))
   await see('The positions were read again at')
@@ -641,6 +648,77 @@ test('LIVE: real orders to the pretend broker, a cancelled one, and the kill swi
   await press('Switch to TEST')
   await press('Switch to TEST now')
   await see('Orders are pretend. Nothing goes to the broker.')
+})
+
+test('a master that is one XTS account is read from the broker, and gives the same trades as the files', async (t) => {
+  if (!listedContract) return t.skip('XTS has no list of today yet')
+  await openPage('Instruments')
+  await browser.clear("//input[@aria-label='Find a contract']")
+  await browser.type("//input[@aria-label='Find a contract']", 'banknifty fut')
+  const listed = await waitFor('the found contract', async () => (await rows('Contracts')).find(([name]) => /^BANKNIFTY .* FUT$/.test(name)))
+  const [name, id] = [listed[0], listed[6].replaceAll(',', '')]
+  await xts.type(`hold TC0112 ${id} NRML -60 5841200`)
+  const bought = (await xts.type(`fill TC0112 ${id} NRML 90 5841200`)).replace('Trade ', '')
+
+  await openPage('Master source')
+  await press('Add a master')
+  await fill('Name', 'Futures desk')
+  await press('Add master')
+  await see('No trade files yet')
+  await press('Set up an XTS account')
+  await fill('Account code of the master', 'TC0101')
+  await press('Test read')
+  // Beside the account code: a client is never a master.
+  await see('TC0101 is the client Meera Iyer. A client cannot be the master.')
+  await picture('Account-refused')
+  await fill('Account code of the master', 'TC0112')
+  await press('Test read')
+  await see('1 trade of TC0112 today')
+  assert.deepEqual((await rows('What TC0112 would hold'))[0], [name, 'NRML', '−60', '90', '0', '+30'])
+  await picture('Account-test-read')
+  await press('Save and start reading')
+  const held = (wanted) => waitFor(`the position ${wanted}`, async () => (await rows('Positions of the master')).some((row) => row[0] === name && JSON.stringify(row.slice(3, 7)) === JSON.stringify(wanted)))
+  await held(['−60', '90', '0', '+30'])
+  await see('Earlier positions: same as at the broker')
+  await see('Reading')
+  await picture('Account')
+
+  // A new trade is on the page soon after the broker lists it.
+  const sold = (await xts.type(`fill TC0112 ${id} NRML -30 5842500`)).replace('Trade ', '')
+  await held(['−60', '90', '30', '0'])
+
+  // The dealer software writes the same two trades; one is taken back at the broker.
+  const [day, month, year] = listed[2].split(' ')
+  const future = { symbol: 'BANKNIFTY', expiry: `${day.padStart(2, '0')}${month.toUpperCase()}${year}`, strike: '0', type: 'XX', id }
+  const at = (number, side, units, price) => trade({ number, side, units, price, account: 'TC0112', contract: future })
+  appendFileSync(join(tradeFolder, 'NSEFO', ist().name), at(bought, 'buy', 90, '58412.00') + at(sold, 'sell', 30, '58425.00'))
+  await press('Compare with the files')
+  await press('Compare')
+  await see('All 2 trades are the same in both')
+  await picture('Account-and-files')
+  await press('Close')
+  await xts.type(`take-back ${sold}`)
+  await see('XTS no longer lists 1 trade that was counted')
+  await picture('Account-trade-missing')
+  await press('Compare')
+  const answers = await browser.script('return [...document.querySelector(`select[aria-label="${arguments[0]}"]`).options].map((o) => o.innerText)', [`Use for ${name} NRML`])
+  assert.deepEqual(answers, ['Taken back: +30', 'Still counts: 0'])
+  await picture('Account-decide')
+  await press('Use this')
+  await held(['−60', '90', '0', '+30'])
+
+  hasAccountMaster = true
+
+  // A log in that a person ended stays out until a person presses.
+  await openPage('Accounts')
+  await press('Log out')
+  await openPage('Master source')
+  await waitFor('the account', () => browser.click("//*[@aria-label='Masters']//button[contains(., 'Futures desk')]").then(() => true))
+  await see('Office dealer is logged out since')
+  await picture('Account-logged-out')
+  await press('Log in')
+  await waitFor('the account read again', async () => !(await pageText()).includes('is logged out since'))
+  await held(['−60', '90', '0', '+30'])
 })
 
 test('five wrong passwords lock the user, and an admin unlocks', async () => {
@@ -718,6 +796,15 @@ test('every action is in the records, and no password is anywhere', async () => 
     ...(listedContract ? ['Switched between TEST and LIVE', 'Cancelled an order', 'Pressed the kill switch', 'Released the kill switch'].map((what) => `${ADMIN.id}: ${what}: Done`) : []),
     `${ADMIN.id}: Changed the limits of a client: Done`,
     `${ADMIN.id}: Changed the rules of mirroring: Done`,
+    ...(hasAccountMaster
+      ? [
+          `${ADMIN.id}: Set up a master account: Done`,
+          `${ADMIN.id}: Test read of a master account: Done`,
+          `${ADMIN.id}: Compared a master account with the files: Done`,
+          `${ADMIN.id}: Decided about positions of the master: Done`,
+          `${PRODUCT}: A trade of the master is missing at the broker: Done`,
+        ]
+      : []),
     `${USER.id}: Log in refused: Refused`,
     `${ADMIN.id}: Unlocked a user: Done`,
     `${USER.id}: Chose an own password: Done`,

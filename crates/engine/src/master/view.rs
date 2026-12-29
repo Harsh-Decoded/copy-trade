@@ -10,13 +10,15 @@ use serde::Serialize;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-use super::Holding;
+use super::account::state::Today;
+use super::account::view::{self as account_view, AccountView};
 use super::book::Counted;
 use super::source::{Source, file_words};
 use super::state::{FileState, Running, State, Status};
 use super::store::SavedLine;
+use super::{APP_TAG, Holding};
 pub use crate::platform::codes::price_words;
-use crate::status::{Latest, Light, Mark};
+pub use crate::status::{Latest, Light, Mark};
 
 /// Rule 13: from this time on a missing file is a warning.
 const FILE_EXPECTED_AT: Time = time(9, 30, 0, 0);
@@ -38,6 +40,8 @@ pub struct MasterView {
     /// Such as "Master TESTM1 (XTS files), TM01 (GETS files)".
     pub title: Option<String>,
     pub sources: Vec<SourceView>,
+    /// Set for a master that is one XTS account; it has no files then.
+    pub account: Option<AccountView>,
     pub notices: Vec<Notice>,
     pub positions: usize,
     pub trades_today: usize,
@@ -201,41 +205,50 @@ impl Now<'_> {
         ist_day(self.at)
     }
 
+    fn of_account<'t>(&'t self, state: &'t State) -> Today<'t> {
+        Today { now: self.at, days: self.days, contracts: &state.listed, app_tag: APP_TAG }
+    }
+
     fn file_is_late(&self) -> bool {
         self.days.is_trading_day(self.today()) && self.at.to_zoned_datetime(ist()).time() >= FILE_EXPECTED_AT
     }
 }
 
 pub(super) fn master(state: &State, now: &Now<'_>) -> MasterView {
-    let counted = state.book.counted(|kind| state.counts_from(kind));
+    let counted = state.counted();
     let today = now.today();
     let notices = notices(state, now);
     let sources: Vec<SourceView> = state.sources.values().map(|running| source(state, running, now)).collect();
     let lines_not_read = lines_not_read(state);
+    let held = held(state, &counted, now);
+    let account = state.account.as_ref().map(|account| account_view::account(account, &held, &now.of_account(state)));
     let named = state.sources.values().filter(|running| running.source.is_on);
-    let names: Vec<String> =
-        named.map(|r| format!("{} ({} files)", r.source.account.as_str(), r.source.kind.words())).collect();
+    let files = named.map(|r| format!("{} ({} files)", r.source.account.as_str(), r.source.kind.words()));
+    let names: Vec<String> = files.chain(account.iter().map(|one| format!("{} (XTS account)", one.account))).collect();
     MasterView {
         id: state.master.id,
         name: state.master.name.clone(),
         version: state.master.version,
-        light: light(state, &sources, &notices),
+        light: light(state, &sources, account.as_ref(), &notices),
         title: (!names.is_empty()).then(|| format!("Master {}", names.join(", "))),
         sources,
-        positions: held(state, &counted, now).len(),
+        positions: held.len(),
         trades_today: counted.iter().filter(|one| one.trade.trade.at.date() == today).count(),
         lines_not_read,
-        latest: latest(state, &counted),
+        latest: latest(state, &counted, now),
         in_the_way: None,
+        account,
         notices,
     }
 }
 
-fn light(state: &State, sources: &[SourceView], notices: &[Notice]) -> Mark {
-    if state.sources.is_empty() {
+fn light(state: &State, sources: &[SourceView], account: Option<&AccountView>, notices: &[Notice]) -> Mark {
+    let of_account =
+        state.account.as_ref().zip(account).map(|(account, view)| account_view::light(account, &view.notices));
+    if state.sources.is_empty() && of_account.is_none() {
         return Mark::new(Light::None, "not set up");
     }
-    if sources.iter().all(|source| !source.is_on) {
+    if of_account.is_none() && sources.iter().all(|source| !source.is_on) {
         return Mark::new(Light::None, "switched off");
     }
     let of_notices = notices.iter().map(|notice| match notice {
@@ -246,12 +259,14 @@ fn light(state: &State, sources: &[SourceView], notices: &[Notice]) -> Mark {
         Notice::NoFile { .. } => (Light::Warn, "no file yet"),
         Notice::NoHolidays { .. } => (Light::Warn, "no holiday list"),
     });
-    let (light, words) = of_notices.max_by_key(|(light, _)| *light).unwrap_or((Light::Ok, "reading"));
-    Mark::new(light, words)
+    let of_notices = of_notices.map(|(light, words)| Mark::new(light, words));
+    let usual = of_account.unwrap_or_else(|| Mark::new(Light::Ok, "reading"));
+    of_notices.chain([usual]).max_by_key(|mark| mark.light).unwrap_or_else(|| Mark::new(Light::Ok, "reading"))
 }
 
 fn lines_not_read(state: &State) -> i64 {
-    state.sources.values().flat_map(|running| running.new_lines.values()).map(|unseen| unseen.count).sum()
+    let of_files = state.sources.values().flat_map(|running| running.new_lines.values()).map(|unseen| unseen.count);
+    of_files.sum::<i64>() + state.account.as_ref().map_or(0, account_view::not_read)
 }
 
 fn notices(state: &State, now: &Now<'_>) -> Vec<Notice> {
@@ -306,10 +321,11 @@ fn notices(state: &State, now: &Now<'_>) -> Vec<Notice> {
         }
     }
     let count = lines_not_read(state);
-    if count > 0 {
+    // An account says it in its own words.
+    if count > 0 && state.account.is_none() {
         notices.push(Notice::LinesNotRead { count });
     }
-    if !state.sources.is_empty() && !now.days.covers(today) {
+    if (!state.sources.is_empty() || state.account.is_some()) && !now.days.covers(today) {
         notices.push(Notice::NoHolidays { year: today.year() });
     }
     notices
@@ -412,7 +428,7 @@ fn file_mark(running: &Running, file: Option<&FileState>, trades: usize, new_lin
     }
 }
 
-fn latest(state: &State, counted: &[Counted<'_>]) -> Option<Latest> {
+fn latest(state: &State, counted: &[Counted<'_>], now: &Now<'_>) -> Option<Latest> {
     let of_kind = |(&kind, running): (&FileKind, &'_ Running)| {
         let segments = running.new_lines.iter();
         segments.map(|(&segment, unseen)| (unseen.last_read_at, kind, segment)).max_by_key(|(at, ..)| *at)
@@ -421,13 +437,18 @@ fn latest(state: &State, counted: &[Counted<'_>]) -> Option<Latest> {
         at,
         words: format!("A line of {} could not be read", file_words(kind, segment)),
     });
-    latest_trade(state, counted).into_iter().chain(line).max_by_key(|latest| latest.at)
+    let of_account = state.account.as_ref().and_then(|account| account_view::latest(account, &now.of_account(state)));
+    latest_trade(state, counted).into_iter().chain(line).chain(of_account).max_by_key(|latest| latest.at)
 }
 
 fn latest_trade(state: &State, counted: &[Counted<'_>]) -> Option<Latest> {
     let last = counted.iter().max_by_key(|one| (one.trade.read_at, one.trade.trade.at))?;
     let trade = &last.trade.trade;
-    let account = state.sources.get(&last.kind)?.source.account.as_str();
+    let account = match last.kind {
+        Some(kind) => &state.sources.get(&kind)?.source.account,
+        None => &state.account.as_ref()?.settings.account,
+    }
+    .as_str();
     let did = if trade.side == Side::Buy { "bought" } else { "sold" };
     let words = format!("{account} {did} {} {} at {}", trade.units, trade.contract, price_words(trade.price));
     Some(Latest { at: last.trade.read_at, words })
@@ -440,7 +461,7 @@ pub(super) fn held(state: &State, counted: &[Counted<'_>], now: &Now<'_>) -> Vec
 }
 
 pub(super) fn position_rows(state: &State, now: &Now<'_>) -> Vec<PositionView> {
-    let counted = state.book.counted(|kind| state.counts_from(kind));
+    let counted = state.counted();
     held(state, &counted, now)
         .into_iter()
         .map(|row| PositionView {
@@ -459,7 +480,7 @@ pub(super) fn position_rows(state: &State, now: &Now<'_>) -> Vec<PositionView> {
 
 /// In the order of the page. A contract that is held in two ways has one price, so it is here once.
 pub(super) fn holdings(state: &State, now: &Now<'_>) -> Vec<Holding> {
-    let counted = state.book.counted(|kind| state.counts_from(kind));
+    let counted = state.counted();
     let mut holdings: Vec<Holding> = Vec::new();
     for row in held(state, &counted, now) {
         let (now, is_held) = (row.now(), row.now() != 0);
@@ -477,7 +498,7 @@ pub(super) fn holdings(state: &State, now: &Now<'_>) -> Vec<Holding> {
 /// Today's trades, newest first.
 pub(super) fn trade_rows(state: &State, now: &Now<'_>) -> Vec<TradeView> {
     let today = now.today();
-    let mut counted = state.book.counted(|kind| state.counts_from(kind));
+    let mut counted = state.counted();
     counted.retain(|one| one.trade.trade.at.date() == today);
     counted.sort_by_key(|one| Reverse((one.trade.trade.at, one.trade.line)));
     counted.truncate(MOST_TRADES);

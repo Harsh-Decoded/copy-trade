@@ -1,5 +1,5 @@
 //! The rules of the app without any I/O: who may do what, passwords, the lock after wrong tries, Indian time, how
-//! the master's trade files are read, the client accounts and their XTS log ins, the daily contract list, and what each
+//! the master's trade files and XTS accounts are read, the client accounts and their XTS log ins, the daily contract list, and what each
 //! client buys or sells when the master trades.
 //! Everything here is a plain function or type, so every rule has a fast test (standard 6.3).
 
@@ -9,6 +9,7 @@ pub mod contract_list;
 pub mod corrections;
 pub mod ist;
 pub mod log_in;
+pub mod master_account;
 pub mod master_file;
 pub mod mirroring;
 pub mod order_book;

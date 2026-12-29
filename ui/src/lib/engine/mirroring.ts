@@ -104,7 +104,8 @@ export type TradeLine = {
   is_buy: boolean
   units: number
   price: string
-  kind: string
+  /** The kind of trade file; null when the broker's list of an XTS account gave it. */
+  kind: string | null
   segment: string
   line: number | null
   number: string | null

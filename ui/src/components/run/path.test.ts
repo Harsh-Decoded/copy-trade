@@ -35,3 +35,8 @@ it('names the line of the file that a trade came from', () => {
   expect(tradeSource({ ...trade, line: 214, number: '20417' })).toBe('Trade file of XTS, BSE F&O, line 214, trade 20417')
   expect(tradeSource({ ...trade, line: null, number: null })).toBe('Trade file of XTS, BSE F&O')
 })
+
+it('names the XTS account and the trade number of a trade that the broker listed', () => {
+  const trade = { at: '', read_at: '', is_buy: true, units: 65, price: '212.40', kind: null, segment: 'NSE F&O', line: 3, number: '70000001' }
+  expect(tradeSource(trade)).toBe('XTS account, NSE F&O, trade 70000001')
+})

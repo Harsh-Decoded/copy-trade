@@ -49,3 +49,12 @@ K-30| one log in of a dealer for N clients: the order book of each client is rea
 K-31| LIVE was tried only against the pretend XTS. Changing an order, lots, the broker's words for states and refusals, and the
       dealers' paths are unproven | the first real order may show another answer; the app then stops and shows the words | first
       order: one client, one lot, by Smit
+K-80 | The dealer's own account (PRO) cannot be a master from XTS: the broker lists it in another way than the accounts of clients |
+      only its trade files can be used | a master from the trade files | asked for by nobody so far
+K-81 | Masters read through one dealer key share one reading a second, the most that XTS allows | with three such masters a trade is seen up
+      to three seconds later | a key of its own for each master, or the trade files | accepted, decision 0080
+K-82 | An account master is as fast as the broker's list: a trade is seen up to a second later than with trade files (0.2 s) | clients follow
+      a little later | the trade files | the XTS trade messages, once a real day shows that it matters
+K-83 | "Compare with the files" and the advice to use the files look at today's files only | an earlier day cannot be compared | none needed
+K-76 | LIVE with "close at the limit": when the broker refuses the closing order, the app sends a new one every second | many real orders |
+      do not use "close at the limit" in LIVE | found by the LIVE tests of part 7; the repair is written and joined next

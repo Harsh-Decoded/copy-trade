@@ -61,6 +61,17 @@ fn is_cash(segment: u16) -> bool {
     matches!(segment, NSE_CASH | BSE_CASH)
 }
 
+impl Portfolio {
+    /// What was held in contracts that expired is gone. The pretend list gives their numbers to the next contracts.
+    pub fn forget(&mut self, numbers: &[u64]) {
+        self.given.retain(|(_, number, _), _| !numbers.contains(number));
+        for (_, _, before) in self.given.values_mut() {
+            *before = self.executions[..*before].iter().filter(|one| !numbers.contains(&one.fill.number)).count();
+        }
+        self.executions.retain(|one| !numbers.contains(&one.fill.number));
+    }
+}
+
 impl World {
     fn segment_of(&self, number: u64) -> u16 {
         self.contracts.iter().find(|one| one.number == number).map_or(0, |one| one.segment)

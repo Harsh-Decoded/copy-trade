@@ -1,4 +1,4 @@
-// The whole path of one trade of a master: from its line in the file to every order and fill of the clients.
+// The whole path of one trade of a master: from where it was read to every order and fill of the clients.
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { SidePanel } from '@/components/app/dialog'
@@ -54,7 +54,7 @@ function All({ path: { mode, step, read_at: readAt, trades, clients } }: { path:
         {trades.map((trade, i) => (
           <Line key={i} at={fmtTime(trade.at)} words={`${capital(didWords({ side: trade.is_buy ? 'buy' : 'sell', units: trade.units }))} at ${trade.price}`} more={tradeSource(trade)} />
         ))}
-        <Line at={fmtTimeMs(readAt)} words="Read from the file" more={`${seconds(step.read_after_ms)} after the trade`} />
+        <Line at={fmtTimeMs(readAt)} words={trades.some((trade) => trade.kind === null) ? 'Read from the broker' : 'Read from the file'} more={`${seconds(step.read_after_ms)} after the trade`} />
         <Line words={`The master now holds ${signed(step.after)}`} more={`Before: ${signed(step.before)}`} />
       </Part>
       {clients.map((client) => (

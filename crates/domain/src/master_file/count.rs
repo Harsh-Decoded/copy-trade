@@ -7,7 +7,7 @@ use jiff::civil::{Date, DateTime};
 use rust_decimal::Decimal;
 
 use super::{FileKind, FileTrade, TradedContract};
-use crate::mirroring::{Product, Side};
+use crate::mirroring::{MasterPosition, Product, Side};
 
 /// The exchange's number tells a trade apart within its contract and side.
 fn by_number(trade: &FileTrade) -> Option<(&TradedContract, Side, &str)> {
@@ -114,6 +114,11 @@ impl Held {
     }
 }
 
+/// Whether something of `day` can still be held today: the broker closes intraday positions in the evening.
+pub fn is_still_held(product: Product, day: Date, today: Date) -> bool {
+    product != Product::Mis || day >= today
+}
+
 /// Position = from earlier days + bought - sold (rule 8), for each contract and way of holding. `trades` are the ones
 /// that count, each once with the files it stands in; `last_session` is today, or the last trading day when today is
 /// none: a contract that expired before it is gone (rule 10). A contract that was closed on an earlier day is not listed.
@@ -125,8 +130,9 @@ pub fn positions<'t>(
 ) -> Vec<Held> {
     let is_gone = |contract: &TradedContract| contract.expiry().is_some_and(|expiry| expiry < last_session);
     let mut held: BTreeMap<(&TradedContract, Product), Held> = BTreeMap::new();
+    let mut shares: BTreeMap<&TradedContract, Vec<(DateTime, i64)>> = BTreeMap::new();
     for (files, trade) in trades {
-        if is_gone(&trade.contract) {
+        if is_gone(&trade.contract) || !is_still_held(trade.product, trade.at.date(), today) {
             continue;
         }
         let row = held
@@ -135,15 +141,33 @@ pub fn positions<'t>(
         row.from.extend(files);
         row.last_trade = row.last_trade.max(Some(trade.at));
         match trade.side {
+            side if trade.at.date() < today && trade.product == Product::Cnc => {
+                shares.entry(&trade.contract).or_default().push((trade.at, side.signed(trade.units)));
+            }
             side if trade.at.date() < today => row.earlier_days += side.signed(trade.units),
             Side::Buy => row.bought_today += trade.units,
             Side::Sell => row.sold_today += trade.units,
         }
     }
-    for adjustment in adjustments.into_iter().filter(|adjustment| !is_gone(&adjustment.contract)) {
-        let Adjustment { contract, product, units, .. } = adjustment;
+    for Adjustment { contract, product, units, day, .. } in adjustments {
+        if is_gone(contract) || !is_still_held(*product, *day, today) {
+            continue;
+        }
         let row = held.entry((contract, *product)).or_insert_with(|| Held::nothing(contract, *product));
-        row.earlier_days += units;
+        match product {
+            // Before the trades of its day.
+            Product::Cnc => shares.entry(contract).or_default().push((day.at(0, 0, 0, 0), *units)),
+            _ => row.earlier_days += units,
+        }
+    }
+    // Shares are counted one change after the other, as mirroring counts them: more sold than counted leaves zero.
+    for (contract, mut changes) in shares {
+        changes.sort_by_key(|(at, _)| *at);
+        let mut position = MasterPosition::default();
+        changes.into_iter().for_each(|(_, units)| position.adjust(units, Product::Cnc));
+        if let Some(row) = held.get_mut(&(contract, Product::Cnc)) {
+            row.earlier_days = position.net();
+        }
     }
     let is_traded_today = |row: &Held| row.last_trade.is_some_and(|at| at.date() >= today);
     held.into_values().filter(|row| row.earlier_days != 0 || is_traded_today(row)).collect()
@@ -383,6 +407,47 @@ mod tests {
     }
 
     #[test]
+    fn part_8_rule_10_an_intraday_position_of_an_earlier_day_is_gone() {
+        let friday = date(2026, 12, 24);
+        let mut trades = [trade("1", Side::Buy, 65, friday, 0), trade("2", Side::Sell, 65, MONDAY, 1)];
+        trades.iter_mut().for_each(|trade| trade.product = Product::Mis);
+        let of =
+            |day| Adjustment { contract: nifty(), product: Product::Mis, units: 130, day, by: AdjustedBy::Account };
+        let held = positions(in_xts(&trades), &[of(friday)], MONDAY, MONDAY);
+        assert_eq!((held.len(), held[0].earlier_days, held[0].now()), (1, 0, -65));
+        assert!(positions(in_xts(&trades[..1]), &[of(friday)], MONDAY, MONDAY).is_empty());
+        let named_today = positions([], &[of(MONDAY)], MONDAY, MONDAY);
+        assert_eq!(named_today[0].now(), 130, "the broker lists it this morning although it is intraday");
+    }
+
+    #[test]
+    fn part_8_rule_14_shares_sold_beyond_the_count_leave_zero_as_in_mirroring() {
+        let (friday, share) = (date(2026, 12, 24), Kind::Share { series: "EQ".to_owned() });
+        let share = TradedContract { segment: Segment::NseCash, symbol: "RELIANCE".to_owned(), kind: share };
+        let trade = |number: &str, side, units, day| {
+            let trade = trade(number, side, units, day, 0);
+            FileTrade { contract: share.clone(), product: Product::Cnc, ..trade }
+        };
+        let earlier = |trades: &[FileTrade], adjustments: &[Adjustment]| {
+            positions(in_xts(trades), adjustments, MONDAY, MONDAY).first().map_or(0, |row| row.earlier_days)
+        };
+        let (wednesday, thursday) = (date(2026, 12, 23), friday);
+        let trades = [trade("1", Side::Sell, 100, wednesday), trade("2", Side::Buy, 150, thursday)];
+        assert_eq!(earlier(&trades, &[]), 150, "the 100 came from shares of before");
+        let from_zero = |units, day| Adjustment {
+            contract: share.clone(),
+            product: Product::Cnc,
+            units,
+            day,
+            by: AdjustedBy::Account,
+        };
+        assert_eq!(earlier(&trades, &[from_zero(-150, MONDAY)]), 0);
+        // Counted from zero on Thursday morning, before the purchase of that day.
+        let held_before = [trade("1", Side::Buy, 250, wednesday), trade("2", Side::Buy, 150, thursday)];
+        assert_eq!(earlier(&held_before, &[from_zero(-250, thursday)]), 150);
+    }
+
+    #[test]
     fn part_8_rule_12_an_adjustment_counts_with_the_earlier_days_until_the_contract_is_gone() {
         let of = |product, units, by| Adjustment { contract: nifty(), product, units, day: MONDAY, by };
         let adjustments = [
@@ -396,7 +461,7 @@ mod tests {
         assert_eq!((held[1].product, held[1].now(), held[1].last_trade), (Product::Mis, 65, None));
         assert!(held[1].from.is_empty(), "no file tells of it");
         let (expiry, day_after) = (date(2026, 12, 29), date(2026, 12, 30));
-        assert_eq!(positions([], &adjustments, expiry, expiry).len(), 2);
+        assert_eq!(positions([], &adjustments, expiry, expiry).len(), 1, "the intraday one is gone");
         assert_eq!(positions([], &adjustments, day_after, day_after).len(), 0);
     }
 }

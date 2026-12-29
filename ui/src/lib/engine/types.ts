@@ -1,6 +1,8 @@
 // The JSON shapes of the engine and the desktop shell (src-tauri/src/view.rs and the engine's view types). Names are
 // the engine's own, snake_case.
 
+import type { AccountSource } from './account-source'
+
 export type AccessRight = 'everything' | 'daily_work' | 'only_look'
 export type Permission = 'see_pages' | 'own_account' | 'daily_work' | 'change_settings' | 'manage_users'
 export type Colours = 'dark' | 'light' | 'system'
@@ -221,6 +223,8 @@ export type MasterView = {
   light: Mark
   title: string | null
   sources: SourceView[]
+  /** Set for a master that is one XTS account; it has no files then. */
+  account: AccountSource | null
   notices: Notice[]
   positions: number
   trades_today: number

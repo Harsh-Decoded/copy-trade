@@ -330,8 +330,8 @@ async fn open(
         users.first_admin_needed().await.map_err(|problem| problem.detail)?;
         let tls = tls::client_config().map_err(|e| format!("Windows gives no certificates: {e}"))?;
         let services = async {
-            let masters = Masters::load(commands.clone()).await?;
             let accounts = Accounts::load(commands.clone(), keys.clone(), Arc::clone(&tls)).await?;
+            let masters = Masters::load(commands.clone(), accounts.clone()).await?;
             let market_data = MarketData::load(commands.clone(), keys, tls, masters.clone()).await?;
             let problems = Problems::new(commands.clone());
             let risk = Risk::load(commands.clone(), accounts.clone()).await?;

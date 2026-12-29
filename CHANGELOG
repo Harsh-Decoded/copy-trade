@@ -29,8 +29,14 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
   order without an answer is looked up at the broker and never sent twice.
 - Orders on their way, with Cancel for one or all, on the page Orders.
 - Kill switch on every page: mirroring stops and every waiting order is cancelled. Only an admin releases it.
+- A master can be an XTS account, beside the masters from trade files: set up after a test read, read every second, with its own clients.
+  Every morning its earlier positions are compared with the broker's, and a person decides where they differ. "Compare with the files"
+  shows whether the files and XTS name the same trades of today.
   This version adds tables to the database.
 ### Fixed
+- An intraday position of an earlier day no longer counts for a master, because the broker closes it in the evening.
+- Shares sold beyond the count no longer show below zero for earlier days.
+- Positions no longer shows shares as too many when the master sold more than was counted and bought them back the same day.
 - The market counts as open until 15:45, as futures and options trade since 2026-12-07.
 - Long lists on a page were cut off at the bottom of a small window.
 - The papers name the market hours of NSE F&O up to 15:45.

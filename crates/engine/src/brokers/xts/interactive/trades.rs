@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::super::rest::XtsError;
 use super::rows::{InSegment, Row, lacks, rows};
-use super::{ApiSession, InteractiveClient, Reading};
+use super::{ApiSession, Asked, InteractiveClient, Reading};
 
 /// Words of a refusal that mean an account without a trade today. UNVERIFIED: the document shows no such answer.
 const NOTHING_YET: [&str; 6] =
@@ -18,12 +18,37 @@ impl InteractiveClient {
     /// Today's trades of one account; a dealer's key names the client (`clientID`), a client's own key names none. A
     /// refusal that names the session or token means the broker ended it. One try: the caller reads again later.
     pub async fn trade_book(&self, session: &ApiSession, client: Option<&str>) -> Result<BrokerTrades, XtsError> {
-        match self.read(session, Reading::Trades, client).await {
-            Err(XtsError::Refused { status, description, .. }) if status < 500 && says(&description, &NOTHING_YET) => {
-                Ok(BrokerTrades::default())
-            }
-            answer => read_trade_book(&answer?),
+        book_of(self.read(session, Reading::Trades, client).await)
+    }
+
+    /// Waits until the trades may be read again. For a caller that must know when the broker was really asked: the
+    /// accounts of one log in share its turns.
+    pub async fn turn_of_trades(&self) {
+        self.wait_turn(Reading::Trades).await;
+    }
+
+    /// Today's trades, right after [`Self::turn_of_trades`]: one request. None when the broker does not offer this key
+    /// the list where it was asked for; the next request goes to the other path.
+    pub async fn trade_book_now(
+        &self,
+        session: &ApiSession,
+        client: Option<&str>,
+    ) -> Result<Option<BrokerTrades>, XtsError> {
+        match self.read_once(session, Reading::Trades, client).await {
+            Ok(Asked::OtherPath(_)) => Ok(None),
+            Ok(Asked::Answer(answer)) => book_of(Ok(answer)).map(Some),
+            Err(error) => book_of(Err(error)).map(Some),
         }
+    }
+}
+
+/// The trades of an answer. A refusal that says there are none is a list without trades.
+fn book_of(answer: Result<Value, XtsError>) -> Result<BrokerTrades, XtsError> {
+    match answer {
+        Err(XtsError::Refused { status, description, .. }) if status < 500 && says(&description, &NOTHING_YET) => {
+            Ok(BrokerTrades::default())
+        }
+        answer => read_trade_book(&answer?),
     }
 }
 

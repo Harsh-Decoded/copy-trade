@@ -111,6 +111,26 @@ async fn part_8_rules_6_and_13_trades_and_positions_of_each_account_are_read() {
 }
 
 #[tokio::test]
+async fn part_8_rule_15_the_search_for_the_dealers_path_takes_one_request_a_turn() {
+    let fake = pretend_xts().await;
+    fake.use_dealers_paths();
+    let number = contracts_of(DAY)[0].number;
+    fake.fill("TC0101", number, "NRML", 65, 21_240);
+    let client = InteractiveClient::new(server(&fake), &tls::client_config().unwrap()).unwrap();
+    let (dealer, ..) = log_in(&client, &DEALER).await.unwrap();
+    let account = Some("TC0101");
+    let one_request = async || {
+        client.turn_of_trades().await;
+        client.trade_book_now(&dealer, account).await.unwrap().map(|book| book.trades.len())
+    };
+    assert_eq!(one_request().await, None, "the usual path is not there for this key");
+    assert_eq!(one_request().await, Some(1));
+    fake.fail_next(Call::Trades, Failure::Refused("No trades found"), 1);
+    assert_eq!(one_request().await, Some(0), "an account without a trade stays on the path that was found");
+    assert_eq!(one_request().await, Some(1));
+}
+
+#[tokio::test]
 async fn rule_7_a_refused_key_gives_the_brokers_words() {
     let fake = pretend_xts().await;
     fake.set_refused(&DEALER, true);

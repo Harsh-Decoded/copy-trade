@@ -1,0 +1,27 @@
+DECISION 0080: How an XTS account is read as a master
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Claude, on Smit's standing word of 2026-12-28 18:26 UTC (decision 0032). Each point can still be changed. That such a
+master exists beside the masters from the trade files is Smit's (decision 0035).
+
+DECISION:
+1. The broker's list of today's trades (GET /orders/trades) is the only source. It is read whole, once a second from 08:30 to 16:00 IST
+   on trading days and once a minute otherwise. A trade counts once by its number, contract and side.
+2. An answer never takes a trade away. A trade that was counted and is missing for 10 seconds in good answers is a question for a person.
+3. Rows of another account, another segment or another day are a number only. A row that cannot be read is listed with its reason.
+4. The trades of the day on which an account is set up count for the master and never go to its clients.
+5. A log in that another program ended is not logged in again by the app; a person presses Log in again.
+
+WHY:
+The whole list each time heals every gap by itself: after a lost connection, a restart or a slow answer the next list holds the day.
+
+OPTIONS CONSIDERED:
+- The live trade messages of XTS (its order socket): faster by up to a second, but a message that is lost is lost, so the list is needed
+  beside it. Can be added when a real day shows that a second is too slow.
+- Logging in again alone after the key was used elsewhere: two programs would throw each other out without an end.
+
+CONSEQUENCES:
+Several masters read through one dealer key share one reading a second: with three of them each is read every three seconds.
+
+REVISIT WHEN:
+The seconds from trade to order of a real day are known (Q-4).

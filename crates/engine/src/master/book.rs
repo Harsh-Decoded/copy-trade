@@ -27,11 +27,11 @@ pub(super) struct BookTrade {
     pub is_passed_on: bool,
 }
 
-/// A trade that counts, with every file it stands in.
+/// A trade that counts, with every file it stands in: none when it comes from an XTS account.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Counted<'b> {
     pub files: &'static [FileKind],
-    pub kind: FileKind,
+    pub kind: Option<FileKind>,
     pub trade: &'b BookTrade,
     /// The same trade in the other kind of file.
     pub twin: Option<&'b BookTrade>,
@@ -102,13 +102,13 @@ impl Book {
                 counted.extend(trades.iter().enumerate().map(|(at, trade)| {
                     let twin = twins.get(&at).copied();
                     let files: &[FileKind] = if twin.is_some() { &FileKind::ALL } else { &[FileKind::Xts] };
-                    Counted { files, kind: FileKind::Xts, trade, twin }
+                    Counted { files, kind: Some(FileKind::Xts), trade, twin }
                 }));
             } else {
                 let only_here = trades.iter().zip(same).filter(|(_, same)| same.is_none());
                 counted.extend(only_here.map(|(trade, _)| Counted {
                     files: &[FileKind::Gets],
-                    kind: FileKind::Gets,
+                    kind: Some(FileKind::Gets),
                     trade,
                     twin: None,
                 }));

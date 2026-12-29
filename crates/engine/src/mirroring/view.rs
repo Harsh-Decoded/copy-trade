@@ -207,8 +207,8 @@ pub struct TradeLine {
     pub is_buy: bool,
     pub units: i64,
     pub price: String,
-    /// "XTS" or "GETS".
-    pub kind: String,
+    /// "XTS" or "GETS" files; None when the broker's list of an XTS account gave the trade.
+    pub kind: Option<String>,
     pub segment: &'static str,
     pub line: Option<i64>,
     pub number: Option<String>,
@@ -334,7 +334,7 @@ fn trade_line(row: TradeRow) -> TradeLine {
         is_buy: row.is_buy,
         units: row.units,
         price: price_words(row.price),
-        kind: row.kind.to_uppercase(),
+        kind: row.kind.map(|kind| kind.to_uppercase()),
         segment: row.segment,
         line: row.line,
         number: row.number,
@@ -557,7 +557,7 @@ impl Mirroring {
         Ok(OrdersView { mode, day, days, counts, clients: columns.into_values().collect(), steps, has_more })
     }
 
-    /// The whole path of one master trade: from its line in the file to every fill (rule 19).
+    /// The whole path of one master trade: from where it was read to every fill (rule 19).
     pub async fn path(&self, session: SessionId, step_id: i64) -> Result<PathView, Problem> {
         self.commands().access.allow(session, Permission::SeePages)?;
         let path = self.read_path(step_id).await.map_err(|e| self.commands().database_problem(&e))?;

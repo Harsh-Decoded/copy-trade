@@ -33,6 +33,7 @@ use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 pub use self::on_their_way::OnItsWay;
+pub(crate) use self::orders::TAG_START;
 pub use self::rules::{RulesDraft, RulesView};
 pub use self::start_check::{Check, StartCheck};
 pub(crate) use self::state::Place;
@@ -54,7 +55,7 @@ use crate::risk::Risk;
 /// Besides the ring of a new trade: for entries that wait, a new day and prices of new contracts.
 const EVERY: Duration = Duration::from_secs(1);
 /// Why clients wait after a file was counted again (rule 16).
-pub(crate) const RECOUNTED: &str = "The master's file was counted again";
+pub(crate) const RECOUNTED: &str = "The master's position was counted again";
 const CLOSED: &str = "The app was closed";
 const ENDED: &str = "The app or the PC ended without warning";
 

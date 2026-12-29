@@ -11,6 +11,7 @@ P-5a | Several masters, each with its own clients (changes parts 3 and 4) | done
 P-5  | TEST mirroring: pretend orders, Dashboard, Orders, Problems, alert bell, Start and Pause | in review: built, tested and pushed | Claude | 2026-12-28 | .agent/briefs/PART_5_TEST_MIRRORING.txt | open: a real day of files (Q-2), Q-4
 P-6  | LIVE mirroring: real orders, broken connections, restart, kill switch | in review: built and tested against the pretend XTS only | Claude | 2026-12-29 | .agent/briefs/PART_6_LIVE_MIRRORING.txt | Q-6 to Q-9 and the first real order (Smit)
 P-7  | Corrections and risk: compare with the broker, Correct, Close, loss and profit limits | in review: built and tested in TEST, reading in LIVE against the pretend XTS | Claude | 2026-12-28 | .agent/briefs/PART_7_CORRECTIONS_AND_RISK.txt | open: tests with LIVE orders after P-6
+P-8  | Master from XTS: an XTS account as a master beside the masters from trade files | in review: built and tested with the pretend XTS | Claude | 2026-12-28 | .agent/briefs/PART_8_XTS_ACCOUNT_MASTER.txt | open: a real log in and a real day (Q-80, Q-81)
 P-8  | Master from XTS | brief in its own thread, side by side | Claude
 P-9  | Daily use: end-of-day report, Excel, set-up guide, backup and restore, BSE cash | brief in its own thread, side by side | Claude
 P-10 | Office PCs: other PCs, encrypted, own log ins | todo | -
