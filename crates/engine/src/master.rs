@@ -544,7 +544,8 @@ impl Master {
     async fn recorded_test_read(&self, person: &Person, source: Source) -> Result<TestRead, Problem> {
         let read = self.run_test_read(source).await?;
         let details = self.saved().await.says(&test_read::in_words(&read));
-        let action = Action::done(read.at, person.into(), ActionCode::MasterTestRead, details, Uuid::new_v4());
+        let action = Action::done(read.at, person.into(), ActionCode::MasterTestRead, details, Uuid::new_v4())
+            .values(None, Some(serde_json::json!({ "account": read.account })));
         self.commands.save_alone(&action).await?;
         Ok(read)
     }

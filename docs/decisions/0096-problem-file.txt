@@ -1,0 +1,20 @@
+DECISION 0096: What may leave the PC in a problem file
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Claude, on Smit's standing word of 2026-12-28 18:26 UTC (decision 0032)
+
+DECISION:
+1. One zip with the logs of 1 to 14 days, version, settings, state of every connection, the latest actions and problems, and the
+   person's own words. The app sends it nowhere.
+2. Names, codes and servers are written as something else: Client 3, Log in 2, [server]. The numbers are those of the app log, so
+   one client is the same number everywhere.
+3. Keys and passwords are never replaced, only searched for, because they must not be in a log at all. One hit and no file is made.
+4. The file is made and searched in memory. Nothing that was not searched touches the disk.
+5. Not in it: money of clients, positions, values before and after a change, names of office people (only user IDs).
+
+OPTIONS CONSIDERED:
+- Leaving out the logs: nothing could leak, but nobody could find a fault with it either.
+- Replacing keys as well: the file would be made, and a key in a log would stay unnoticed.
+
+REVISIT WHEN:
+Smit wants the app to send it.

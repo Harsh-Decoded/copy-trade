@@ -1,6 +1,7 @@
 // Every page of the app in the order of the list at the left. A page without a path is planned: it is named, so everyone
 // sees what comes, but it cannot be opened.
 import {
+  FileChartColumnIcon,
   FileTextIcon,
   LayoutDashboardIcon,
   ListIcon,
@@ -20,6 +21,7 @@ export type PagePath =
   | '/positions'
   | '/orders'
   | '/risk'
+  | '/reports'
   | '/settings'
   | '/logs'
   | '/accounts'
@@ -39,7 +41,13 @@ export const PAGES: { group: string; pages: Page[] }[] = [
       { name: 'Risk', icon: ShieldAlertIcon, path: '/risk' },
     ],
   },
-  { group: 'Records', pages: [{ name: 'Logs and actions', icon: ListIcon, path: '/logs' }] },
+  {
+    group: 'Records',
+    pages: [
+      { name: 'Reports', icon: FileChartColumnIcon, path: '/reports' },
+      { name: 'Logs and actions', icon: ListIcon, path: '/logs' },
+    ],
+  },
   {
     group: 'Connections',
     pages: [

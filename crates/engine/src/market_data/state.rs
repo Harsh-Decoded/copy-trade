@@ -12,7 +12,7 @@ use tokio::sync::oneshot;
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use crate::accounts::keys::Keys;
+use crate::accounts::keys::{Keys, Owner};
 use crate::accounts::{Out, Trouble};
 use crate::brokers::ServerAddress;
 use crate::brokers::xts::InstrumentRef;
@@ -27,6 +27,13 @@ pub(super) struct SavedFeed {
     pub user_id: String,
     pub out: Option<Out>,
     pub version: i64,
+}
+
+impl SavedFeed {
+    /// Whose key the key store must hold.
+    pub fn owner(&self) -> Owner {
+        Owner::new(&self.server, &self.user_id)
+    }
 }
 
 /// An open session.

@@ -6,13 +6,18 @@ use rust_decimal::Decimal;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 
-/// "84.35", "25948.20": two places at least, more when the price has them.
-pub fn price_words(price: Decimal) -> String {
+/// With two places at least, more when the price has them.
+pub fn shown_price(price: Decimal) -> Decimal {
     let mut price = price.normalize();
     if price.scale() < 2 {
         price.rescale(2);
     }
-    price.to_string()
+    price
+}
+
+/// "84.35", "25948.20".
+pub fn price_words(price: Decimal) -> String {
+    shown_price(price).to_string()
 }
 
 /// A row that holds something the app does not know.

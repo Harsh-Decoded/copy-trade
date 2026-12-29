@@ -65,7 +65,7 @@ pub(super) const fn missed_code(kind: MissedKind) -> &'static str {
     }
 }
 
-pub(super) fn moment(row: &PgRow, column: &str) -> Result<Timestamp, sqlx::Error> {
+pub(crate) fn moment(row: &PgRow, column: &str) -> Result<Timestamp, sqlx::Error> {
     Ok(row.try_get::<jiff_sqlx::Timestamp, _>(column)?.to_jiff())
 }
 
@@ -133,6 +133,42 @@ pub(super) async fn save_run_state(
     .bind(by.map(UserId::as_str))
     .bind(&state.words)
     .bind(jiff_sqlx::Date::from(state.day))
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// In a database that comes from a backup: stopped, whatever ran when the backup was made, and in TEST. Only when a client
+/// had something real open the app stays in LIVE, which it never leaves then. Nobody knows what was closed since the
+/// backup, so no master trade touches these positions until a person has compared them with the broker.
+pub(crate) async fn stop_after_restore(conn: &mut PgConnection, at: Timestamp, words: &str) -> Result<(), sqlx::Error> {
+    // Orders on their way count as done here as everywhere. What does not happen of them is taken out of the part that is
+    // left open once the broker has told it.
+    sqlx::query(
+        "UPDATE client_position SET left_open = held + left_open, held = 0, target = 0, is_waiting = true, \
+             waits_why = 'recounted', waits_words = $1 \
+         WHERE mode = 'live' AND (held <> 0 OR left_open <> 0 OR filled <> 0)",
+    )
+    .bind(words)
+    .execute(&mut *conn)
+    .await?;
+    let is_live: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM client_position WHERE mode = 'live' AND (held <> 0 OR left_open <> 0)) \
+             OR EXISTS (SELECT FROM client_order WHERE mode = 'live' AND ended_at IS NULL)",
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let (mode, words) = if is_live {
+        (Mode::Live, format!("{words}. Compare the positions with the broker before you start"))
+    } else {
+        (Mode::Test, words.to_owned())
+    };
+    sqlx::query(
+        "UPDATE mirror_state SET mode = $1::app_mode, run = 'stopped', since = $2, changed_by = NULL, words = $3",
+    )
+    .bind(mode.as_str())
+    .bind(jiff_sqlx::Timestamp::from(at))
+    .bind(words)
     .execute(conn)
     .await?;
     Ok(())
@@ -399,6 +435,69 @@ pub(super) async fn left_open_is_over(
     Ok(of_steps.rows_affected() + of_orders.rows_affected() > 0)
 }
 
+/// The last price known of a contract, for everyone who holds it.
+pub(super) async fn save_last_price(
+    conn: &mut PgConnection,
+    mode: Mode,
+    contract: &TradedContract,
+    price: Decimal,
+) -> Result<(), sqlx::Error> {
+    let (series, strike, option_type) = contract_columns(contract);
+    sqlx::query(
+        "UPDATE client_position SET last_price = $8 WHERE mode = $1::app_mode \
+             AND (held <> 0 OR filled <> 0) AND segment = $2::market_segment AND symbol = $3 AND series IS NOT DISTINCT FROM $4 \
+             AND expiry IS NOT DISTINCT FROM $5 AND strike IS NOT DISTINCT FROM $6 \
+             AND option_type IS NOT DISTINCT FROM $7::option_type AND last_price IS DISTINCT FROM $8",
+    )
+    .bind(mode.as_str())
+    .bind(segment_code(contract.segment))
+    .bind(&contract.symbol)
+    .bind(series)
+    .bind(contract.expiry().map(jiff_sqlx::Date::from))
+    .bind(strike)
+    .bind(option_type)
+    .bind(price)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Whether there is anything of today, also of a mode that does not run now.
+pub(super) async fn has_positions(conn: &mut PgConnection, mode: Mode) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT FROM client_position WHERE mode = $1::app_mode)")
+        .bind(mode.as_str())
+        .fetch_one(conn)
+        .await
+}
+
+/// Keeps what everyone holds at the end of a day, and what the day brought. Also when the app leaves the mode before
+/// that; what it brings when it comes back on the same day is added then.
+pub(super) async fn end_day(conn: &mut PgConnection, mode: Mode, day: Date, at: Timestamp) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO day_end (mode, day, ended_at) VALUES ($1::app_mode, $2, $3) \
+         ON CONFLICT (mode, day) DO UPDATE SET ended_at = excluded.ended_at",
+    )
+    .bind(mode.as_str())
+    .bind(jiff_sqlx::Date::from(day))
+    .bind(jiff_sqlx::Timestamp::from(at))
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "INSERT INTO day_position (mode, day, client_id, master_id, segment, symbol, series, expiry, strike, option_type, \
+                                   product, traded_as, held, target, waits_words, left_open, filled, average, \
+                                   closed_today, last_price) \
+         SELECT mode, $2, client_id, master_id, segment, symbol, series, expiry, strike, option_type, product, traded_as, \
+                held, target, waits_words, left_open, filled, average, closed_today, last_price \
+         FROM client_position WHERE mode = $1::app_mode \
+             AND (held <> 0 OR target <> 0 OR left_open <> 0 OR filled <> 0 OR closed_today <> 0)",
+    )
+    .bind(mode.as_str())
+    .bind(jiff_sqlx::Date::from(day))
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 pub(super) async fn delete_position(conn: &mut PgConnection, mode: Mode, place: &Place) -> Result<(), sqlx::Error> {
     let statement = sqlx::query(
         "DELETE FROM client_position WHERE mode = $1::app_mode AND client_id = $2 AND master_id = $3 \
@@ -559,7 +658,28 @@ pub(super) async fn save_result(conn: &mut PgConnection, step: i64, result: &New
     Ok(())
 }
 
-/// A part of a step did not happen after all.
+/// The newest step whose entry waited for room under the brake, for one client; None when the records say nothing.
+pub(super) async fn waited_since(
+    conn: &mut PgConnection,
+    mode: Mode,
+    place: &Place,
+    words: &str,
+) -> Result<Option<i64>, sqlx::Error> {
+    let statement = sqlx::query(
+        "SELECT step_id FROM master_step s JOIN step_result r USING (step_id) WHERE s.mode = $1::app_mode \
+             AND r.client_id = $2 AND s.master_id = $3 AND s.segment = $4::market_segment AND s.symbol = $5 \
+             AND s.series IS NOT DISTINCT FROM $6 AND s.expiry IS NOT DISTINCT FROM $7 \
+             AND s.strike IS NOT DISTINCT FROM $8 AND s.option_type IS NOT DISTINCT FROM $9::option_type \
+             AND s.product = $10::trade_product AND r.words = $11 ORDER BY step_id DESC LIMIT 1",
+    )
+    .bind(mode.as_str())
+    .bind(place.client_id)
+    .bind(place.master_id);
+    let row = bind_contract(statement, &place.contract, place.product).bind(words).fetch_optional(conn).await?;
+    row.map(|row| row.try_get("step_id")).transpose()
+}
+
+/// A part of a step did not happen after all. What was left open outweighs a missed entry of the same step.
 pub(super) async fn missed_after_all(
     conn: &mut PgConnection,
     step: i64,
@@ -568,7 +688,10 @@ pub(super) async fn missed_after_all(
     words: &str,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE step_result SET missed = $3::missed_kind, missed_units = coalesce(missed_units, 0) + $4, words = $5 \
+        "UPDATE step_result SET words = $5, \
+             missed = CASE WHEN missed = 'left_open' THEN missed ELSE $3::missed_kind END, \
+             missed_units = CASE WHEN missed = $3::missed_kind THEN missed_units + $4 \
+                                 WHEN missed = 'left_open' THEN missed_units ELSE $4 END \
          WHERE step_id = $1 AND client_id = $2",
     )
     .bind(step)

@@ -18,7 +18,7 @@ use super::state::{Open, SavedFeed, State, TestedFeed};
 use super::store;
 use crate::access::Person;
 use crate::accounts::keys;
-use crate::accounts::sessions::{TEST_STAYS_OPEN, broker_words};
+use crate::accounts::sessions::{TEST_STAYS_OPEN, broker_words, other_user};
 use crate::accounts::{Out, Trouble};
 use crate::actions::{self, Action, ActionCode, Who};
 use crate::brokers::xts::rest::{Login, XtsClient, XtsError};
@@ -223,7 +223,7 @@ pub(super) async fn log_in(shared: &Shared, person: Option<&Person>) -> Result<(
         }
         saved
     };
-    let answer = match keys::load_keys(&shared.keys, KEYS_ENTRY).await {
+    let answer = match keys::load_keys(&shared.keys, KEYS_ENTRY, &saved.owner()).await {
         Ok(Some(keys)) => open(shared, &saved, &keys.key, &keys.secret).await,
         Ok(None) => Err((true, "The key is not in the key store of this PC. Type it again under Change.".to_owned())),
         Err(e) => Err((false, format!("The key cannot be read: {e}."))),
@@ -274,6 +274,10 @@ async fn open(
     let not_opened = |e: XtsError| (e.is_for_good(), refusal_words(&e));
     let client = XtsClient::new(saved.server.clone(), Arc::clone(&shared.tls)).map_err(not_opened)?;
     let login = client.login(key, secret).await.map_err(not_opened)?;
+    if login.user_id != saved.user_id {
+        close(&client, &login.token).await;
+        return Err((true, other_user(&login.user_id, &saved.user_id)));
+    }
     Ok((client, login))
 }
 

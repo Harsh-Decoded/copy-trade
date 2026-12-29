@@ -9,6 +9,7 @@ import { Num, Units } from '@/components/app/numbers'
 import { Loading, Nothing, PageHead, TitledPanel } from '@/components/app/page'
 import { dayOf, DayPicker, type PickedDay } from '@/components/app/pickers'
 import { DataTable, SearchBox, type Column } from '@/components/app/table'
+import { DownloadButton } from '@/components/downloads/DownloadButton'
 import { PathPanel } from '@/components/run/PathPanel'
 import { MarkBadge, SideTag, Two } from '@/components/run/parts'
 import { seconds } from '@/components/run/words'
@@ -92,6 +93,7 @@ export function OrdersPage() {
     <>
       <PageHead title="Orders" about={newest ? dayWords(newest.counts, newest.mode) : 'What each client received for every trade of the masters.'}>
         <DayPicker value={day} onChange={setDay} today={today} first={newest?.days.at(-1)} everyDay={false} />
+        <DownloadButton ticked={['orders', 'trades']} day={picked ?? today} />
       </PageHead>
       {canRead && !data && <Refusal error={error} title="The orders could not be read" onRetry={() => void refetch()} />}
       <OnTheirWay />

@@ -37,6 +37,8 @@ pub enum EngineEvent {
         shows_message: bool,
         plays_sound: bool,
     },
+    /// The settings of the daily work, a report, a backup or the app's own files changed.
+    DailyChanged,
     /// A session ended by itself or through an admin. The shell compares the id with its own and never passes it on.
     SessionEnded {
         #[serde(skip)]
@@ -47,7 +49,7 @@ pub enum EngineEvent {
 
 impl EngineEvent {
     /// For a window that missed some: it reads every page again.
-    pub const EVERY_CHANGE: [Self; 8] = [
+    pub const EVERY_CHANGE: [Self; 9] = [
         Self::ActionsChanged,
         Self::UsersChanged,
         Self::MasterChanged,
@@ -56,6 +58,7 @@ impl EngineEvent {
         Self::MirroringChanged,
         Self::ProblemsChanged,
         Self::RiskChanged,
+        Self::DailyChanged,
     ];
 }
 

@@ -202,7 +202,14 @@ impl Desk {
     async fn end(self) {
         self.pool.close().await;
         let drop = format!("DROP DATABASE {} WITH (FORCE)", self.name);
-        sqlx::raw_sql(sqlx::AssertSqlSafe(drop)).execute(&self.admin).await.unwrap();
+        for attempt in 0.. {
+            match sqlx::raw_sql(sqlx::AssertSqlSafe(drop.clone())).execute(&self.admin).await {
+                Ok(_) => break,
+                // PostgreSQL's own clean-up looks at the new database for a moment and cannot be ended by us.
+                Err(_) if attempt < 40 => tokio::time::sleep(std::time::Duration::from_millis(250)).await,
+                Err(e) => panic!("the test database stays: {e}"),
+            }
+        }
     }
 }
 

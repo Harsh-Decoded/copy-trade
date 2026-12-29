@@ -22,6 +22,9 @@ use support::TestApp;
 use support::floor::{Floor, KIRAN, MEERA, SANJAY, client, code, held, pause};
 
 const CALL: i64 = 26_000;
+/// With this last price somebody sells at 84.35, the price of the trade files. So a client buys at 84.35 whether the live
+/// price was there in time or not, and the first price that the pretend XTS makes up is no loss.
+const BOUGHT_AT: i64 = 8_430;
 
 /// What a button asks for, of the clients of every master.
 fn all(what: What) -> Ask {
@@ -347,6 +350,7 @@ async fn rule_16_i_closed_this_myself_sends_nothing() {
 #[tokio::test]
 async fn rule_26_at_its_loss_limit_a_client_gets_no_new_trades_and_its_exits_are_still_mirrored() {
     let mut floor = Floor::running(&[KIRAN, MEERA]).await;
+    floor.price(CALL, BOUGHT_AT).await;
     floor.trade(CALL, 130).await;
     floor.limits("Kiran Rao", "1000", "").await;
     // 130 units, bought at the 84.35 of the trade file, that lose 6.50 each: 845 of 1,000.
@@ -410,6 +414,7 @@ async fn rule_33_while_paused_a_limit_warns_and_closes_only_after_resume() {
     let risk = floor.app.engine.risk();
     let version = risk.overview(floor.asha).await.unwrap().at_limit.version;
     risk.save_at_limit(floor.asha, true, version).await.unwrap();
+    floor.price(CALL, BOUGHT_AT).await;
     floor.trade(CALL, 65).await;
     floor.limits("Kiran Rao", "500", "").await;
     floor.mirroring().pause(floor.asha).await.unwrap();

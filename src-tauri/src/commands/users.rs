@@ -8,14 +8,9 @@ use engine::users::{Colours, FirstAdmin};
 use serde::Deserialize;
 use tauri::{AppHandle, State};
 
+use super::daily::windows_user;
 use super::heard;
 use crate::state::{self, Shared};
-
-/// Who gave the new password, for the record of a reset.
-fn windows_user() -> String {
-    let name = |variable| std::env::var(variable).ok().filter(|name| !name.trim().is_empty());
-    name("USERNAME").or_else(|| name("USER")).unwrap_or_else(|| "unknown".to_owned())
-}
 
 #[derive(Deserialize)]
 pub struct FirstAdminForm {

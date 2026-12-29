@@ -3,6 +3,7 @@
 
 mod brand;
 mod commands;
+mod start_with_windows;
 mod state;
 mod tray;
 mod view;
@@ -11,7 +12,9 @@ use engine::VersionInfo;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use crate::brand::Brand;
-use crate::commands::{accounts, market_data, master, master_account, mirroring, positions, risk, users};
+use crate::commands::{
+    accounts, backup, daily, guide, market_data, master, master_account, mirroring, positions, reports, risk, users,
+};
 use crate::state::{Folders, Shared};
 
 /// The window's first size, as in the approved pictures; it cannot shrink below 1024 × 640.
@@ -111,6 +114,10 @@ pub fn run() {
             accounts::accounts_save_client,
             accounts::accounts_switch_client,
             accounts::accounts_delete_client,
+            accounts::accounts_save_list,
+            accounts::accounts_check_list,
+            accounts::accounts_cancel_list,
+            accounts::accounts_load_list,
             market_data::market_data_overview,
             market_data::market_data_instruments,
             market_data::market_data_log_in,
@@ -151,6 +158,26 @@ pub fn run() {
             risk::risk_save_limits,
             risk::risk_save_at_limit,
             risk::risk_allow_again,
+            daily::end_of_day,
+            daily::end_of_day_save,
+            daily::this_pc,
+            daily::start_with_windows,
+            daily::problem_file_save,
+            reports::reports,
+            reports::report_make,
+            reports::report_open,
+            reports::download_look,
+            reports::download_save,
+            guide::guide,
+            guide::guide_rules_seen,
+            backup::backups,
+            backup::back_up_now,
+            backup::second_folder_save,
+            backup::second_folder_try,
+            backup::backup_restore,
+            backup::new_pc_choose_backup,
+            backup::new_pc_look,
+            backup::new_pc_restore,
         ])
         .setup(move |app| {
             let handle = app.handle();

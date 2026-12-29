@@ -22,7 +22,7 @@ use engine::status::Light;
 use jiff::ToSpan;
 use rust_decimal::Decimal;
 use support::floor::{Floor, Held, KIRAN, MEERA, SANJAY, code, dec, held, lines, pause};
-use support::{ADMIN_PASSWORD, TestApp, bought};
+use support::{ADMIN_PASSWORD, TestApp, bought, secret};
 
 #[tokio::test]
 async fn rule_2_nothing_starts_before_everything_that_must_be_there_is_there() {
@@ -131,6 +131,29 @@ async fn rule_4_a_pause_sends_nothing_and_nothing_is_sent_for_it_later() {
     floor.end().await;
 }
 
+/// Rule 34 of part 9.
+#[tokio::test]
+async fn a_backup_is_restored_only_while_mirroring_is_stopped() {
+    let floor = Floor::running(&[KIRAN]).await;
+    let (daily, users) = (floor.app.engine.daily(), floor.app.engine.users());
+    let password = secret(ADMIN_PASSWORD);
+    for run in [Run::Running, Run::Paused] {
+        assert_eq!(floor.mirroring().now(floor.asha).await.unwrap().run, run);
+        let refused = daily.restore(users, floor.asha, "any.zip", &password).await.unwrap_err();
+        assert_eq!(refused.code, "backup.not_now");
+        assert!(refused.detail.starts_with("Stop mirroring on the Dashboard first."));
+        assert_eq!(daily.backups(floor.asha).await.unwrap().not_now, Some(refused.detail.as_str()));
+        if run == Run::Running {
+            floor.mirroring().pause(floor.asha).await.unwrap();
+        }
+    }
+    floor.mirroring().stop(floor.asha).await.unwrap();
+    assert_eq!(daily.backups(floor.asha).await.unwrap().not_now, None);
+    let gone = daily.restore(users, floor.asha, "any.zip", &password).await;
+    assert_eq!(code(gone), "backup.gone", "now it looks for the file");
+    floor.end().await;
+}
+
 #[tokio::test]
 async fn rule_5_a_restart_stops_mirroring_and_keeps_what_everyone_holds() {
     let mut floor = Floor::running(&[KIRAN]).await;
@@ -163,7 +186,7 @@ async fn rule_5_an_order_that_was_never_sent_is_not_sent_after_a_restart() {
         sqlx::query(change).execute(&mut conn).await.unwrap();
     }
     floor.restart().await;
-    assert_eq!(floor.newest().await, ["Kiran Rao: Not sent 0, Not sent: the app was closed before"]);
+    assert_eq!(floor.newest().await, ["Kiran Rao: Not sent 130, Not sent: the app was closed before"]);
     let waits = Held { held: 0, filled: 0, is_waiting: true, ..held("Kiran Rao", 26000, 0) };
     assert_eq!(floor.positions().await, [waits]);
     floor.until_problems(&["Kiran Rao did not buy 130 NIFTY 29 Dec 2026 26000 CE"]).await;
@@ -188,6 +211,21 @@ async fn rule_12_entries_over_the_brake_wait_and_are_given_up_after_their_time()
     floor.until_problems(&["Kiran Rao did not get all of NIFTY 29 Dec 2026 26100 CE"]).await;
     let steps = floor.orders("26100").await.steps;
     assert_eq!(lines(&steps[0]), ["Kiran Rao: Missed 65, Given up: too many opening orders in one minute"]);
+    floor.end().await;
+}
+
+/// The app ends while an entry waits for its turn. It is not sent later, and the master trade says so.
+#[tokio::test]
+async fn rule_12_an_entry_that_waits_when_the_app_ends_is_given_up() {
+    let mut floor = Floor::running(&[KIRAN]).await;
+    let rules = floor.mirroring().rules(floor.asha).await.unwrap().now;
+    let one = RulesDraft { opening_orders: "1".into(), ..rules };
+    floor.mirroring().save_rules(floor.asha, &one).await.unwrap();
+    floor.trade(26000, 65).await;
+    floor.trade(26100, 65).await;
+    floor.restart().await;
+    let steps = floor.orders("26100").await.steps;
+    assert_eq!(lines(&steps[0]), ["Kiran Rao: Missed 65, Given up: mirroring was paused or stopped"]);
     floor.end().await;
 }
 

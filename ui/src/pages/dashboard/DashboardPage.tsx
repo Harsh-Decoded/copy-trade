@@ -1,8 +1,7 @@
 // What the app does right now, what each client made today, and the newest trades of the masters.
-import type { ReactNode } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { markTone, StateBadge, type Tone } from '@/components/app/badges'
+import { Chip, markTone } from '@/components/app/badges'
 import { AppButton } from '@/components/app/button'
 import { Banner, Refusal } from '@/components/app/note'
 import { Num, Rupees, Units } from '@/components/app/numbers'
@@ -12,6 +11,8 @@ import { MarkBadge, SideTag, Two } from '@/components/run/parts'
 import { RunButtons } from '@/components/run/RunButtons'
 import { RUN, runNote, runSentence, seconds, stopTitle } from '@/components/run/words'
 import { useToday } from '@/hooks/use-today'
+import { backupMark } from '@/lib/backups'
+import { backupsQuery } from '@/lib/engine/daily'
 import { useCanSave, useDatabase, useMe } from '@/lib/engine/live'
 import { mirroring, mirroringQuery, problemsQuery, type ClientResult, type MirroringView, type StepLine } from '@/lib/engine/mirroring'
 import { dashboardQuery, marketDataQuery, mastersQuery } from '@/lib/engine/queries'
@@ -19,16 +20,7 @@ import type { ActionRow } from '@/lib/engine/types'
 import { whoWords } from '@/lib/engine/words'
 import { capital, fmtTime } from '@/lib/format'
 import { toastFailure } from '@/lib/toast'
-import { GettingReady } from './GettingReady'
-
-function Chip({ name, tone, children }: { name: string; tone: Tone; children: ReactNode }) {
-  return (
-    <span className="inline-flex min-h-7 items-center gap-2 rounded-md border bg-card pr-[5px] pl-2.5">
-      {name}
-      <StateBadge tone={tone}>{children}</StateBadge>
-    </span>
-  )
-}
+import { SetUp, SetUpNote } from './SetUp'
 
 const RESULT: Column<ClientResult>[] = [
   { id: 'client', head: 'Client', cell: (c) => <Two first={<strong className="font-medium">{c.name}</strong>} second={c.account} /> },
@@ -172,6 +164,7 @@ function Chips({ view }: { view: MirroringView | undefined }) {
   const master = useQuery(mastersQuery).data?.light
   const prices = useQuery(marketDataQuery).data?.light
   const problems = useInfiniteQuery(problemsQuery(true)).data?.pages[0]
+  const backup = backupMark(useQuery(backupsQuery).data, useToday())
   const state = view && RUN[view.run.run]
   const readAfter = view?.read_after_ms ?? null
   const isRead = master?.light === 'ok' && readAfter !== null
@@ -192,6 +185,9 @@ function Chips({ view }: { view: MirroringView | undefined }) {
       <Chip name="Open problems" tone={!problems ? 'neutral' : problems.open === 0 ? 'ok' : markTone({ light: problems.light, words: '' })}>
         {problems?.open || 'None'}
       </Chip>
+      <Chip name="Backup" tone={backup.tone}>
+        {backup.words}
+      </Chip>
       {disk?.low && (
         <Chip name="Free disk space" tone="bad">
           {disk.words}
@@ -206,8 +202,6 @@ export function DashboardPage() {
   const isUp = useDatabase()?.state === 'up'
   const { data: view, error, isPending, refetch } = useQuery(mirroringQuery)
   const old = useQuery(dashboardQuery(today)).data
-  const master = useQuery(mastersQuery).data
-  const prices = useQuery(marketDataQuery).data
   return (
     <>
       <PageHead title="Dashboard" about={view ? runSentence(view.run, today) : 'What the app does right now.'}>
@@ -215,11 +209,12 @@ export function DashboardPage() {
       </PageHead>
       {isUp && !view && <Refusal error={error} title="The dashboard could not be read" onRetry={() => void refetch()} />}
       <Chips view={view} />
+      {view && view.clients.length > 0 && <SetUpNote />}
       {view && <Notes view={view} />}
       {isPending && <Loading rows={8} />}
       {view && (
         <div className="flex flex-wrap items-start gap-4">
-          <div className="min-w-0 flex-[5_1_400px]">{view.clients.length > 0 ? <Results view={view} /> : <GettingReady data={old} master={master} prices={prices} />}</div>
+          <div className="min-w-0 flex-[5_1_400px]">{view.clients.length > 0 ? <Results view={view} /> : <SetUp />}</div>
           <div className="min-w-0 flex-[6_1_440px]">{view.clients.length > 0 ? <Trades view={view} /> : <Actions latest={old?.latest} />}</div>
         </div>
       )}

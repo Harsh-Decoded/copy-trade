@@ -130,11 +130,14 @@ pub(crate) fn waits(has_trouble: bool, now: Timestamp, days: &TradingDays) -> Ma
     }
 }
 
+/// How a client that trades the dealer's own account is shown.
+pub(crate) const PRO: &str = "PRO of the dealer";
+
 /// Such as "TC0101", or "PRO of the dealer".
 pub(crate) fn account_words(account: &Account) -> String {
     match account {
         Account::Client(code) => code.as_str().to_owned(),
-        Account::Pro => "PRO of the dealer".to_owned(),
+        Account::Pro => PRO.to_owned(),
     }
 }
 

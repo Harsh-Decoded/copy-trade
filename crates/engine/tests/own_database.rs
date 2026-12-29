@@ -16,6 +16,7 @@ use engine::platform::keystore::{KeyStore, KeyStoreKind};
 use engine::platform::own_database::{Cluster, OwnDatabase, OwnDatabaseError, PASSWORDS_ENTRY, Programs};
 use engine::platform::paths::AppPaths;
 use engine::platform::startup::{CheckName, CheckState};
+use engine::users::FirstAdmin;
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, Connection, PgConnection};
 use support::{free_port, monday};
@@ -166,6 +167,14 @@ async fn an_installed_copy_runs_on_its_own_database_starts_it_again_and_stops_it
         assert!(Instant::now() < deadline, "the app did not start its own database again");
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
+
+    // Its backup and restore run with the programs it carries, and as the admin of its own server. The start after the
+    // restore is in tests/backup.rs: the memory key store does not outlive this engine.
+    let admin = FirstAdmin { user_id: "asha".into(), name: "Asha".into(), password: Secret::new("Blue river 7819") };
+    let asha = engine.users().create_first_admin(admin).await.unwrap().session;
+    let made = engine.daily().back_up_now(asha).await.unwrap().backups;
+    let password = Secret::new("Blue river 7819");
+    engine.daily().restore(engine.users(), asha, &made[0].name, &password).await.unwrap();
 
     // Quit stops the engine, then the database.
     engine.shutdown().await;

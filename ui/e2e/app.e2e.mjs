@@ -96,6 +96,8 @@ let database
 let dataDir
 /** The made-up trade files of the dealer software. */
 let tradeFolder
+/** The second folder of the backups, as another disk of the office. */
+let secondFolder
 /** Whether the contract list was there, so that a master could be read from the pretend XTS. */
 let hasAccountMaster = false
 /** The pretend XTS: made-up keys, clients, contracts and prices. */
@@ -114,8 +116,21 @@ const see = (words) =>
   }).catch(async (error) => {
     throw new Error(`${error.message}; the page said:\n${await pageText()}`)
   })
+/** Whether it is there and does not stand in a dialog that is still sliding in: that one moves its buttons, and a press misses. */
+const standsStill = (xpath) =>
+  browser.script(
+    "const found = document.evaluate(arguments[0], document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue; return !!found && !(found.closest('[role=dialog]')?.getAnimations() ?? []).some((a) => a.playState === 'running')",
+    [xpath],
+  )
 /** Presses it as soon as it is there and can be pressed. */
-const press = (words) => waitFor(`the button “${words}”`, () => browser.click(button(words)).then(() => true))
+const press = (words) => waitFor(`the button “${words}”`, async () => (await standsStill(button(words))) && browser.click(button(words)).then(() => true))
+/** Presses it until its dialog is there. A page that has just changed can still move, and a press lands beside the button. */
+const opens = (xpath, words) =>
+  waitFor(`the dialog “${words}”`, async () => {
+    if ((await pageText()).includes(words)) return true
+    await browser.click(xpath)
+    await sleep(200)
+  })
 /** Leaves the dialog in front. One that is still sliding in moves its buttons, and a press can miss. */
 async function cancel() {
   const front = () => browser.script("return [...document.querySelectorAll('[role=dialog]:not([data-closed])')].at(-1)?.querySelector('h2')?.innerText ?? ''")
@@ -208,6 +223,7 @@ before(async () => {
 
   tradeFolder = mkdtempSync(join(tmpdir(), 'app-e2e-trades-'))
   mkdirSync(join(tradeFolder, 'NSEFO'))
+  secondFolder = mkdtempSync(join(tmpdir(), 'app-e2e-second-'))
 
   broker = await startXts()
 
@@ -229,10 +245,10 @@ after(async () => {
   if (driver?.pid) endWithChildren(driver.pid)
   xts?.kill()
   if (database) devtool('test-db', 'drop', database)
-  for (const folder of [dataDir, tradeFolder]) if (folder) rmSync(folder, { recursive: true, force: true })
+  for (const folder of [dataDir, tradeFolder, secondFolder]) if (folder) rmSync(folder, { recursive: true, force: true })
 })
 
-test('the first start asks for the first admin, who then sees the Dashboard', async () => {
+test('the first start asks for the first admin, who then sees the set-up guide', async () => {
   await see('Create the first admin')
   await fill('User ID', ADMIN.id)
   await fill('Name', ADMIN.name)
@@ -243,7 +259,12 @@ test('the first start asks for the first admin, who then sees the Dashboard', as
   await fill('Password', ADMIN.password)
   await fill('Password again', ADMIN.password)
   await press('Create admin and log in')
-  await see('1 user, 1 of them admin')
+  const guide = await see('Step 2 of 8')
+  assert.match(guide, /0 of 8 steps are done/)
+  assert.match(guide, /Set up the master/)
+  await picture('Guide')
+  await openPage('Dashboard')
+  await see('0 of 8 steps are done')
   await see('Mirroring is stopped')
   const text = await see(new RegExp(`Latest\\s+\\d\\d:\\d\\d:\\d\\d IST · ${ADMIN.name}`))
   assert.match(text, /TEST/)
@@ -553,6 +574,22 @@ test('a difference is found on Positions and corrected, and a position is closed
   await see('Mirroring is stopped')
 })
 
+test('the guide knows what was set up on the pages', async (t) => {
+  if (!listedContract) return t.skip('Market Data is not ready without a contract list of today')
+  await openPage('Dashboard')
+  // Nobody looked at the rules yet, so the step before the start is still open.
+  await see('Next comes “Order rules and limits”.')
+  await waitFor('the guide', () => browser.click("//a[normalize-space()='Open the guide']").then(() => true))
+  await see('Step 6 of 8')
+  await waitFor('the rules', () => browser.click("//a[normalize-space()='Open the rules']").then(() => true))
+  await see('Set-up guide: Order rules and limits.')
+  await waitFor('the way back', () => browser.click("//a[normalize-space()='Back to the guide']").then(() => true))
+  await see(`Looked at by ${ADMIN.name}`)
+  await openPage('Orders')
+  await see('What each client received')
+  assert.ok(!(await pageText()).includes('Back to the guide'), 'the guide does not follow a person who is back in it')
+})
+
 test('the limits of a client are set on Risk, and count at once', async () => {
   await openPage('Risk')
   await waitFor('the client', async () => (await rows('Limits for today')).length === 1)
@@ -575,6 +612,70 @@ test('the rules of the orders are changed on Settings', async () => {
   await press('Save')
   await waitFor('the saved rules', () => browser.script(`return [...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Undo changes' && b.disabled)`))
   await picture('Settings')
+})
+
+test('the report of the day is on its page and in an Excel file', async () => {
+  await openPage('Reports')
+  // Late in the day the app has already made it by itself.
+  await waitFor('the button that makes the report', async () => {
+    await browser.click(`(${button('Make it now')} | ${button('Make again')})[1]`)
+    return true
+  })
+  await see(`Made by ${ADMIN.name} at`)
+  const [client] = await waitFor('the result of the client', async () => {
+    const all = await rows('Result of each client')
+    return all.length > 0 ? all : null
+  })
+  assert.match(client[0], /^Meera Iyer\s+TC0101 · Dealer$/)
+  const files = readdirSync(join(dataDir, 'reports'))
+  assert.equal(files.length, 1)
+  assert.match(files[0], /TEST.*\.xlsx$/)
+  await picture('Report')
+
+  // The file window of the computer cannot be driven from here, so this looks only at the window of the app.
+  await openPage('Orders')
+  await press('Download')
+  await see('Download for Excel')
+  await see(/1 trading day, \d+ rows?|0 trading days, \d+ rows?/)
+  await picture('Download')
+  await browser.click("//*[@role='checkbox'][following-sibling::*[normalize-space()='Orders'] or ancestor::label[normalize-space()='Orders']]")
+  await browser.click("//*[@role='checkbox'][following-sibling::*[starts-with(normalize-space(), 'Master trades')] or ancestor::label[starts-with(normalize-space(), 'Master trades')]]")
+  await see('Nothing to save yet')
+  await cancel()
+})
+
+/** Opens a section of Settings by its tab. */
+async function openSettings(section) {
+  await openPage('Settings')
+  const tab = `//*[@role='tab'][normalize-space()='${section}']`
+  await waitFor(`the section ${section}`, async () => {
+    await browser.click(tab)
+    return browser.script("return document.querySelector('main [role=tab][aria-selected=true]').innerText.trim() === arguments[0]", [section])
+  })
+}
+const backups = () => browser.script("const t = document.querySelector('table[aria-label^=\"Backups, \"]'); return t ? [...t.tBodies[0].rows].map((r) => r.innerText) : []")
+
+test('a backup is made and stands in both folders', async () => {
+  await openSettings('Backup')
+  if ((await waitFor('the backups', async () => /No backup yet|Second folder/.exec(await pageText())))[0] === 'No backup yet') {
+    await press('Set up the backup')
+    await fill('Second folder', secondFolder)
+    await press('Save and back up now')
+  } else {
+    // Late in the day the app has already made the first one by itself.
+    await opens("//button[@aria-label='Change the second folder']", 'Second folder of the backups')
+    await fill('Second folder', secondFolder)
+    await press('Save')
+    await press('Back up now')
+  }
+  await waitFor('the backup', async () => (await backups()).some((row) => row.includes('Saved') && !row.includes('Not saved')))
+  // The copies stand in a folder with the name of this PC, so that several PCs can share the second folder.
+  const pcs = readdirSync(secondFolder)
+  assert.equal(pcs.length, 1, pcs.join())
+  const names = readdirSync(join(secondFolder, pcs[0]))
+  assert.ok(names.length > 0 && names.every((name) => /^mirroring-backup-.*\.zip$/.test(name)), names.join())
+  assert.deepEqual(readdirSync(join(dataDir, 'backups')).filter((name) => names.includes(name)), names)
+  await picture('Backup')
 })
 
 /** What the pretend broker does with the orders from now on: hold, fill, or refuse with words. */
@@ -644,6 +745,14 @@ test('LIVE: real orders to the pretend broker, a cancelled one, and the kill swi
   await press('Release')
   await press('Release it')
   await waitFor('the released kill switch', async () => !(await pageText()).includes('The kill switch is on'))
+
+  // The report of LIVE stands beside the one of TEST.
+  await openPage('Reports')
+  await press('Make it now')
+  await see(`Made by ${ADMIN.name} at`)
+  assert.equal(readdirSync(join(dataDir, 'reports')).filter((name) => name.includes('LIVE')).length, 1)
+  await picture('Report-LIVE')
+
   await openPage('Settings')
   await press('Switch to TEST')
   await press('Switch to TEST now')
@@ -753,12 +862,12 @@ test('the user chooses an own password at the first log in, and does not see Use
   // The admin left Users open; everyone starts on the Dashboard.
   await see('Result today')
   const pages = await browser.script("return [...document.querySelectorAll('nav a')].map((a) => a.innerText.trim().split('\\n')[0])")
-  assert.deepEqual(pages, ['Dashboard', 'Positions', 'Orders', 'Risk', 'Logs and actions', 'Accounts', 'Master source', 'Market Data', 'Instruments', 'Settings'])
+  assert.deepEqual(pages, ['Dashboard', 'Positions', 'Orders', 'Risk', 'Reports', 'Logs and actions', 'Accounts', 'Master source', 'Market Data', 'Instruments', 'Settings'])
 
   const buttonsOn = async () => browser.script("return [...document.querySelectorAll('main button')].map((b) => b.innerText.trim()).filter(Boolean)")
   await openPage('Accounts')
   await waitFor('the client', async () => (await rows('Clients of Dealer')).length === 1)
-  assert.deepEqual(await buttonsOn(), ['Log in all', 'Log out all', 'Log out'], 'daily work may log in and out, and set nothing up')
+  assert.deepEqual(await buttonsOn(), ['Log in all', 'Log out all', 'Log out', 'Save list'], 'daily work may log in and out and save the list, and set nothing up')
 
   await openPage('Master source')
   await see('XTS files · account TESTM1')
@@ -805,6 +914,8 @@ test('every action is in the records, and no password is anywhere', async () => 
           `${PRODUCT}: A trade of the master is missing at the broker: Done`,
         ]
       : []),
+    `${ADMIN.id}: Made the end-of-day report: Done`,
+    `${ADMIN.id}: Made a backup: Done`,
     `${USER.id}: Log in refused: Refused`,
     `${ADMIN.id}: Unlocked a user: Done`,
     `${USER.id}: Chose an own password: Done`,
@@ -855,4 +966,36 @@ test('the Start menu entry resets the password of an admin, which works once', a
   await press('Reset the password')
   await logIn(ADMIN.id, ADMIN.reset)
   await see('Choose your own password')
+})
+
+test('a restore brings back the app as it was at the backup, with the passwords of that time', async () => {
+  const later = 'E2e-after-restore-5'
+  await fill('Password from the admin', ADMIN.reset)
+  await fill('New password', later)
+  await fill('New password again', later)
+  await press('Save and open the app')
+  await openPage('Users')
+  const own = async () => (await rows('Users')).find(([id]) => id === USER.id)
+  assert.notEqual((await waitFor('the user', own))[4], 'Never', 'this person logged in after the backup')
+
+  await openSettings('Backup')
+  await waitFor('the backup', async () => (await backups()).length > 0)
+  await opens("(//button[starts-with(@aria-label, 'Restore the backup of')])[1]", 'The state of now is backed up first')
+  await picture('Restore')
+  await fill('Your own password', 'not the password')
+  await press('Restore this backup')
+  await see('This is not your password now. 4 tries left.')
+  await fill('Your own password', later)
+  await press('Restore this backup')
+
+  await logIn(ADMIN.id, ADMIN.password)
+  await see('Mirroring is stopped')
+  await openPage('Users')
+  assert.equal((await waitFor('the user', own))[4], 'Never', 'the state of the backup')
+  await openSettings('Backup')
+  await waitFor('the backup of the state before', async () => (await backups()).length > 1)
+  await picture('After-restore')
+  // No key is in a backup. Those of this test were only in memory, so it is as on another PC: a person types them again.
+  await openPage('Accounts')
+  await see('The key is not in the key store of this PC.')
 })

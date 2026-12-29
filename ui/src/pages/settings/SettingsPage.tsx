@@ -4,11 +4,17 @@ import { useState, type ComponentType } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { PageHead, Panel } from '@/components/app/page'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { BackupSection } from './BackupSection'
+import { EndOfDaySection } from './EndOfDaySection'
 import { MirroringSection } from './MirroringSection'
 import { HeadSlot } from './parts'
+import { ThisPcSection } from './ThisPcSection'
 
 const SECTIONS = [
   { id: 'mirroring', name: 'Mirroring', Section: MirroringSection },
+  { id: 'end-of-day', name: 'End of day', Section: EndOfDaySection },
+  { id: 'backup', name: 'Backup', Section: BackupSection },
+  { id: 'this-pc', name: 'This PC and version', Section: ThisPcSection },
 ] as const satisfies { id: string; name: string; Section: ComponentType }[]
 
 export type SettingsSection = (typeof SECTIONS)[number]['id']

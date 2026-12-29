@@ -1,0 +1,29 @@
+DECISION 0093: How a backup is made and when it is good
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Claude, on Smit's standing word of 2026-12-28 18:26 UTC (decision 0032)
+
+DECISION:
+1. pg_dump and pg_restore of the PostgreSQL that the setup carries make and load it. A backup is a zip (library zip 9.10.1, MIT)
+   with the dump and a manifest: day, version, number of rows of every table.
+2. A file gets its name only after it was loaded into a trial database and every table was counted. So every file with a name is
+   good, and the list on the page is what the folder holds. No table says something about backups, because a restored database
+   would then say something wrong.
+3. Every day after the report, on holidays too; when the PC was off, at the next start; before an update changes the tables; with
+   Back up now. An update does not start without a good backup before it.
+4. The last 30 are kept, never fewer than one good one. A second folder gets a copy of each, in a folder with the name of this PC:
+   two PCs that share it never delete each other's backups. When it is away the app tries again every hour. A backup or a restore
+   starts only when the disk has room for it.
+5. After a start the daily backup waits two minutes while the report is switched on, so that a report that is made later is in it.
+6. No good backup for two days is an alert, not only a yellow line. After days off the PC first gets the time to make one.
+
+OPTIONS CONSIDERED:
+- Copying the data folder: fast, but only possible while the database is stopped, and useless for another PostgreSQL version.
+- pg_basebackup with the log of changes: loses nothing between two backups, but needs far more room and a person who knows it.
+
+CONSEQUENCES:
+Two users of Windows on one PC who each run the app with the same second folder would still share one folder in it.
+Up to one day of records can be lost with a broken disk. What clients hold is known by the broker all the same.
+
+REVISIT WHEN:
+A lost day is too much, or a backup takes longer than a few minutes.

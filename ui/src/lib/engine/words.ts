@@ -98,8 +98,21 @@ const DONE: Record<string, (subject: string) => string> = {
   mirroring_resumed: () => 'resumed mirroring',
   mirroring_stopped: () => 'stopped mirroring',
   mirror_rules_changed: () => 'changed the rules of mirroring',
+  mirror_rules_seen: () => 'looked at the rules of mirroring',
   problem_done: () => 'marked a problem as done',
   admin_password_reset: (user) => `reset the password of ${user}`,
+  end_of_day_changed: () => 'changed the end-of-day settings',
+  old_files_deleted: () => 'deleted old files',
+  start_with_windows_on: () => 'switched on the start with Windows',
+  start_with_windows_off: () => 'switched off the start with Windows',
+  second_folder_changed: () => 'changed the second backup folder',
+  backup_made: () => 'made a backup',
+  backup_restored: () => 'restored a backup',
+  report_made: () => 'made the end-of-day report',
+  downloaded: () => 'downloaded an Excel file',
+  client_list_saved: () => 'saved the client list',
+  client_list_loaded: () => 'loaded a client list',
+  problem_file_saved: () => 'saved a problem file',
 }
 
 const NOTICED: Record<string, string> = {
@@ -112,6 +125,8 @@ const NOTICED: Record<string, string> = {
   master_trade_missing: 'A trade of the master is missing at the broker',
   xts_key_taken: 'Another program logged in with a key',
   market_data_stopped: 'Market Data stopped',
+  second_folder_lost: 'The second backup folder cannot be reached',
+  second_folder_back: 'The second backup folder answers again',
 }
 
 /** One action as a sentence for the bar at the bottom. */

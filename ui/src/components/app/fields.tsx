@@ -5,6 +5,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { Textarea } from '@/components/ui/textarea'
 import type { AccessRight } from '@/lib/engine/types'
 import { RIGHTS } from '@/lib/engine/words'
 
@@ -43,6 +44,55 @@ export function TextField({ label, value, onChange, hint, error, end, ...input }
         />
         {end && <InputGroupAddon align="inline-end">{end}</InputGroupAddon>}
       </InputGroup>
+      {error && (
+        <FieldError id={`${id}-error`} className="text-2xs">
+          {error}
+        </FieldError>
+      )}
+      {hint && (
+        <FieldDescription id={`${id}-hint`} className="mt-0! text-2xs">
+          {hint}
+        </FieldDescription>
+      )}
+    </Field>
+  )
+}
+
+/** Several lines of the person's own words. */
+export function TextArea({
+  label,
+  value,
+  onChange,
+  hint,
+  error,
+  disabled,
+  maxLength,
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  hint?: string
+  error?: string
+  disabled?: boolean
+  maxLength?: number
+}) {
+  const id = useId()
+  const described = [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(' ')
+  return (
+    <Field className="gap-[5px]" data-invalid={error ? true : undefined}>
+      <FieldLabel htmlFor={id} className="text-foreground">
+        {label}
+      </FieldLabel>
+      <Textarea
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        disabled={disabled}
+        maxLength={maxLength}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={described || undefined}
+        className="max-h-48 min-h-[72px] bg-card px-2.5 text-xs text-foreground dark:bg-card"
+      />
       {error && (
         <FieldError id={`${id}-error`} className="text-2xs">
           {error}
@@ -170,7 +220,7 @@ export function ChoiceCards<T extends string>({
   legend: string
   value: T | null
   onChange: (value: T) => void
-  choices: { value: T; words: string; about?: string }[]
+  choices: { value: T; words: string; about?: string; disabled?: boolean }[]
   disabled?: boolean
   /** Two choices next to each other that need no heading. */
   beside?: boolean
@@ -186,7 +236,7 @@ export function ChoiceCards<T extends string>({
             key={c.value}
             className="flex items-start gap-2.5 rounded-lg border px-2.5 py-2 has-data-checked:border-primary has-data-checked:bg-primary/10 has-data-disabled:opacity-60"
           >
-            <RadioGroupItem value={c.value} className="mt-0.5" />
+            <RadioGroupItem value={c.value} disabled={c.disabled} className="mt-0.5" />
             <span className="grid">
               <span className="font-medium">{c.words}</span>
               {c.about && <span className="text-2xs text-muted-foreground">{c.about}</span>}

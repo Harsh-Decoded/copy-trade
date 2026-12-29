@@ -1,0 +1,29 @@
+DECISION 0095: The end-of-day report is worked out once and kept
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: Claude, on Smit's standing word of 2026-12-28 18:26 UTC (decision 0032)
+
+DECISION:
+1. By itself at 16:00 IST on every trading day (15:45 to 23:30 can be set). The market of futures and options ends at 15:45.
+2. The app keeps what the report says, not only the way to work it out: a client that is renamed or deleted later stays in it as it
+   was. A newer report of the same day and mode replaces the one before.
+3. When a new day begins, the app writes down what every client held and what the ended day brought (tables day_end and
+   day_position). So the report of a day can still be made when the PC was off in the evening. It is then marked "made later".
+   The same is written down when TEST is left for LIVE, or LIVE for TEST, in the middle of a day. Pretend positions are cleared at
+   that moment and count as closed at the last price the app saw. A day with both modes has a report of each. A TEST in which
+   nothing happened has none beside LIVE.
+4. Reports in the app, orders, trades, positions and the record of actions are never deleted. App logs, database logs and the Excel
+   files of the reports are deleted after 365 days (30 to 3650 can be set), and only files with a name the app gives itself, in
+   its own folder and in the chosen one. A folder that was chosen earlier is left alone.
+5. A price that is missing is said, never guessed. After a start the report waits up to two minutes for live prices.
+6. A report that was made is made again by itself when something of its day came in afterwards (a late master trade, a late fill, an
+   order after hours), once it was quiet for ten minutes. It keeps what the first one said about its time.
+7. Intraday positions (MIS) of a day that is over were closed by the broker: they are not listed as still open, only counted.
+8. The list "not mirrored" holds every master trade that a client should have got and did not get in full, with the reason. What the
+   client's own settings leave out (product, segment, less than one lot) is not in it.
+
+OPTIONS CONSIDERED:
+- Working the report out again each time it is opened: no table, but an old report would change with every rename and every repair.
+
+REVISIT WHEN:
+Smit wants the report by e-mail or Telegram.

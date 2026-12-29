@@ -301,24 +301,7 @@ impl Users {
         let mut user = self.existing(&person.user_id, trace_id).await?;
         let now = self.clock.now();
         let code = if user.must_change { ActionCode::OwnPassword } else { ActionCode::OwnPasswordChanged };
-        let refused = |reason, details: String| {
-            Action::done(now, (&person).into(), code, details, trace_id).about(&person.user_id).refused(reason)
-        };
-        if let Some(until) = user.tries.lock_at(now) {
-            self.save_alone(&refused("locked", format!("Locked until {}", hour_and_minute(until)))).await?;
-            return Err(locked(until, trace_id));
-        }
-        if !self.verify(now_password, user.password_hash.clone(), trace_id).await? {
-            let tries = user.tries.after_wrong(now);
-            let action = refused("wrong_password", wrong_password_words(tries, true));
-            self.save_wrong_try(Some(&user), tries, &action).await?;
-            if let Some(until) = tries.lock_at(now) {
-                return Err(locked(until, trace_id));
-            }
-            let words = format!("This is not your password now. {}", tries_left(tries.left()));
-            return Err(Problem::new(422, "form.invalid", "Correct the marked fields.", trace_id)
-                .with_field("password_now", words));
-        }
+        self.check_own_password(&person, &user, now_password, code, trace_id).await?;
         let mut fields = Fields::default();
         fields.check("new_password", password::check_new(new.expose(), &user.user_id));
         if new.expose() == now_password.expose() {
@@ -338,6 +321,49 @@ impl Users {
         self.access.end_all(&user.user_id, Some(session), EndReason::PasswordChanged);
         tracing::info!(event = "user.own_password", user = %user.user_id, first, trace_id = %trace_id.simple(), "Own password changed");
         Ok(me(&user))
+    }
+
+    /// Asks the person who is logged in for the own password again, before an action that touches everything (a
+    /// restore). A wrong one counts like a wrong one at the log in.
+    pub(crate) async fn confirm_own_password(
+        &self,
+        person: &Person,
+        password: &Secret,
+        code: ActionCode,
+    ) -> Result<(), Problem> {
+        let _one = self.one_at_a_time.lock().await;
+        let trace_id = Uuid::new_v4();
+        let user = self.existing(&person.user_id, trace_id).await?;
+        self.check_own_password(person, &user, password, code, trace_id).await
+    }
+
+    async fn check_own_password(
+        &self,
+        person: &Person,
+        user: &UserRow,
+        password: &Secret,
+        code: ActionCode,
+        trace_id: Uuid,
+    ) -> Result<(), Problem> {
+        let now = self.clock.now();
+        let refused = |reason, details: String| {
+            Action::done(now, person.into(), code, details, trace_id).about(&person.user_id).refused(reason)
+        };
+        if let Some(until) = user.tries.lock_at(now) {
+            self.save_alone(&refused("locked", format!("Locked until {}", hour_and_minute(until)))).await?;
+            return Err(locked(until, trace_id));
+        }
+        if self.verify(password, user.password_hash.clone(), trace_id).await? {
+            return Ok(());
+        }
+        let tries = user.tries.after_wrong(now);
+        let action = refused("wrong_password", wrong_password_words(tries, true));
+        self.save_wrong_try(Some(user), tries, &action).await?;
+        if let Some(until) = tries.lock_at(now) {
+            return Err(locked(until, trace_id));
+        }
+        let words = format!("This is not your password now. {}", tries_left(tries.left()));
+        Err(Problem::new(422, "form.invalid", "Correct the marked fields.", trace_id).with_field("password_now", words))
     }
 
     /// Changes the own colours.

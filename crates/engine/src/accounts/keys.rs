@@ -1,16 +1,34 @@
 //! The keys and sessions of the log ins in the computer's key store (rule 4). Nothing else in the app holds a key, and
-//! no screen, log, file or record ever shows one.
+//! no screen, log, file or record ever shows one. An entry says whose it is, because the number of a log in alone does
+//! not: a restored backup gives the numbers of later log ins away again, and an order must never go out with the key of
+//! another log in, nor a key to another server.
 
 use jiff::Timestamp;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, Transaction};
 
+use super::state::SavedLogIn;
 use crate::brokers::ServerAddress;
 use crate::brokers::xts::interactive::{ApiAddress, ApiSession};
 use crate::command::Commands;
 use crate::platform::config::Secret;
 use crate::platform::keystore::{KeyStore, KeyStoreError};
 use crate::problem::Problem;
+use crate::support::hidden::Hidden;
+
+/// Whose key or session an entry holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Owner {
+    server: String,
+    user_id: String,
+}
+
+impl Owner {
+    pub fn new(server: &ServerAddress, user_id: &str) -> Self {
+        Self { server: server.to_string(), user_id: user_id.to_owned() }
+    }
+}
 
 /// The key and secret of one log in.
 #[derive(Debug, Clone)]
@@ -26,13 +44,15 @@ impl PartialEq for Keys {
 }
 
 #[derive(Serialize, Deserialize)]
-struct KeysEntry<'a> {
-    key: std::borrow::Cow<'a, str>,
-    secret: std::borrow::Cow<'a, str>,
+struct KeysEntry {
+    of: Owner,
+    key: String,
+    secret: String,
 }
 
 #[derive(Serialize, Deserialize)]
 struct SessionEntry {
+    of: Owner,
     token: String,
     api: String,
     since: Timestamp,
@@ -43,16 +63,34 @@ fn unreadable(error: &serde_json::Error) -> KeyStoreError {
     KeyStoreError::Refused(format!("an entry is not in the expected form (column {})", error.column()))
 }
 
-pub(crate) async fn load_keys(store: &KeyStore, entry: &str) -> Result<Option<Keys>, KeyStoreError> {
+async fn read<T: DeserializeOwned>(store: &KeyStore, entry: &str) -> Result<Option<T>, KeyStoreError> {
     let Some(text) = store.load(entry).await? else { return Ok(None) };
-    let read: KeysEntry<'_> = serde_json::from_str(text.expose()).map_err(|e| unreadable(&e))?;
-    Ok(Some(Keys { key: Secret::new(read.key), secret: Secret::new(read.secret) }))
+    serde_json::from_str(text.expose()).map(Some).map_err(|e| unreadable(&e))
 }
 
-async fn save_keys(store: &KeyStore, entry: &str, keys: &Keys) -> Result<(), KeyStoreError> {
-    let entry_text = KeysEntry { key: keys.key.expose().into(), secret: keys.secret.expose().into() };
-    let text = serde_json::to_string(&entry_text).map_err(|e| unreadable(&e))?;
+async fn write(store: &KeyStore, entry: &str, content: &impl Serialize) -> Result<(), KeyStoreError> {
+    let text = serde_json::to_string(content).map_err(|e| unreadable(&e))?;
     store.save(entry, &Secret::new(text)).await
+}
+
+/// The key of this owner; one of another owner is as good as none.
+pub(crate) async fn load_keys(store: &KeyStore, entry: &str, owner: &Owner) -> Result<Option<Keys>, KeyStoreError> {
+    let Some(kept) = read::<KeysEntry>(store, entry).await? else { return Ok(None) };
+    if kept.of != *owner {
+        tracing::warn!(event = "key_store.other_owner", entry, "The key store has the key of another log in here");
+        return Ok(None);
+    }
+    Ok(Some(Keys { key: Secret::new(kept.key), secret: Secret::new(kept.secret) }))
+}
+
+/// A key is hidden from the problem file whoever it belongs to.
+pub(crate) async fn hide_keys(store: &KeyStore, entry: &str, hidden: &mut Hidden) -> Result<(), KeyStoreError> {
+    if let Some(kept) = read::<KeysEntry>(store, entry).await? {
+        hidden.secret(&Secret::new(kept.key));
+        hidden.secret(&Secret::new(kept.secret));
+        hidden.server(&kept.of.server);
+    }
+    Ok(())
 }
 
 /// Why a change with a new key was not saved.
@@ -71,19 +109,21 @@ impl NotSaved {
     }
 }
 
-/// Ends a change that may bring a new key: it stands only when the database and the key store both have it.
+/// Ends a change that may bring a new key, or give the key another owner: it stands only when the database and the key
+/// store both have it.
 pub(crate) async fn save_with_commit(
     store: &KeyStore,
     entry: &str,
-    new_keys: Option<&Keys>,
+    new: Option<(&Keys, Owner)>,
     tx: Transaction<'_, Postgres>,
 ) -> Result<(), NotSaved> {
-    let Some(new_keys) = new_keys else { return tx.commit().await.map_err(NotSaved::Database) };
-    let earlier = load_keys(store, entry).await.map_err(NotSaved::KeyStore)?;
-    save_keys(store, entry, new_keys).await.map_err(NotSaved::KeyStore)?;
+    let Some((keys, of)) = new else { return tx.commit().await.map_err(NotSaved::Database) };
+    let earlier = store.load(entry).await.map_err(NotSaved::KeyStore)?;
+    let new = KeysEntry { of, key: keys.key.expose().to_owned(), secret: keys.secret.expose().to_owned() };
+    write(store, entry, &new).await.map_err(NotSaved::KeyStore)?;
     let Err(e) = tx.commit().await else { return Ok(()) };
     let restored = match &earlier {
-        Some(earlier) => save_keys(store, entry, earlier).await,
+        Some(earlier) => store.save(entry, earlier).await,
         None => store.delete(entry).await,
     };
     if let Err(e) = restored {
@@ -100,28 +140,36 @@ fn session_entry(log_in_id: i64) -> String {
     format!("log in {log_in_id} session")
 }
 
-/// The session kept over a restart (rule 5), with the time it was opened.
+/// The session kept over a restart (rule 5), with the time it was opened. One of another log in is as good as none.
 pub(super) async fn load_session(
     store: &KeyStore,
-    log_in_id: i64,
-    server: &ServerAddress,
+    log_in: &SavedLogIn,
 ) -> Result<Option<(ApiSession, Timestamp)>, KeyStoreError> {
-    let Some(text) = store.load(&session_entry(log_in_id)).await? else { return Ok(None) };
-    let entry: SessionEntry = serde_json::from_str(text.expose()).map_err(|e| unreadable(&e))?;
-    let api = ApiAddress::parse(&entry.api, server).map_err(|e| KeyStoreError::Refused(e.to_string()))?;
-    Ok(Some((ApiSession { api, token: Secret::new(entry.token) }, entry.since)))
+    let Some(kept) = read::<SessionEntry>(store, &session_entry(log_in.id)).await? else { return Ok(None) };
+    if kept.of != log_in.owner() {
+        return Ok(None);
+    }
+    let api = ApiAddress::parse(&kept.api, &log_in.server).map_err(|e| KeyStoreError::Refused(e.to_string()))?;
+    Ok(Some((ApiSession { api, token: Secret::new(kept.token) }, kept.since)))
 }
 
 /// Without it the app only has to log in again after a restart, so a failure is a warning.
-pub(super) async fn keep_session(store: &KeyStore, log_in_id: i64, session: &ApiSession, since: Timestamp) {
-    let entry = SessionEntry { token: session.token.expose().to_owned(), api: session.api.to_string(), since };
-    let saved = match serde_json::to_string(&entry) {
-        Ok(text) => store.save(&session_entry(log_in_id), &Secret::new(text)).await,
-        Err(e) => Err(unreadable(&e)),
-    };
-    if let Err(e) = saved {
-        tracing::warn!(event = "xts.session_not_kept", log_in_id, error = %e, "The session cannot be kept over a restart");
+pub(super) async fn keep_session(store: &KeyStore, log_in: &SavedLogIn, session: &ApiSession, since: Timestamp) {
+    let (of, api) = (log_in.owner(), session.api.to_string());
+    let entry = SessionEntry { of, token: session.token.expose().to_owned(), api, since };
+    if let Err(e) = write(store, &session_entry(log_in.id), &entry).await {
+        tracing::warn!(event = "xts.session_not_kept", log_in_id = log_in.id, error = %e, "The session cannot be kept over a restart");
     }
+}
+
+/// The key and the session under the number of a log in, for the problem file.
+pub(super) async fn hide_log_in(store: &KeyStore, log_in_id: i64, hidden: &mut Hidden) -> Result<(), KeyStoreError> {
+    hide_keys(store, &keys_entry(log_in_id), hidden).await?;
+    if let Some(kept) = read::<SessionEntry>(store, &session_entry(log_in_id)).await? {
+        hidden.secret(&Secret::new(kept.token));
+        hidden.server(&kept.api);
+    }
+    Ok(())
 }
 
 pub(super) async fn forget_session(store: &KeyStore, log_in_id: i64) {

@@ -1,5 +1,5 @@
 // Which page the window shows: the state of the app comes first, then who is logged in.
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { AskDialog } from '@/components/app/dialog'
 import { brand } from '@/lib/brand'
@@ -11,14 +11,21 @@ import { Frame } from './Frame'
 import { LogInPage } from './LogInPage'
 import { OwnPasswordPage } from './OwnPasswordPage'
 import { ResetPage } from './ResetPage'
+import { RestorePage } from './RestorePage'
 import { BusyPage, StartCheckPage } from './StartPages'
+
+/** An app without users: it starts from nothing or from a backup. */
+function FirstPage() {
+  const [isRestoring, setIsRestoring] = useState(false)
+  return isRestoring ? <RestorePage onBack={() => setIsRestoring(false)} /> : <FirstAdminPage onRestore={() => setIsRestoring(true)} />
+}
 
 function pageFor(app: AppState | null, page: ReactNode): ReactNode {
   if (!app || app.state === 'starting') return <BusyPage words="Starting: checks and database" />
   if (app.state === 'stopping') return <BusyPage words="Stopping the database" />
   if (app.state === 'failed') return <StartCheckPage report={app.report} />
   if (app.reset_asked) return <ResetPage />
-  if (app.first_admin_needed) return <FirstAdminPage />
+  if (app.first_admin_needed) return <FirstPage />
   if (!app.me) return <LogInPage ended={app.ended} />
   if (app.me.must_change) return <OwnPasswordPage me={app.me} />
   // A new person starts with a fresh frame: no open dialog or search of the last one.
@@ -46,7 +53,7 @@ export function AppGate({ children }: { children: ReactNode }) {
   const loggedIn = app?.state === 'ready' && app.me !== null
   // Everyone starts on the Dashboard, not on the page the last person left open.
   useEffect(() => {
-    if (!loggedIn) void navigate({ to: '/', replace: true })
+    if (!loggedIn) void navigate({ to: '/', replace: true, ignoreBlocker: true })
   }, [loggedIn, navigate])
   return (
     <>

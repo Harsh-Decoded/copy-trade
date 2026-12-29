@@ -1,0 +1,16 @@
+DECISION 0091: Start with Windows for one Windows user, with auto-launch
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Claude, on Smit's standing word of 2026-12-28 18:26 UTC (decision 0032)
+
+DECISION:
+Off until an admin switches it on. It is one entry in the registry of the Windows user the app runs as, written by auto-launch
+0.6.1 (MIT). The app opens at its log in page and starts no mirroring. Removing the app removes the entry.
+
+OPTIONS CONSIDERED:
+- tauri-plugin-autostart 2.7, which the brief named: it uses the same library, but when the app runs as admin it writes the entry
+  for the whole PC. Then a second copy with an empty data folder would open for everybody who signs in.
+- A Windows service: runs without a person, but a service has no window, and mirroring needs a person's Start anyway.
+
+REVISIT WHEN:
+The app has to run on a PC on which nobody signs in.

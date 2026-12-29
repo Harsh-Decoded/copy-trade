@@ -161,6 +161,13 @@ impl Desk {
         self.asha = self.app.log_in("asha", ADMIN_PASSWORD).await.unwrap();
     }
 
+    async fn restore(&mut self, backup: &str) {
+        let engine = &self.app.engine;
+        let password = support::secret(ADMIN_PASSWORD);
+        engine.daily().restore(engine.users(), self.asha, backup, &password).await.unwrap();
+        self.restart().await;
+    }
+
     async fn end(self) {
         assert!(self.xts.stats().other_calls.is_empty(), "no order call: {:?}", self.xts.stats().other_calls);
         self.app.end().await;
@@ -645,5 +652,83 @@ async fn a_client_follows_one_master_and_a_master_with_clients_is_not_deleted() 
         sqlx::query_scalar(times).bind(client_id).fetch_one(&mut desk.app.connection().await).await.unwrap();
     assert_eq!(followed, [master, other, master]);
     masters.delete(desk.asha, master, 1).await.unwrap();
+    desk.end().await;
+}
+
+/// A restored backup gives the numbers of later log ins away again, and turning it back brings the first ones back: the
+/// key store then has the key of another log in under the number.
+#[tokio::test]
+async fn rule_4_after_a_restore_no_log_in_uses_the_key_of_another_one() {
+    let mut desk = Desk::new().await;
+    let empty = desk.app.engine.daily().back_up_now(desk.asha).await.unwrap().backups[0].name.clone();
+    let dealer = desk.add_log_in("Office dealer", &DEALER).await;
+    desk.app.clock.advance_to(at_ist("2026-12-28T10:41"));
+    desk.restore(&empty).await;
+    let other = desk.add_log_in("Kiran", &ONE_CLIENT).await;
+    assert_eq!(other, dealer, "the number is given away again");
+
+    let backups = desk.app.engine.daily().backups(desk.asha).await.unwrap().backups;
+    let with_dealer = backups.iter().find(|backup| backup.name != empty).unwrap().name.clone();
+    desk.app.clock.advance_to(at_ist("2026-12-28T10:42"));
+    let (tried, words) = (desk.xts.stats().log_ins, "The key is not in the key store of this PC.");
+    desk.restore(&with_dealer).await;
+    let view = desk.until_state("Refused by the broker").await;
+    assert_eq!(view.log_ins[0].name, "Office dealer");
+    assert!(format!("{:?}", view.notices).contains(words), "{:?}", view.notices);
+    assert_eq!(desk.xts.stats().log_ins, tried, "the other key is never sent");
+
+    let version = Some(view.log_ins[0].version);
+    let draft = LogInDraft { id: Some(dealer), version, ..log_in_draft(&desk.xts, "Office dealer", &DEALER) };
+    let test = worked(desk.accounts().test_log_in(desk.asha, &draft).await.unwrap());
+    desk.accounts().save_log_in(desk.asha, &draft, Some(test)).await.unwrap();
+    desk.restart().await;
+    desk.until_state("Logged in").await;
+    desk.end().await;
+}
+
+/// The key store has the key of the right log in, but at the broker it now belongs to somebody else.
+#[tokio::test]
+async fn rule_4_a_key_that_opens_another_user_is_not_used() {
+    let (mut desk, id) = Desk::with_dealer().await;
+    let entry = serde_json::json!({
+        "of": { "server": desk.xts.address(), "user_id": DEALER.user_id },
+        "key": ONE_CLIENT.key,
+        "secret": ONE_CLIENT.secret,
+    });
+    let keys = desk.app.options.keys.clone().unwrap();
+    keys.save(&format!("log in {id} key"), &support::secret(&entry.to_string())).await.unwrap();
+    desk.accounts().log_out(desk.asha, id).await.unwrap();
+    let refused = desk.accounts().log_in(desk.asha, id).await.unwrap_err();
+    let words = format!(
+        "The saved key opened {}, not {}. Type the key again under Change.",
+        ONE_CLIENT.user_id, DEALER.user_id
+    );
+    assert_eq!((refused.code.as_str(), refused.detail), ("xts.refused", words));
+    assert!(!desk.xts.has_session(&ONE_CLIENT), "its session is ended");
+    desk.restart().await;
+    desk.looks().await;
+    assert!(!desk.xts.has_session(&ONE_CLIENT), "the app does not try it by itself");
+    desk.end().await;
+}
+
+/// The key is kept for one server: another address needs a test, and the key store then says the new one.
+#[tokio::test]
+async fn rule_4_a_changed_server_keeps_its_key_over_a_restart() {
+    let (mut desk, id) = Desk::with_dealer().await;
+    let moved = pretend_xts().await;
+    let version = Some(desk.log_in(id).await.version);
+    let draft = LogInDraft {
+        id: Some(id),
+        version,
+        key: String::new(),
+        secret: String::new(),
+        ..log_in_draft(&moved, "Office dealer", &DEALER)
+    };
+    let test = worked(desk.accounts().test_log_in(desk.asha, &draft).await.unwrap());
+    desk.accounts().save_log_in(desk.asha, &draft, Some(test)).await.unwrap();
+    desk.accounts().log_out(desk.asha, id).await.unwrap();
+    desk.restart().await;
+    desk.accounts().log_in(desk.asha, id).await.unwrap();
+    assert!(moved.has_session(&DEALER));
     desk.end().await;
 }

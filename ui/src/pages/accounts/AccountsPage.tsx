@@ -17,14 +17,16 @@ import { engine } from '@/lib/engine/api'
 import { useCanSave, useMe } from '@/lib/engine/live'
 import { mirroringQuery } from '@/lib/engine/mirroring'
 import { accountsQuery, mastersQuery } from '@/lib/engine/queries'
-import type { AccountsNotice, AccountsView, ClientView, LogInView, MasterView } from '@/lib/engine/types'
+import type { AccountsNotice, AccountsView, ClientView, ClientListCheck, LogInView, MasterView } from '@/lib/engine/types'
 import { count, fmtDayTime, fmtHm, fmtTime, istDay, rupees } from '@/lib/format'
-import { toastFailure } from '@/lib/toast'
+import { toastDone, toastFailure } from '@/lib/toast'
+import { AfterRestore } from './AfterRestore'
 import { ClientDialog } from './ClientDialog'
+import { ClientListDialog } from './ClientListDialog'
 import { LogInDialog } from './LogInDialog'
 import { byMaster, findClients, kindWords, noticeWords } from './words'
 
-type Open = { dialog: 'log_in'; logIn?: LogInView } | { dialog: 'client'; client?: ClientView; under?: number }
+type Open = { dialog: 'log_in'; logIn?: LogInView } | { dialog: 'client'; client?: ClientView; under?: number } | { dialog: 'list'; first: Promise<ClientListCheck | null> }
 
 function Two({ first, second }: { first: React.ReactNode; second: React.ReactNode }) {
   return (
@@ -118,6 +120,33 @@ function Funds({ client }: { client: ClientView }) {
   )
 }
 
+/** The client list as an Excel file. Loading shows first what each row would do. */
+function ListButtons({ isEmpty, maySet, onLoad }: { isEmpty: boolean; maySet: boolean; onLoad: () => void }) {
+  const canSave = useCanSave()
+  const saving = useSubmit()
+  const save = () =>
+    void saving.run(async () => {
+      try {
+        const file = await engine.saveClientList(isEmpty)
+        if (file) toastDone(`Saved ${file}`, 'It never holds a key.')
+      } catch (e) {
+        toastFailure('The list was not saved', e)
+      }
+    })
+  return (
+    <>
+      <AppButton size="small" busy={saving.busy} disabled={!canSave} onClick={save}>
+        {isEmpty ? 'Save an empty list' : 'Save list'}
+      </AppButton>
+      {maySet && (
+        <AppButton size="small" disabled={!canSave} onClick={onLoad}>
+          Load list
+        </AppButton>
+      )}
+    </>
+  )
+}
+
 function Clients({ clients, masters, maySet, onOpen }: { clients: ClientView[]; masters: MasterView[]; maySet: boolean; onOpen: (open: Open) => void }) {
   const canSave = useCanSave()
   const [text, setText] = useState('')
@@ -161,7 +190,12 @@ function Clients({ clients, masters, maySet, onOpen }: { clients: ClientView[]; 
     <TitledPanel
       title="Clients"
       about="Each client follows one master. 2x means twice that master, in whole lots. Only clients that are on will get trades."
-      end={clients.length > 0 && <SearchBox label="Find a client" value={text} onChange={setText} className="w-[200px]" />}
+      end={
+        <div className="flex flex-wrap items-center gap-1.5">
+          <ListButtons isEmpty={clients.length === 0} maySet={maySet} onLoad={() => onOpen({ dialog: 'list', first: engine.checkClientList() })} />
+          {clients.length > 0 && <SearchBox label="Find a client" value={text} onChange={setText} className="w-[200px]" />}
+        </div>
+      }
     >
       {byMaster(found, masters).map(({ master, clients: under }) => (
         <section key={master?.id ?? 'none'} aria-label={master ? `Clients of ${master.name}` : 'Clients without a master'}>
@@ -236,6 +270,7 @@ function NoticeBanner({ notice, may }: { notice: AccountsNotice; may: boolean })
 function All({ accounts, masters, may, maySet, isPressing, onOpen }: { accounts: AccountsView; masters: MasterView[]; may: boolean; maySet: boolean; isPressing: boolean; onOpen: (open: Open) => void }) {
   return (
     <>
+      <AfterRestore notices={accounts.notices} />
       {accounts.notices.map((notice) => (
         <NoticeBanner key={`${notice.about} ${notice.id}`} notice={notice} may={may} />
       ))}
@@ -288,6 +323,7 @@ export function AccountsPage() {
       {accounts && isSetUp && <All accounts={accounts} masters={masters} may={may} maySet={maySet} isPressing={all.busy} onOpen={setOpen} />}
       {open?.dialog === 'log_in' && <LogInDialog logIn={open.logIn} onClose={close} />}
       {accounts && open?.dialog === 'client' && <ClientDialog client={open.client} under={open.under} masters={masters} logIns={accounts.log_ins} onClose={close} />}
+      {open?.dialog === 'list' && <ClientListDialog first={open.first} onClose={close} />}
     </>
   )
 }

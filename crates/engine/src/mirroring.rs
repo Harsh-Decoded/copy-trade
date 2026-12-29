@@ -13,6 +13,7 @@ mod on_their_way;
 mod orders;
 mod problems_of;
 mod read;
+pub(crate) mod records;
 mod rules;
 mod start_check;
 mod state;
@@ -27,6 +28,7 @@ use domain::ist::ist_day;
 use domain::mirroring::MirrorRules;
 use domain::rights::Permission;
 use domain::trading_days::TradingDays;
+use jiff::civil::Date;
 use sqlx::{Postgres, Transaction};
 use tokio::sync::{Mutex, Notify, watch};
 use tokio::task::JoinHandle;
@@ -225,17 +227,43 @@ impl Mirroring {
     }
 
     /// Keeps the last price of everything that is held: the next day counts from it, and the results use it while there
-    /// is no newer one.
-    async fn note_prices(&self) {
+    /// is no newer one. The answer says whether everything that is held has a live price.
+    async fn note_prices(&self) -> bool {
         let shared = &*self.shared;
         let listed = shared.market_data.contracts(ist_day(shared.commands.clock.now())).await;
-        let Some(listed) = listed else { return };
-        for (place, position) in &mut shared.state.lock().await.positions {
-            let last = listed.find(&place.contract).and_then(|one| shared.market_data.price(one).quote.last);
-            if last.is_some() && position.is_held() {
-                position.last = last;
-            }
+        let mut state = shared.state.lock().await;
+        let mut has_all = true;
+        for (place, position) in state.positions.iter_mut().filter(|(_, position)| position.is_held()) {
+            let one = listed.as_ref().and_then(|listed| listed.find(&place.contract));
+            let known = one.map(|one| shared.market_data.price(one)).unwrap_or_default();
+            position.last = known.quote.last.or(position.last);
+            // The price of a connection that has ended is still the last one known, but it is not one of now.
+            has_all &= known.is_live;
         }
+        has_all
+    }
+
+    /// Writes the last prices beside the positions, so that a report or a download counts with those of now. The answer
+    /// is false when something that is held has no live price; then the last one that was known stays.
+    pub(crate) async fn save_prices(&self) -> Result<bool, sqlx::Error> {
+        let has_all = self.note_prices().await;
+        let state = self.shared.state.lock().await;
+        let mode = state.run.mode;
+        let prices: Vec<_> =
+            state.last_prices().into_iter().map(|(contract, price)| (contract.clone(), price)).collect();
+        // New trades do not wait for these rows.
+        drop(state);
+        let mut tx = self.commands().pool.begin().await?;
+        for (contract, price) in &prices {
+            store::save_last_price(&mut tx, mode, contract, *price).await?;
+        }
+        tx.commit().await?;
+        Ok(has_all)
+    }
+
+    /// The Indian day whose results are counted now.
+    pub(crate) async fn day(&self) -> Date {
+        self.shared.state.lock().await.run.day
     }
 
     /// The app ends: a person starts mirroring again (rule 5).
@@ -276,11 +304,16 @@ impl Mirroring {
         Door { mode, run, is_killed: killed.is_some(), day, followed: state.followed }
     }
 
-    /// A backup may take the place of the records only while nothing is mirrored and no order is on its way.
-    #[expect(dead_code, reason = "the restore of part 9 asks it")]
-    pub(crate) async fn may_restore(&self) -> bool {
+    /// Why a backup cannot be restored now, in words for the person: the restore takes away everything the app counts,
+    /// so nothing may be on its way to a client.
+    pub(crate) async fn keeps_from_restoring(&self) -> Option<&'static str> {
         let state = self.shared.state.lock().await;
-        state.run.run == Run::Stopped && state.on_their_way.is_empty()
+        if state.run.run != Run::Stopped {
+            return Some(
+                "Stop mirroring on the Dashboard first. A backup is restored only while mirroring is stopped.",
+            );
+        }
+        (!state.on_their_way.is_empty()).then_some("An order is still on its way. Try again when it is done.")
     }
 
     /// The saved rules, the same for every client.
@@ -293,8 +326,12 @@ impl Mirroring {
     /// What a start would find now (rule 2).
     pub async fn start_check(&self, session: SessionId) -> Result<StartCheck, Problem> {
         self.commands().access.allow(session, Permission::SeePages)?;
+        Ok(self.check_before_start().await)
+    }
+
+    pub(crate) async fn check_before_start(&self) -> StartCheck {
         let mode = self.door().await.mode;
-        Ok(start_check::look(&self.shared, mode).await)
+        start_check::look(&self.shared, mode).await
     }
 
     /// Starts after the same check. Nothing older than this moment is mirrored (rule 3).

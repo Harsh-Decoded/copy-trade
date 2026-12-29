@@ -7,7 +7,9 @@ import { AppButton } from '@/components/app/button'
 import { Banner, Refusal } from '@/components/app/note'
 import { Rupees } from '@/components/app/numbers'
 import { Loading, PageHead, Panel } from '@/components/app/page'
+import { DownloadButton } from '@/components/downloads/DownloadButton'
 import { useSubmit } from '@/hooks/use-submit'
+import { useToday } from '@/hooks/use-today'
 import { correctionCalls, positionsQuery, type Ask, type ClientPositions, type MasterDifference, type PositionRow, type PositionsView } from '@/lib/engine/corrections'
 import { useCanSave, useMe } from '@/lib/engine/live'
 import { count, fmtClock } from '@/lib/format'
@@ -85,6 +87,7 @@ function Empty({ view }: { view: PositionsView }) {
 
 export function PositionsPage() {
   const me = useMe()
+  const today = useToday()
   const canSave = useCanSave()
   const [master, setMaster] = useState<number | null>(null)
   const { data: view, error, isPending, refetch } = useQuery(positionsQuery(master))
@@ -119,6 +122,7 @@ export function PositionsPage() {
             Close all positions
           </AppButton>
         )}
+        {!isEmpty && <DownloadButton ticked={['positions']} day={today} />}
       </PageHead>
       {view && view.masters.length > 1 && <Picker label="Master" value={masterId} onChange={setMaster} choices={view.masters} />}
       {view && <NotRead clients={view.clients} />}

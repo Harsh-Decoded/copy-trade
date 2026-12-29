@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
 import { AppButton } from '@/components/app/button'
 import { TextField, USER_ID_HINT } from '@/components/app/fields'
 import { isTwice, NewPasswordFields, NO_PASSWORD } from '@/components/app/new-password'
@@ -8,22 +9,25 @@ import { engine } from '@/lib/engine/api'
 import { useCanSave } from '@/lib/engine/live'
 import { EntryPage } from './EntryPage'
 
-export function FirstAdminPage() {
+export function FirstAdminPage({ onRestore }: { onRestore: () => void }) {
   const [userId, setUserId] = useState('')
   const [name, setName] = useState('')
   const [password, setPassword] = useState(NO_PASSWORD)
   const { busy, refusal, fields, run } = useSubmit()
+  const navigate = useNavigate()
   const canSave = useCanSave()
   const ready = canSave && userId !== '' && name.trim() !== '' && isTwice(password)
 
-  const create = () => {
-    if (ready) void run(() => engine.createFirstAdmin({ user_id: userId, name, password: password.password }))
+  const create = async () => {
+    if (!ready || !(await run(() => engine.createFirstAdmin({ user_id: userId, name, password: password.password })))) return
+    // Nothing is set up yet, so the first page is not an empty Dashboard.
+    void navigate({ to: '/guide', replace: true })
   }
   return (
     <EntryPage
       title="Create the first admin"
       about="This is asked once, on the main PC. The admin then adds the other users."
-      onSubmit={create}
+      onSubmit={() => void create()}
     >
       <Refusal error={refusal} title="The admin was not created" />
       <TextField label="User ID" value={userId} onChange={setUserId} hint={USER_ID_HINT} error={fields.user_id} autoFocus />
@@ -32,6 +36,13 @@ export function FirstAdminPage() {
       <AppButton type="submit" kind="primary" size="form" busy={busy} disabled={!ready}>
         Create admin and log in
       </AppButton>
+      <div className="flex items-center gap-2.5 text-muted-foreground before:flex-1 before:border-t after:flex-1 after:border-t">or</div>
+      <div className="grid gap-1.5">
+        <AppButton size="form" disabled={busy} onClick={onRestore}>
+          Restore from a backup
+        </AppButton>
+        <p className="text-2xs text-muted-foreground">If the app ran on another PC before, or this PC was set up again.</p>
+      </div>
     </EntryPage>
   )
 }

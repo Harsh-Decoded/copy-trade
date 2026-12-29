@@ -379,3 +379,27 @@ async fn rights_daily_work_connects_and_only_everything_changes_market_data() {
     }
     desk.end().await;
 }
+
+/// After a restore the row can be of another day than the key: the key of one user, or for one server, is never sent
+/// for another one.
+#[tokio::test]
+async fn rule_4_a_key_is_used_only_for_its_own_user_and_server() {
+    let mut desk = Desk::connected().await;
+    let moved = FakeXts::start(contracts_of(date(2026, 12, 28))).await.unwrap();
+    let version = Some(desk.view().await.feed.unwrap().version);
+    let draft = FeedDraft { key: String::new(), secret: String::new(), version, ..draft(&moved) };
+    let test = worked(desk.feed().test(desk.asha, &draft).await.unwrap());
+    desk.feed().save(desk.asha, &draft, test).await.unwrap();
+    desk.restart().await;
+    desk.until("connected to the new server", |view| feed_state(view) == "Connected").await;
+
+    let before = desk.xts.stats().prices_log_ins;
+    let back = sqlx::AssertSqlSafe(format!("UPDATE market_data_log_in SET server = '{}'", desk.xts.address()));
+    sqlx::raw_sql(back).execute(&mut desk.app.connection().await).await.unwrap();
+    desk.restart().await;
+    let view = desk.until("refused", |view| view.notice.is_some()).await;
+    let Some(FeedNotice::KeyRefused { words }) = &view.notice else { panic!("{view:?}") };
+    assert_eq!(words, "The key is not in the key store of this PC. Type it again under Change.");
+    assert_eq!(desk.xts.stats().prices_log_ins, before, "the key of the other server is never sent");
+    desk.end().await;
+}

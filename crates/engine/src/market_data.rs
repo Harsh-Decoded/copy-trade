@@ -38,8 +38,9 @@ use crate::command::{Commands, Fields, same_version, wrong_field};
 use crate::events::EngineEvent;
 use crate::masters::Masters;
 use crate::platform::config::Secret;
-use crate::platform::keystore::KeyStore;
+use crate::platform::keystore::{KeyStore, KeyStoreError};
 use crate::problem::Problem;
+use crate::support::hidden::{Hidden, StandIn};
 
 /// What the tasks and the commands share.
 #[derive(Debug)]
@@ -156,6 +157,27 @@ impl MarketData {
 
     // --- What the pages show -------------------------------------------------------------------------------------
 
+    /// The user, server and keys that must not leave this PC (part 9, rule 41).
+    pub(crate) async fn tell_hidden(&self, hidden: &mut Hidden) -> Result<(), KeyStoreError> {
+        {
+            let state = self.shared.state.lock().await;
+            if let Some(feed) = &state.saved {
+                hidden.code(&feed.user_id, StandIn::MarketDataUser);
+                hidden.server(&feed.server.to_string());
+            }
+            if let Some(open) = &state.open {
+                hidden.secret(&open.login.token);
+            }
+            for test in state.tests.values() {
+                hidden.secret(&test.keys.key);
+                hidden.secret(&test.keys.secret);
+                hidden.secret(&test.login.token);
+                hidden.server(&test.server.to_string());
+            }
+        }
+        keys::hide_keys(&self.shared.keys, KEYS_ENTRY, hidden).await
+    }
+
     pub async fn overview(&self, session: SessionId) -> Result<MarketDataView, Problem> {
         self.commands().access.allow(session, Permission::SeePages)?;
         Ok(self.view().await)
@@ -227,17 +249,22 @@ impl MarketData {
             Err(e) => Err(e),
         };
         let (now, trace_id) = (self.commands().clock.now(), Uuid::new_v4());
-        let tested = |details| Action::done(now, (&person).into(), ActionCode::MarketDataTested, details, trace_id);
+        let tested = |details, user_id: Option<&str>| {
+            let typed = serde_json::json!({ "server": server.to_string(), "user_id": user_id });
+            let action = Action::done(now, (&person).into(), ActionCode::MarketDataTested, details, trace_id);
+            action.values(None, Some(typed))
+        };
         let login = match answer {
             Ok(login) => login,
             Err(e) => {
                 let words = refusal_words(&e);
                 let reason = if e.is_for_good() { "refused_by_broker" } else { "no_answer" };
-                self.commands().save_alone(&tested(words.clone()).refused(reason)).await?;
+                self.commands().save_alone(&tested(words.clone(), None).refused(reason)).await?;
                 return Ok(if e.is_for_good() { FeedTest::Refused { words } } else { FeedTest::NoAnswer { words } });
             }
         };
-        if let Err(problem) = self.commands().save_alone(&tested(format!("User {}", login.user_id))).await {
+        let action = tested(format!("User {}", login.user_id), Some(login.user_id.as_str()));
+        if let Err(problem) = self.commands().save_alone(&action).await {
             close_session(&self.shared, &server, &login.token).await;
             return Err(problem);
         }
@@ -285,7 +312,8 @@ impl MarketData {
         let mut tx = self.commands().pool.begin().await.map_err(database)?;
         store::save_feed(&mut tx, &saved, &person.user_id, now).await.map_err(database)?;
         actions::save(&mut tx, &action).await.map_err(database)?;
-        keys::save_with_commit(&self.shared.keys, KEYS_ENTRY, is_new_key.then_some(&keys), tx)
+        // Also when only the server changed: the key store says for which server the key is.
+        keys::save_with_commit(&self.shared.keys, KEYS_ENTRY, Some((&keys, saved.owner())), tx)
             .await
             .map_err(|e| e.into_problem(self.commands()))?;
         state.tests.remove(&test);
@@ -304,7 +332,8 @@ impl MarketData {
     }
 
     async fn saved_keys(&self) -> Result<Option<Keys>, Problem> {
-        keys::load_keys(&self.shared.keys, KEYS_ENTRY).await.map_err(|e| key_store_problem(&e))
+        let Some(owner) = self.shared.state.lock().await.saved.as_ref().map(SavedFeed::owner) else { return Ok(None) };
+        keys::load_keys(&self.shared.keys, KEYS_ENTRY, &owner).await.map_err(|e| key_store_problem(&e))
     }
 
     /// The typed server and key, or the saved key when none was typed.

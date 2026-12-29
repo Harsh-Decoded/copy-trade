@@ -5,10 +5,7 @@ ID | WHAT | IMPACT | WORKAROUND | OWNER
 K-1 | Part 1 has not run on a real Windows PC. The setup was tried under Wine (install, refuse while running, update under
       a new name, uninstall), the app itself only on Linux. | faults in the window, tray, key store or own database on
       Windows are still possible | the smoke test on GitHub, then Smit's own PC | agent, then Smit
-K-2 | No backup of the database before part 9 | a broken disk loses users and records | copy the data folder while the
-      app is not running | part 9
 K-3 | The setup is not signed | Windows warns once | More info, then Run anyway | decision 0017
-K-4 | Nothing is deleted from the logs and records before part 9 | they grow slowly | none needed | part 9
 K-5 | Log ins are for this PC only. Whoever can use the Windows account can reset an admin password; it is recorded. |
       the Windows account is the outer door | a Windows password on the main PC | accepted with the part 1 brief
 K-6 | Fixed lots: a master order counts once per side for all clients together, in the Python program once per client. When
@@ -59,3 +56,17 @@ K-81 | Masters read through one dealer key share one reading a second, the most 
 K-82 | An account master is as fast as the broker's list: a trade is seen up to a second later than with trade files (0.2 s) | clients follow
       a little later | the trade files | the XTS trade messages, once a real day shows that it matters
 K-83 | "Compare with the files" and the advice to use the files look at today's files only | an earlier day cannot be compared | none needed
+K-90 | Backup, restore, start with Windows and the problem file were tried on Linux only, with the PostgreSQL programs of Linux | on
+     Windows a program or a folder can behave differently | the smoke test on GitHub, then one real restore on another PC | agent, then
+     Smit
+K-91 | Keys of log ins that a restore took away stay in the key store of Windows, unused | none; nothing reads them | remove them in the
+     Credential Manager of Windows | accepted
+K-92 | A backup is made once a day | after a broken disk the records since the last backup are gone; what clients hold is known by the
+     broker | Back up now before something big | decision 0093
+K-94 | Report files in a folder that was chosen earlier are not deleted after a year | that folder keeps growing by one small file a day |
+     delete them by hand | accepted (decision 0095)
+K-95 | LIVE orders after the last backup are not in a restored app | the report of that day misses them, and the app cannot know what they
+     closed: the real positions of the backup wait for a person | Positions compares them with the broker; the trades stand in the
+     broker's trade book | accepted (decision 0094)
+K-93 | The PC of the second folder has to be on after the report | the page and the Dashboard say it in yellow; the app tries again
+     every hour | a PC that stays on | Smit

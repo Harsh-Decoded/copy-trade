@@ -100,7 +100,8 @@ impl Master {
         let Looked { first, log_in, now, .. } = &looked;
         let read = look::account_read(&checked.account, log_in, *now, first, files);
         let details = self.saved().await.says(&look::in_words(&read));
-        let action = Action::done(*now, person.into(), ActionCode::MasterAccountTested, details, Uuid::new_v4());
+        let action = Action::done(*now, person.into(), ActionCode::MasterAccountTested, details, Uuid::new_v4())
+            .values(None, Some(serde_json::json!({ "account": read.account })));
         self.commands.save_alone(&action).await?;
         Ok(read)
     }

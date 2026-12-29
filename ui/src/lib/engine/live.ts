@@ -99,6 +99,9 @@ function onEvent(event: EngineEvent) {
     case 'alert':
       // The message of Windows brings its own sound.
       if (event.plays_sound && !event.shows_message) playAlert()
+      return
+    case 'daily_changed':
+      void queries.invalidateQueries({ queryKey: ['daily'] })
   }
 }
 

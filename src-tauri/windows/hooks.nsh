@@ -5,7 +5,7 @@
 ; this copy's pg_ctl and data folder only; another PostgreSQL is never touched. Before installing, also make sure that
 ; Microsoft's Visual C++ runtime, which PostgreSQL needs, is there: if not, download Microsoft's own installer and run
 ; it (Windows asks for permission). After installing: the Start menu entry that resets an admin password, and no
-; shortcuts under an earlier name of the app. The data folder is never deleted, also not by the uninstaller.
+; shortcuts under an earlier name of the app. Removing the app also ends its start with Windows. The data folder is never deleted, also not by the uninstaller.
 
 !include LogicLib.nsh
 
@@ -116,5 +116,7 @@ Var AppHadDesktopShortcut
   ${If} $UpdateMode <> 1
     !insertmacro APP_RESET_SHORTCUT "${PRODUCTNAME}" $R0
     Delete "$R0"
+    ; The start with Windows, which the app keeps under its neutral name. An update leaves it as it is.
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_DATA_FOLDER}"
   ${EndIf}
 !macroend

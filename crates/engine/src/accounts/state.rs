@@ -13,7 +13,8 @@ use rustls::ClientConfig;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
-use super::keys::Keys;
+use super::keys::{Keys, Owner};
+use super::list::CheckedList;
 use crate::brokers::xts::interactive::{ApiAddress, ApiSession, InteractiveClient, InteractiveLogin, KeyKind};
 use crate::brokers::xts::rest::XtsError;
 use crate::brokers::{ApiVersion, ServerAddress};
@@ -41,6 +42,11 @@ impl SavedLogIn {
     /// Such as "Office dealer (DEALTEST)".
     pub fn words(&self) -> String {
         format!("{} ({})", self.name, self.user_id)
+    }
+
+    /// Whose key and session the key store must hold for it.
+    pub fn owner(&self) -> Owner {
+        Owner::new(&self.server, &self.user_id)
     }
 
     /// The client that a call names; a client's own key names none.
@@ -195,6 +201,10 @@ pub(super) struct State {
     pub tests: HashMap<Uuid, TestedLogIn>,
     /// Accounts whose test worked, with the log in they were tested on and the funds that were read (rule 12).
     pub tested_accounts: HashMap<(i64, String), Option<Funds>>,
+    /// The client list that was checked last and has no fault. Only this one can be saved.
+    pub checked_list: Option<CheckedList>,
+    /// The check of a client list that runs now. Another one, or closing the window, takes its place and stops it.
+    pub checking_list: Option<Uuid>,
     pub latest: Option<Latest>,
 }
 

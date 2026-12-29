@@ -24,6 +24,37 @@ use crate::market_data::KnownPrice;
 use crate::master::Master;
 use crate::master::handover::{Handover, NewTrade, NewTrades, as_step};
 
+/// An entry over the brake on opening orders.
+pub(super) const WAITS_FOR_ROOM: &str = "Waits: too many opening orders in one minute";
+
+const JOINED_LATER: &str = "The master already held it when this client joined";
+const HELD_NOTHING: &str = "Held nothing";
+const SAME_SIZE: &str = "Its size does not change";
+const ONLY_HELD_SHARES: &str = "Delivery: only shares that it holds can be sold";
+const LARGEST_POSITION: &str = "At its largest position";
+const LESS_THAN_A_LOT: &str = "Less than one lot";
+const FIXED_LOTS: &str = "Already holds its fixed lots";
+const LESS_THAN_A_LOT_MORE: &str = "Less than one lot more";
+
+/// Whether a client got no order because of its own settings or position. Then nothing went wrong, and the report of
+/// the day has nothing to tell.
+pub(super) fn is_as_it_should_be(words: &str) -> bool {
+    [
+        JOINED_LATER,
+        HELD_NOTHING,
+        SAME_SIZE,
+        ONLY_HELD_SHARES,
+        LARGEST_POSITION,
+        LESS_THAN_A_LOT,
+        FIXED_LOTS,
+        LESS_THAN_A_LOT_MORE,
+    ]
+    .contains(&words)
+        || [WhyNot::SwitchedOff, WhyNot::ProductNotMirrored, WhyNot::SegmentNotMirrored]
+            .iter()
+            .any(|why| why.to_string() == words)
+}
+
 /// What everything in one reading looks at.
 pub(super) struct Round<'r> {
     pub shared: &'r Shared,
@@ -251,8 +282,7 @@ impl Follow<'_, '_> {
             let mut position =
                 Position::new(ClientPosition::new_to(&change.steps), client.settings.product_for(change.product));
             if position.rules.is_waiting {
-                position.waits =
-                    Some(Waits::new(WaitsWhy::JoinedLater, "The master already held it when this client joined"));
+                position.waits = Some(Waits::new(WaitsWhy::JoinedLater, JOINED_LATER));
             }
             position
         });
@@ -381,7 +411,7 @@ impl Follow<'_, '_> {
             _ => {}
         }
         if held_back > 0 {
-            return Some("Waits: too many opening orders in one minute".to_owned());
+            return Some(WAITS_FOR_ROOM.to_owned());
         }
         if !followed.orders.orders().is_empty() || followed.position.is_waiting {
             return None;
@@ -390,17 +420,17 @@ impl Follow<'_, '_> {
         let is_long_only = change.product == Product::Cnc || settings.other_product == Some(Product::Cnc);
         let target = followed.position.target;
         let words = if after == 0 || change.steps.iter().all(MasterStep::reduces) {
-            if before.held == 0 { "Held nothing" } else { "Its size does not change" }
+            if before.held == 0 { HELD_NOTHING } else { SAME_SIZE }
         } else if is_long_only && after < 0 {
-            "Delivery: only shares that it holds can be sold"
+            ONLY_HELD_SHARES
         } else if target != 0 && settings.largest_position.is_some() && target == before.target {
-            "At its largest position"
+            LARGEST_POSITION
         } else if target == 0 {
-            "Less than one lot"
+            LESS_THAN_A_LOT
         } else if matches!(settings.size, Size::FixedLots(_)) {
-            "Already holds its fixed lots"
+            FIXED_LOTS
         } else {
-            "Less than one lot more"
+            LESS_THAN_A_LOT_MORE
         };
         Some(words.to_owned())
     }

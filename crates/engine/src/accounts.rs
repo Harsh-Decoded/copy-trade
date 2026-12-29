@@ -5,6 +5,8 @@
 pub(crate) mod for_master;
 pub mod forms;
 pub(crate) mod keys;
+pub mod list;
+mod list_file;
 pub(crate) mod ordering;
 pub(crate) mod reading;
 pub(crate) mod sessions;
@@ -41,6 +43,7 @@ use crate::events::EngineEvent;
 use crate::platform::config::Secret;
 use crate::platform::keystore::{KeyStore, KeyStoreError};
 use crate::problem::Problem;
+use crate::support::hidden::{Hidden, StandIn};
 use crate::{master, mirroring};
 
 /// What the task and the commands share.
@@ -147,12 +150,29 @@ fn visible_log_in(saved: &SavedLogIn) -> serde_json::Value {
     })
 }
 
-fn visible_client(client: &SavedClient, log_in: &str) -> serde_json::Value {
+/// The names of the log ins and masters, by their numbers.
+struct Names {
+    log_ins: BTreeMap<i64, String>,
+    masters: BTreeMap<i64, String>,
+}
+
+impl Names {
+    fn log_in(&self, id: i64) -> &str {
+        self.log_ins.get(&id).map_or("", String::as_str)
+    }
+
+    fn master(&self, id: Option<i64>) -> Option<&str> {
+        self.masters.get(&id?).map(String::as_str)
+    }
+}
+
+fn visible_client(client: &SavedClient, names: &Names) -> serde_json::Value {
     let settings = &client.settings;
     serde_json::json!({
         "name": client.name,
         "account": client.account.to_string(),
-        "log_in": log_in,
+        "log_in": names.log_in(client.log_in_id),
+        "master": names.master(client.master_id),
         "mirror": if settings.is_on { "on" } else { "off" },
         "size": size_words(settings.size),
         "rounding": match settings.rounding {
@@ -174,7 +194,7 @@ impl Accounts {
         let mut state = State::default();
         for saved in store::log_ins(&commands.pool).await? {
             let id = saved.id;
-            let kept = keys::load_session(&keys, id, &saved.server).await;
+            let kept = keys::load_session(&keys, &saved).await;
             let mut log_in = LogIn::new(saved, &tls).map_err(|e| sqlx::Error::Configuration(e.into()))?;
             match kept {
                 // Rule 5: the session is checked with the first read of the funds.
@@ -218,6 +238,42 @@ impl Accounts {
             account: client.account.clone(),
         };
         state.clients.values().map(named).collect()
+    }
+
+    /// The names, codes, servers and keys that must not leave this PC (part 9, rule 41).
+    pub(crate) async fn tell_hidden(&self, hidden: &mut Hidden) -> Result<(), KeyStoreError> {
+        let log_ins: Vec<SavedLogIn> = {
+            let state = self.shared.state.lock().await;
+            for client in state.clients.values() {
+                hidden.name(&client.name, StandIn::Client(client.id));
+                if let Some(code) = client.account.code() {
+                    hidden.code(code, StandIn::Client(client.id));
+                }
+            }
+            for open in state.log_ins.values().filter_map(|log_in| log_in.open.as_ref()) {
+                hidden.secret(&open.session.token);
+                hidden.server(&open.session.api.to_string());
+            }
+            for test in state.tests.values() {
+                hidden.secret(&test.keys.key);
+                hidden.secret(&test.keys.secret);
+                hidden.secret(&test.login.token);
+                hidden.server(&test.server.to_string());
+                hidden.server(&test.api.to_string());
+            }
+            state.log_ins.values().map(|log_in| log_in.saved.clone()).collect()
+        };
+        for log_in in &log_ins {
+            hidden.name(&log_in.name, StandIn::LogIn(log_in.id));
+            hidden.code(&log_in.user_id, StandIn::LogIn(log_in.id));
+            hidden.server(&log_in.server.to_string());
+            keys::hide_log_in(&self.shared.keys, log_in.id, hidden).await?;
+        }
+        // Last, so that a code of a client here stands for that client.
+        for code in log_ins.iter().flat_map(|log_in| &log_in.client_codes) {
+            hidden.other_code(code);
+        }
+        Ok(())
     }
 
     pub async fn overview(&self, session: SessionId) -> Result<AccountsView, Problem> {
@@ -280,12 +336,17 @@ impl Accounts {
         };
         let opened = sessions::open(&broker, checked.api_version.as_ref(), &keys).await;
         let (now, trace_id) = (self.commands().clock.now(), Uuid::new_v4());
-        let tested = |details| Action::done(now, (&person).into(), ActionCode::XtsLogInTested, details, trace_id);
+        // The record names what was typed also when it is never saved: a problem file must hide that too.
+        let typed = |user_id: Option<&str>| serde_json::json!({ "name": checked.name, "server": checked.server.to_string(), "user_id": user_id });
+        let tested = |details, user_id| {
+            let action = Action::done(now, (&person).into(), ActionCode::XtsLogInTested, details, trace_id);
+            action.values(None, Some(typed(user_id)))
+        };
         let (login, api) = match opened {
             Ok(opened) => opened,
             Err(NotOpened { is_refused, words }) => {
                 let reason = if is_refused { "refused_by_broker" } else { "no_answer" };
-                self.commands().save_alone(&tested(format!("{}: {words}", checked.name)).refused(reason)).await?;
+                self.commands().save_alone(&tested(format!("{}: {words}", checked.name), None).refused(reason)).await?;
                 return Ok(if is_refused { LogInTest::Refused { words } } else { LogInTest::NoAnswer { words } });
             }
         };
@@ -293,7 +354,8 @@ impl Accounts {
             KeyKind::Dealer => format!("dealer log in {}", login.user_id),
             KeyKind::Investor => format!("log in {} of one client", login.user_id),
         };
-        let recorded = self.commands().save_alone(&tested(format!("{}: {kind}", checked.name))).await;
+        let action = tested(format!("{}: {kind}", checked.name), Some(login.user_id.as_str()));
+        let recorded = self.commands().save_alone(&action).await;
         let test = TestedLogIn {
             server: checked.server,
             api_version: checked.api_version,
@@ -341,8 +403,8 @@ impl Accounts {
         }
         drop(state);
         if is_same_server {
-            keys::keep_session(&self.shared.keys, id, &session, at).await;
             let saved = sessions::with_answer(saved, &test.login);
+            keys::keep_session(&self.shared.keys, &saved, &session, at).await;
             let written = async { store::save_answer(&mut *self.commands().pool.acquire().await?, &saved).await };
             if let Err(e) = written.await {
                 tracing::warn!(event = "xts.answer_not_saved", log_in_id = id, error = %e, "The answer of a test could not be saved");
@@ -423,7 +485,8 @@ impl Accounts {
         }
         let action = Action::done(now, (&person).into(), code, saved.words(), trace_id)
             .values(before.as_ref().map(visible_log_in), Some(after));
-        saved.id = self.write_log_in(&saved, is_new_key.then_some(&keys), &person, &action).await?;
+        // Also when only the server changed: the key store says for which server a key is.
+        saved.id = self.write_log_in(&saved, tested.is_some().then_some(&keys), &person, &action).await?;
         let id = saved.id;
         let mut log_in = match state.log_ins.remove(&id) {
             Some(log_in) if log_in.saved.server == saved.server => LogIn { saved, ..log_in },
@@ -436,16 +499,20 @@ impl Accounts {
             log_in.opened(tested.session(), tested.at);
         }
         let broker = log_in.broker.clone();
-        let open = log_in.open.clone();
+        let (saved, open) = (log_in.saved.clone(), log_in.open.clone());
         state.log_ins.insert(id, log_in);
         if let Some(test) = test {
             state.tests.remove(&test);
+        }
+        if tested.is_some() {
+            // Another key, or another server: what was asked before says nothing about it.
+            state.tested_accounts.retain(|(log_in, _), _| *log_in != id);
         }
         drop(state);
         if tested.is_some()
             && let Some(open) = open
         {
-            keys::keep_session(&self.shared.keys, id, &open.session, open.since).await;
+            keys::keep_session(&self.shared.keys, &saved, &open.session, open.since).await;
         }
         self.saved();
         if let Some(replaced) = replaced
@@ -461,7 +528,7 @@ impl Accounts {
     async fn write_log_in(
         &self,
         saved: &SavedLogIn,
-        new_keys: Option<&Keys>,
+        keys: Option<&Keys>,
         person: &Person,
         action: &Action,
     ) -> Result<i64, Problem> {
@@ -474,7 +541,8 @@ impl Accounts {
             saved.id
         };
         actions::save(&mut tx, action).await.map_err(database)?;
-        keys::save_with_commit(&self.shared.keys, &keys::keys_entry(id), new_keys, tx)
+        let new = keys.map(|keys| (keys, saved.owner()));
+        keys::save_with_commit(&self.shared.keys, &keys::keys_entry(id), new, tx)
             .await
             .map_err(|e| e.into_problem(self.commands()))?;
         Ok(id)
@@ -526,7 +594,10 @@ impl Accounts {
     }
 
     async fn saved_keys(&self, id: i64) -> Result<Option<Keys>, Problem> {
-        keys::load_keys(&self.shared.keys, &keys::keys_entry(id)).await.map_err(|e| key_store_problem(&e))
+        let Some(owner) = self.shared.state.lock().await.log_ins.get(&id).map(|log_in| log_in.saved.owner()) else {
+            return Ok(None);
+        };
+        keys::load_keys(&self.shared.keys, &keys::keys_entry(id), &owner).await.map_err(|e| key_store_problem(&e))
     }
 
     /// The typed key, or the saved one when none was typed.
@@ -568,10 +639,14 @@ impl Accounts {
     /// Asks the broker whether the account belongs to the log in (rule 12). Sends no order.
     pub async fn test_client(&self, session: SessionId, draft: &ClientDraft) -> Result<ClientTest, Problem> {
         let person = self.commands().gate(session, Permission::ChangeSettings, ActionCode::ClientTested).await?;
-        let client = draft.check(false)?;
+        self.ask_broker(&person, &draft.check(false)?).await
+    }
+
+    /// The test itself, for the form of one client and for each new row of a client list.
+    async fn ask_broker(&self, person: &Person, client: &SavedClient) -> Result<ClientTest, Problem> {
         let (broker, open, saved) = {
             let state = self.shared.state.lock().await;
-            may_be_client(&state, &client)?;
+            may_be_client(&state, client)?;
             let log_in = state.log_ins.get(&client.log_in_id).ok_or_else(no_such_log_in)?;
             let Some(open) = log_in.open.clone() else {
                 let words = format!("“{}” is not logged in. Log it in first.", log_in.saved.name);
@@ -583,7 +658,10 @@ impl Accounts {
         let belongs = belongs(&saved, &client.account)?;
         let answer = broker.balance(&open.session, saved.named(&client.account)).await;
         let (now, trace_id) = (self.commands().clock.now(), Uuid::new_v4());
-        let tested = |details| Action::done(now, (&person).into(), ActionCode::ClientTested, details, trace_id);
+        let tested = |details| {
+            let typed = serde_json::json!({ "name": client.name, "account": client.account.to_string() });
+            Action::done(now, person.into(), ActionCode::ClientTested, details, trace_id).values(None, Some(typed))
+        };
         let result = match &answer {
             Ok(available) => Ok(Some(Funds { available: *available, at: now })),
             // The code is in the broker's list, so the account belongs to the log in even without its funds.
@@ -605,7 +683,10 @@ impl Accounts {
         };
         self.commands().save_alone(&tested(format!("{} belongs to {}", client.words(), saved.words()))).await?;
         let mut state = self.shared.state.lock().await;
-        state.tested_accounts.insert((client.log_in_id, client.account.to_string()), funds);
+        // Another key may have taken the place of the one that was asked.
+        if state.log_ins.get(&client.log_in_id).is_some_and(|log_in| log_in.is_open(open.no)) {
+            state.tested_accounts.insert((client.log_in_id, client.account.to_string()), funds);
+        }
         Ok(ClientTest {
             account: client.account.to_string(),
             available: funds.map(|funds| format!("{:.2}", funds.available)),
@@ -625,7 +706,7 @@ impl Accounts {
         same_version(before.as_ref().map(|before| before.version), draft.version)?;
         let client = draft.check(before.as_ref().is_some_and(|before| before.settings.is_on))?;
         may_be_client(&state, &client)?;
-        let tested = state.tested_accounts.get(&(client.log_in_id, client.account.to_string())).copied();
+        let tested = tested(&state, &client);
         let is_same_account =
             before.as_ref().is_some_and(|b| b.account == client.account && b.log_in_id == client.log_in_id);
         if let Some(before) = &before
@@ -679,8 +760,9 @@ impl Accounts {
         same_version(Some(client.version), Some(version))?;
         self.holds_nothing(client).await?;
         let (now, code) = (self.commands().clock.now(), ActionCode::ClientDeleted);
+        let names = self.names(&mut *self.acquire().await?, &state).await?;
         let action = Action::done(now, (&person).into(), code, client.words(), Uuid::new_v4())
-            .values(Some(visible_client(client, &name_of(&state, client.log_in_id))), None);
+            .values(Some(visible_client(client, &names)), None);
         let written = async {
             let mut tx = self.commands().pool.begin().await?;
             store::delete_client(&mut tx, id).await?;
@@ -706,18 +788,17 @@ impl Accounts {
         details: String,
     ) -> Result<SavedClient, Problem> {
         let now = self.commands().clock.now();
-        let visible = |client: &SavedClient| visible_client(client, &name_of(state, client.log_in_id));
-        let action = Action::done(now, person.into(), code, details, Uuid::new_v4())
-            .values(before.as_ref().map(visible), Some(visible(&client)));
         let database = |e: sqlx::Error| self.commands().database_problem(&e);
         let mut tx = self.commands().pool.begin().await.map_err(database)?;
         store::lock_codes(&mut tx).await.map_err(database)?;
         self.not_the_master(&mut tx, &client.account).await?;
-        if let Some(id) = client.master_id
-            && !master::store::is_there(&mut *tx, id).await.map_err(database)?
-        {
+        let names = self.names(&mut tx, state).await?;
+        if client.master_id.is_some() && names.master(client.master_id).is_none() {
             return Err(wrong_field("master_id", "This master is not there any more. Choose another one."));
         }
+        let visible = |client: &SavedClient| visible_client(client, &names);
+        let action = Action::done(now, person.into(), code, details, Uuid::new_v4())
+            .values(before.as_ref().map(visible), Some(visible(&client)));
         client.id = store::save_client(&mut tx, &client, &person.user_id, now).await.map_err(database)?;
         actions::save(&mut tx, &action).await.map_err(database)?;
         tx.commit().await.map_err(database)?;
@@ -751,6 +832,14 @@ impl Accounts {
         Ok(())
     }
 
+    async fn names(&self, conn: &mut PgConnection, state: &State) -> Result<Names, Problem> {
+        let masters = master::store::masters(conn).await.map_err(|e| self.commands().database_problem(&e))?;
+        Ok(Names {
+            log_ins: state.log_ins.iter().map(|(id, log_in)| (*id, log_in.saved.name.clone())).collect(),
+            masters: masters.into_iter().map(|master| (master.id, master.name)).collect(),
+        })
+    }
+
     async fn acquire(&self) -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>, Problem> {
         self.commands().pool.acquire().await.map_err(|e| self.commands().database_problem(&e))
     }
@@ -764,8 +853,10 @@ impl Accounts {
     }
 }
 
-fn name_of(state: &State, log_in_id: i64) -> String {
-    state.log_ins.get(&log_in_id).map_or_else(String::new, |log_in| log_in.saved.name.clone())
+/// The funds that a test of this account found (None: they could not be read), as long as the log in still has it.
+fn tested(state: &State, client: &SavedClient) -> Option<Option<Funds>> {
+    belongs(&state.log_ins.get(&client.log_in_id)?.saved, &client.account).ok()?;
+    state.tested_accounts.get(&(client.log_in_id, client.account.to_string())).copied()
 }
 
 fn broker_problem(error: &XtsError) -> Problem {

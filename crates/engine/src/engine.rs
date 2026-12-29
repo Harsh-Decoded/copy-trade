@@ -1,6 +1,6 @@
 //! The running engine: the handle the desktop shell holds after a successful start.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,9 +17,13 @@ use crate::accounts::Accounts;
 use crate::actions::read::{ActionsPage, ActionsQuery};
 use crate::actions::{self, Action, ActionCode, Who};
 use crate::clock::Clock;
+use crate::command::Commands;
 use crate::corrections::Corrections;
+use crate::daily::Daily;
 use crate::dashboard::{self, DashboardView};
+use crate::downloads::Downloads;
 use crate::events::{EngineEvent, EventBus};
+use crate::guide::Guide;
 use crate::health::{DatabaseHealth, Health};
 use crate::market_data::MarketData;
 use crate::masters::Masters;
@@ -32,6 +36,8 @@ use crate::problem::Problem;
 use crate::problems::Problems;
 use crate::problems::watch::{self as problem_watch, Watched};
 use crate::risk::Risk;
+use crate::support::problem_file::{self, ProblemDraft, Sources};
+use crate::support::{self, VersionView};
 use crate::users::Users;
 
 /// How often sessions without use are looked for (rule 7: 12 hours, so a minute more or less does not matter).
@@ -73,6 +79,7 @@ struct Inner {
     problems: Problems,
     risk: Risk,
     corrections: Corrections,
+    daily: Daily,
     /// The app's own database (an installed copy), stopped last.
     own_database: Option<OwnDatabase>,
     running: Mutex<Option<Running>>,
@@ -109,6 +116,7 @@ pub(crate) struct Parts {
     pub problems: Problems,
     pub risk: Risk,
     pub corrections: Corrections,
+    pub daily: Daily,
     pub own_database: Option<OwnDatabase>,
     pub health_task: JoinHandle<()>,
     pub stop: watch::Sender<bool>,
@@ -128,6 +136,7 @@ impl Engine {
             market_data: parts.market_data.clone(),
         };
         service_tasks.push(problem_watch::spawn(watched, &parts.stop));
+        service_tasks.push(parts.daily.spawn(&parts.stop));
         let running = Running {
             health_task: parts.health_task,
             idle_task: end_idle_sessions(parts.access.clone(), parts.stop.subscribe()),
@@ -152,6 +161,7 @@ impl Engine {
                 problems: parts.problems,
                 risk: parts.risk,
                 corrections: parts.corrections,
+                daily: parts.daily,
                 own_database: parts.own_database,
                 running: Mutex::new(Some(running)),
             }),
@@ -212,6 +222,41 @@ impl Engine {
         &self.inner.corrections
     }
 
+    /// The end of the day, the backups and what else the app does by itself.
+    pub fn daily(&self) -> &Daily {
+        &self.inner.daily
+    }
+
+    /// What a new office still needs before it can start in TEST.
+    pub fn guide(&self) -> Guide {
+        let inner = &self.inner;
+        Guide {
+            commands: self.commands(),
+            masters: inner.masters.clone(),
+            accounts: inner.accounts.clone(),
+            market_data: inner.market_data.clone(),
+            mirroring: inner.mirroring.clone(),
+            daily: inner.daily.clone(),
+        }
+    }
+
+    /// Orders, master trades, positions and actions as an Excel file.
+    pub fn downloads(&self) -> Downloads {
+        let mirroring = self.inner.mirroring.clone();
+        Downloads { commands: self.commands(), mirroring, days: crate::calendar::trading_days() }
+    }
+
+    fn commands(&self) -> Commands {
+        let inner = &self.inner;
+        Commands {
+            pool: inner.pool.clone(),
+            clock: Arc::clone(&inner.clock),
+            bus: inner.bus.clone(),
+            access: inner.access.clone(),
+            wake_health: Arc::clone(&inner.wake_health),
+        }
+    }
+
     /// The person used the window, so the 12 hours of rule 7 start again.
     pub fn used(&self, session: SessionId) {
         self.inner.access.used(session);
@@ -220,6 +265,48 @@ impl Engine {
     pub fn about(&self, session: SessionId) -> Result<About, Problem> {
         self.inner.access.allow(session, Permission::OwnAccount)?;
         Ok(self.inner.about.clone())
+    }
+
+    /// The section Version of the Settings page. It works without the database too.
+    pub async fn version(&self, session: SessionId) -> Result<VersionView, Problem> {
+        let about = self.about(session)?;
+        let database = support::database_size(&self.inner.pool)
+            .await
+            .inspect_err(
+                |e| tracing::warn!(event = "version.no_size", error = %e, "Could not read the size of the database"),
+            )
+            .ok();
+        let free_disk = dashboard::free_disk(&about.data_folder);
+        Ok(VersionView { about, database, free_disk, changes: support::changes::versions() })
+    }
+
+    /// The name that the file window suggests for the problem file.
+    pub fn problem_file_name(&self) -> String {
+        problem_file::name(self.inner.clock.now())
+    }
+
+    /// One file with the logs and the state of the app, for the person who helps. It needs the database: without it the
+    /// app does not know every name that must be hidden.
+    pub async fn save_problem_file(
+        &self,
+        session: SessionId,
+        draft: &ProblemDraft,
+        path: &Path,
+    ) -> Result<(), Problem> {
+        let inner = &self.inner;
+        let sources = Sources {
+            commands: self.commands(),
+            about: &inner.about,
+            health: self.health(),
+            masters: &inner.masters,
+            accounts: &inner.accounts,
+            market_data: &inner.market_data,
+            daily: &inner.daily,
+            mirroring: &inner.mirroring,
+            problems: &inner.problems,
+            own_database: inner.own_database.as_ref(),
+        };
+        problem_file::save(sources, session, draft, path).await
     }
 
     /// Where the app log is; the shell opens it in Windows.

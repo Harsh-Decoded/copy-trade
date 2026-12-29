@@ -8,6 +8,7 @@ use jiff::Timestamp;
 use jiff::civil::Date;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::read::{self, OrderRow, ResultRow, StepRow, Steps, TradeRow};
@@ -172,20 +173,25 @@ pub struct ResultLine {
     pub mark: Mark,
     /// Filled, or missed; without a sign.
     pub units: i64,
+    /// The same as an Excel file has them: + bought, - sold.
+    #[serde(skip)]
+    pub(crate) signed_units: i64,
     /// Between the reading and the last fill.
     pub filled_after_ms: Option<i64>,
     pub words: Option<String>,
     #[serde(skip)]
-    outcome: Outcome,
+    pub(super) outcome: Outcome,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Outcome {
+pub(super) enum Outcome {
     Filled,
     Moving,
     Missed,
     LeftOpen,
     NoOrder,
+    /// The master closed it before the client had it, so nothing is missing.
+    NotNeeded,
     /// Cancelled, refused, unclear or not sent.
     Failed,
 }
@@ -275,17 +281,18 @@ fn result_line(row: &ResultRow, orders: &[OrderRow], read_at: Timestamp) -> Resu
     } else if filled != 0 {
         (order_mark("filled"), Outcome::Filled)
     } else if !orders.is_empty() {
-        // The master closed it before the client had it, so nothing is missing.
-        (Mark::new(Light::None, "Not needed"), Outcome::NoOrder)
+        (Mark::new(Light::None, "Not needed"), Outcome::NotNeeded)
     } else {
         (Mark::new(Light::None, "No order"), Outcome::NoOrder)
     };
+    let signed_units = if row.missed.is_some() { row.missed_units } else { filled };
     ResultLine {
         client_id: row.client_id,
         client: row.client.clone(),
         size: row.size.clone(),
         mark,
-        units: if row.missed.is_some() { row.missed_units.abs() } else { filled.abs() },
+        units: signed_units.abs(),
+        signed_units,
         filled_after_ms: ended.map(|ended| milliseconds(read_at, ended)),
         words: row.words.clone().or_else(|| failed.and_then(|failed| failed.words.clone())),
         outcome,
@@ -322,7 +329,7 @@ fn step_line(row: &StepRow, results: Vec<ResultLine>) -> StepLine {
         traded_at: row.traded_at,
         read_after_ms: milliseconds(row.traded_at, row.read_at),
         summary,
-        not_mirrored: of(Outcome::NoOrder),
+        not_mirrored: of(Outcome::NoOrder) + of(Outcome::NotNeeded),
         results,
     }
 }
@@ -426,25 +433,34 @@ fn run_view(state: &State, latest: Option<Latest>) -> RunView {
     }
 }
 
+/// Steps with what every client got from them.
+pub(super) async fn with_results(
+    pool: &PgPool,
+    asked: &Steps<'_>,
+) -> Result<Vec<(StepRow, Vec<ResultLine>)>, sqlx::Error> {
+    let rows = read::steps(pool, asked).await?;
+    let ids: Vec<i64> = rows.iter().map(|row| row.id).collect();
+    let orders = read::orders(pool, &ids).await?;
+    let mut results: HashMap<i64, Vec<ResultRow>> = HashMap::new();
+    for result in read::results(pool, &ids).await? {
+        results.entry(result.step_id).or_default().push(result);
+    }
+    let lines = rows.into_iter().map(|row| {
+        let results = results.remove(&row.id).unwrap_or_default();
+        let line = |result: &ResultRow| {
+            let orders = orders.get(&(row.id, result.client_id)).map_or(&[][..], Vec::as_slice);
+            result_line(result, orders, row.read_at)
+        };
+        let results = results.iter().map(line).collect();
+        (row, results)
+    });
+    Ok(lines.collect())
+}
+
 impl Shared {
     async fn lines(&self, asked: &Steps<'_>) -> Result<Vec<StepLine>, sqlx::Error> {
-        let pool = &self.commands.pool;
-        let rows = read::steps(pool, asked).await?;
-        let ids: Vec<i64> = rows.iter().map(|row| row.id).collect();
-        let orders = read::orders(pool, &ids).await?;
-        let mut results: HashMap<i64, Vec<ResultRow>> = HashMap::new();
-        for result in read::results(pool, &ids).await? {
-            results.entry(result.step_id).or_default().push(result);
-        }
-        let lines = rows.iter().map(|row| {
-            let results = results.remove(&row.id).unwrap_or_default();
-            let line = |result: &ResultRow| {
-                let orders = orders.get(&(row.id, result.client_id)).map_or(&[][..], Vec::as_slice);
-                result_line(result, orders, row.read_at)
-            };
-            step_line(row, results.iter().map(line).collect())
-        });
-        Ok(lines.collect())
+        let steps = with_results(&self.commands.pool, asked).await?;
+        Ok(steps.into_iter().map(|(row, results)| step_line(&row, results)).collect())
     }
 }
 

@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 domain.workspace = true
 argon2.workspace = true
+calamine.workspace = true
 dunce.workspace = true
 fs4.workspace = true
 futures-util.workspace = true
@@ -19,6 +20,7 @@ keyring-core.workspace = true
 rand.workspace = true
 reqwest.workspace = true
 rust_decimal.workspace = true
+rust_xlsxwriter.workspace = true
 rustls.workspace = true
 rustls-platform-verifier.workspace = true
 serde.workspace = true
@@ -34,6 +36,7 @@ tracing-appender.workspace = true
 tracing-subscriber.workspace = true
 url.workspace = true
 uuid.workspace = true
+zip.workspace = true
 
 # Windows Credential Manager keeps the passwords of the app's own database.
 [target.'cfg(windows)'.dependencies]

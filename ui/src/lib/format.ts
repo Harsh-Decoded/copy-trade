@@ -110,6 +110,20 @@ export function signedRupees(exact: string): string {
   return `${exact.startsWith('-') ? '−' : '+'}₹${whole.toLocaleString('en-IN')}`
 }
 
+/** `+4,120.50`, `−527.75`, `0.00` from the engine's exact `4120.50`: a result to the paisa, always with its sign. */
+export function signedMoney(exact: string): string {
+  const words = price(exact.replace('-', ''))
+  if (/^[0.]*$/.test(words)) return words
+  return `${exact.startsWith('-') ? '−' : '+'}${words}`
+}
+
+/** `Monday 28 December 2026` from `2026-12-28`. */
+export function fmtLongDay(day: string): string {
+  const parts = new Intl.DateTimeFormat('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).formatToParts(new Date(`${day}T00:00:00Z`))
+  const of = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? ''
+  return `${of('weekday')} ${of('day')} ${of('month')} ${of('year')}`
+}
+
 /** `29 Dec 2026` from `2026-12-29`. */
 export function fmtDay(day: string): string {
   const [year = '', month = '1', date = '1'] = day.split('-')

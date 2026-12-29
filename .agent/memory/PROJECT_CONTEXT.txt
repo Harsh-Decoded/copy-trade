@@ -13,8 +13,8 @@ public on purpose, decision 0031).
 Part 5 (mirroring in TEST with pretend orders, and its screens) built 2026-12-28. Part 7 (Positions,
 Correct, Close, limits) and part 6 (LIVE orders, decision 0040) built 2026-12-29. LIVE was tried only against the pretend XTS; a
 development build sends orders to this computer only, and the first real order is Smit's (Q-6 to Q-9, K-31). Part 8 (an XTS
-account as a master) built 2026-12-29 with the pretend XTS; a real day is still to come (Q-81). Parts 5 to 10 follow without an approval first (decision 0032);
-7, 8 and 9 are made side by side in threads of their own.
+account as a master) built 2026-12-29 with the pretend XTS; a real day is still to come (Q-81). Part 9 (report, Excel, backup, set-up
+guide) built 2026-12-29, tried on Linux only (K-90). Parts 5 to 10 follow without an approval first (decision 0032). Next: part 10.
 
 STACK
 Rust 1.100.1 (edition 2024) in a Tauri 2 window; React 19, TypeScript 7, Vite 8, Tailwind 4, shadcn/ui (base-mira) and
@@ -31,6 +31,9 @@ crates/engine     users, sessions, the permission gate, the record of actions, l
                   master/account/ a master that is one XTS account (rules: crates/domain master_account)
                   corrections/ the page Positions, Correct and Close, reading the broker once a second in LIVE; risk/ the
                   limits of the day and who is stopped (the rules: crates/domain corrections, risk)
+                  daily/ the jobs of the evening (settings, clock, old files); reports/ what a report holds; backup/ making, testing
+                  and restoring; excel/ and downloads.rs; accounts/list*.rs the client list; support/ version and problem
+                  file; guide.rs the set-up guide
 src-tauri         the window, the tray, one running copy, and one thin command per engine action
 ui                the screens; ui/src/lib/engine is the only place that calls the engine
 tests/fake-xts    a pretend XTS server for development and tests (just fake-xts)

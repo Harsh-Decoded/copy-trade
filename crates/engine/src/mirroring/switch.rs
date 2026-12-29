@@ -1,13 +1,13 @@
 //! What a person switches in LIVE (brief of part 6): TEST or LIVE, the kill switch, Cancel, and Allow again after a
 //! refused order.
 
-use domain::mirroring::CancelWhy;
+use domain::mirroring::{CancelWhy, ClientPosition};
 use domain::rights::Permission;
 use jiff::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::state::{Killed, Place, Run, RunState, State};
+use super::state::{Killed, Place, Position, Run, RunState, State};
 use super::{Mirroring, orders, problems_of, store};
 use crate::access::{Person, SessionId};
 use crate::actions::{self, Action, ActionCode, Who};
@@ -79,6 +79,22 @@ async fn cancel_everything(
     Ok(number)
 }
 
+/// They count as closed at the last price that is known, so that the report of the day still has their result.
+async fn clear_pretend_positions(conn: &mut PgConnection, state: &State, now: Timestamp) -> Result<(), sqlx::Error> {
+    if state.positions.is_empty() {
+        return Ok(());
+    }
+    for (place, position) in state.positions.iter().filter(|(_, position)| position.is_held()) {
+        let price = position.last.unwrap_or(position.ledger.average);
+        let ledger = position.ledger.fill(-position.ledger.units, price);
+        let nothing = ClientPosition { is_waiting: position.rules.is_waiting, ..ClientPosition::default() };
+        let cleared = Position { rules: nothing, ledger, left_open: 0, ..position.clone() };
+        store::save_position(conn, Mode::Test, place, &cleared, now).await?;
+    }
+    store::end_day(conn, Mode::Test, state.run.day, now).await?;
+    store::delete_positions(conn, Mode::Test).await
+}
+
 impl Mirroring {
     /// Works out a change of the state and saves it with its action.
     async fn done(
@@ -139,7 +155,7 @@ impl Mirroring {
             store::save_run_state(&mut tx, &next.run, Some(&person.user_id)).await?;
             let mut details = format!("From {} to {}", from.words(), to.words());
             if from == Mode::Test {
-                store::delete_positions(&mut tx, Mode::Test).await?;
+                clear_pretend_positions(&mut tx, &state, now).await?;
                 if held > 0 {
                     details.push_str(&format!(". {held} pretend positions were cleared"));
                 }

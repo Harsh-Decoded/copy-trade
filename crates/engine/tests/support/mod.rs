@@ -6,6 +6,7 @@
 
 pub mod day;
 pub mod floor;
+pub mod office;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -70,7 +71,7 @@ pub fn options(data_dir: PathBuf, clock: Option<Arc<dyn Clock>>) -> EngineOption
     };
     // Outlives a restart in the same test, as the key store of Windows does.
     let keys = KeyStore::new(KeyStoreKind::Memory, "test");
-    EngineOptions { data_dir, version, clock, postgres: None, keys: Some(keys) }
+    EngineOptions { data_dir, version, clock, postgres: None, keys: Some(keys), free_bytes: None }
 }
 
 pub fn temporary_folder() -> PathBuf {
@@ -222,13 +223,16 @@ impl TestApp {
     pub async fn end(self) {
         self.engine.shutdown().await;
         let mut admin = connection("mirroring").await;
-        let drop = format!("DROP DATABASE {} WITH (FORCE)", self.database);
-        for attempt in 0.. {
-            match sqlx::raw_sql(sqlx::AssertSqlSafe(drop.clone())).execute(&mut admin).await {
-                Ok(_) => break,
-                // PostgreSQL's own clean-up looks at the new database for a moment and cannot be ended by us.
-                Err(_) if attempt < 40 => tokio::time::sleep(std::time::Duration::from_millis(250)).await,
-                Err(e) => panic!("the test database stays: {e}"),
+        // Also those of a restore that a test cut off.
+        for beside in ["", "_trial", "_new", "_ready", "_old"] {
+            let drop = format!("DROP DATABASE IF EXISTS {}{beside} WITH (FORCE)", self.database);
+            for attempt in 0.. {
+                match sqlx::raw_sql(sqlx::AssertSqlSafe(drop.clone())).execute(&mut admin).await {
+                    Ok(_) => break,
+                    // PostgreSQL's own clean-up looks at the new database for a moment and cannot be ended by us.
+                    Err(_) if attempt < 40 => tokio::time::sleep(std::time::Duration::from_millis(250)).await,
+                    Err(e) => panic!("the test database stays: {e}"),
+                }
             }
         }
         // All tests of one process write their app log in the folder of the first one, so that one has to stay.

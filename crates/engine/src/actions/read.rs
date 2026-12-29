@@ -158,7 +158,15 @@ pub async fn page(pool: &PgPool, query: &ActionsQuery) -> Result<ActionsPage, sq
 
 /// The newest actions of an IST day, for the Dashboard and the status bar.
 pub async fn latest(pool: &PgPool, day: Date, rows: i64) -> Result<Vec<ActionRow>, sqlx::Error> {
-    let (from, to) = day_bounds(day);
+    newest(pool, day_bounds(day), rows).await
+}
+
+/// The newest actions between two moments.
+pub async fn newest(
+    pool: &PgPool,
+    (from, to): (Timestamp, Timestamp),
+    rows: i64,
+) -> Result<Vec<ActionRow>, sqlx::Error> {
     let statement = format!(
         "SELECT {COLUMNS} FROM action_record WHERE at >= $1 AND at < $2 ORDER BY at DESC, action_id DESC LIMIT $3"
     );
@@ -169,6 +177,15 @@ pub async fn latest(pool: &PgPool, day: Date, rows: i64) -> Result<Vec<ActionRow
         .fetch_all(pool)
         .await?;
     found.iter().map(row).collect()
+}
+
+/// How many actions there are between two moments.
+pub(crate) async fn count_between(pool: &PgPool, (from, to): (Timestamp, Timestamp)) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT count(*) FROM action_record WHERE at >= $1 AND at < $2")
+        .bind(jiff_sqlx::Timestamp::from(from))
+        .bind(jiff_sqlx::Timestamp::from(to))
+        .fetch_one(pool)
+        .await
 }
 
 /// The stored actions whose words hold `search` (in lower case), as "code/result".

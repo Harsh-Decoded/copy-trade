@@ -1,6 +1,6 @@
 //! What mirroring knows while it runs. The tables hold the same, so a restart goes on from them.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;
 
 use domain::ist::ist_day;
@@ -331,5 +331,11 @@ impl State {
         let held = self.positions.iter().filter(|(_, position)| position.is_held());
         let contracts: BTreeSet<&TradedContract> = held.map(|(place, _)| &place.contract).collect();
         contracts.into_iter().cloned().collect()
+    }
+
+    /// The last price known of every contract that a client holds.
+    pub fn last_prices(&self) -> BTreeMap<&TradedContract, Decimal> {
+        let held = self.positions.iter().filter(|(_, position)| position.is_held());
+        held.filter_map(|(place, position)| Some((&place.contract, position.last?))).collect()
     }
 }

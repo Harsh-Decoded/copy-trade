@@ -1,8 +1,8 @@
 # Gets the PostgreSQL that the installer carries: the official binaries zip that postgresql.org offers for including
 # PostgreSQL in another application's installer (built by EDB), checked against the SHA-256 pinned in postgresql.env and
-# trimmed to the server, initdb and pg_ctl with their libraries and files (no pgAdmin, StackBuilder, documents, headers
-# or debug symbols). It keeps the licence files of the libraries for the third-party notices. The folder also serves as
-# PG_BIN for "just db-up" on a developer's PC.
+# trimmed to the server, initdb, pg_ctl and the two programs of the backups (pg_dump, pg_restore) with their libraries
+# and files (no pgAdmin, StackBuilder, documents, headers or debug symbols). It keeps the licence files of the libraries
+# for the third-party notices. The folder also serves as PG_BIN for "just db-up" on a developer's PC.
 #
 # Usage: pwsh scripts/postgresql/fetch.ps1 -Destination DEST
 param([Parameter(Mandatory = $true)] [string] $Destination)
@@ -32,7 +32,7 @@ try {
     if (Test-Path -LiteralPath $Destination) { Remove-Item -Recurse -Force -LiteralPath $Destination }
     $bin = New-Item -ItemType Directory -Force -Path (Join-Path $Destination 'bin')
     $lib = New-Item -ItemType Directory -Force -Path (Join-Path $Destination 'lib')
-    foreach ($program in 'postgres.exe', 'initdb.exe', 'pg_ctl.exe') {
+    foreach ($program in 'postgres.exe', 'initdb.exe', 'pg_ctl.exe', 'pg_dump.exe', 'pg_restore.exe') {
         Copy-Item -LiteralPath (Join-Path $pgsql "bin\$program") -Destination $bin
     }
     # The wxWidgets libraries (wx*) and testplug belong to StackBuilder.
@@ -64,6 +64,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'pg_ctl does not run from its new folder' }
     & (Join-Path $bin 'postgres.exe') --version
     if ($LASTEXITCODE -ne 0) { throw 'postgres does not run from its new folder' }
+    foreach ($program in 'pg_dump', 'pg_restore') {
+        & (Join-Path $bin "$program.exe") --version
+        if ($LASTEXITCODE -ne 0) { throw "$program does not run from its new folder" }
+    }
     $size = (Get-ChildItem -LiteralPath $Destination -Recurse -File | Measure-Object -Sum Length).Sum
     Write-Output ("PostgreSQL for Windows ready in {0}: {1:N0} MB" -f $Destination, ($size / 1MB))
 } finally {

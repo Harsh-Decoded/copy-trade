@@ -1,0 +1,32 @@
+DECISION 0094: A restore is prepared beside the database and put in place at the next start of the engine
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Claude, on Smit's standing word of 2026-12-28 18:26 UTC (decision 0032)
+
+DECISION:
+1. The file is loaded into a new database beside the present one, counted, brought up to date and marked. Then the present state
+   is backed up. Only then the engine starts again and puts the new database in place. A restore that fails anywhere changes
+   nothing, and when the new start fails the database from before comes back. PostgreSQL itself keeps the mark that a restored
+   database has not started yet, so a power cut in between, or a database that is busy, changes nothing about that: the next start
+   tries again, and until then the page says that the data from before is still there.
+2. Only the right Everything, with the own password again, only while mirroring is stopped and no order is on its way.
+3. Afterwards the app is stopped and everybody logs in again with the password of the backup's day. Trades since the backup are
+   counted, not mirrored. The app is in TEST. Only when clients held something real at the time of the backup, or a LIVE order was
+   on its way, it stays in LIVE: the app never leaves LIVE while a client holds something in it.
+   Those real positions are handed to a person, because nobody knows what was closed since the backup: no trade of the master
+   touches them until somebody compared them with the broker on the page Positions and pressed Correct or Close. The LIVE orders
+   that the backup calls unfinished are looked up at the broker, as after every start; none is sent again.
+4. On a new PC the first page offers the restore. The person confirms that the app on the old PC is closed for good, because two
+   copies would send every order twice. The XTS keys are typed again.
+5. A backup of a newer version is refused and names the version to install.
+
+OPTIONS CONSIDERED:
+- pg_restore over the present database: simpler, but a file that breaks in the middle leaves neither the old state nor the new.
+- Always TEST after a restore: the real positions of the backup would be out of sight, while the broker still holds them.
+- Going on with the real positions as the backup knows them: an exit of the master could then sell what was sold already.
+
+CONSEQUENCES:
+A restore needs room for the database three times for some minutes: the present one, the new one and the backup of the present one.
+
+REVISIT WHEN:
+Part 10 opens the app to other PCs: their windows have to log in again after a restore too.

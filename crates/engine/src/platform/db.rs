@@ -118,6 +118,18 @@ pub async fn migrate(pool: &PgPool) -> Result<i64, DbError> {
     Ok(after - before)
 }
 
+/// Whether this version knows a change of the tables.
+pub fn knows_migration(version: i64) -> bool {
+    MIGRATOR.version_exists(version)
+}
+
+/// Whether [`migrate`] would change tables that already hold something.
+pub async fn will_change(pool: &PgPool) -> Result<bool, sqlx::Error> {
+    let done = migrations_done(pool).await?;
+    let known = i64::try_from(MIGRATOR.iter().count()).unwrap_or(i64::MAX);
+    Ok(done > 0 && done < known)
+}
+
 async fn migrations_done(pool: &PgPool) -> Result<i64, sqlx::Error> {
     let known: bool = sqlx::query_scalar("SELECT to_regclass('_sqlx_migrations') IS NOT NULL").fetch_one(pool).await?;
     if !known {

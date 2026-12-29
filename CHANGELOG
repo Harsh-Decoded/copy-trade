@@ -33,7 +33,20 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
 - A master can be an XTS account, beside the masters from trade files: set up after a test read, read every second, with its own clients.
   Every morning its earlier positions are compared with the broker's, and a person decides where they differ. "Compare with the files"
   shows whether the files and XTS name the same trades of today.
+- The set-up guide: eight steps from the first admin to the start in TEST. Each opens its own page, and the app checks by itself what
+  is done. The Dashboard shows what is still missing.
+- The end-of-day report at 16:00 IST: result of each client, open positions beside what they should be, problems, and master trades that
+  were not mirrored, each with the reason. On the page Reports and as an Excel file in a folder of your choice.
+- Download as Excel: orders, master trades, positions and actions, for one day or a period.
+- The client list as an Excel file: save it, change many clients at once, look at what each row would do, and save.
+- A backup every day, tested at once, with a copy in a second folder; an alert when there is none for 2 days; Back up now; and a restore on this PC or on a new one.
+- App logs, database logs and report files are deleted after a year; the number of days can be set.
+- The start with Windows, when an admin switches it on.
+- Settings, This PC and version: what runs, its folders, what changed in each version, and a problem file without keys, names, codes and
+  addresses for the person who helps.
   This version adds tables to the database.
+### Changed
+- A saved XTS key counts only for the user ID and server it was tested with. When one of them changes, the key is typed again.
 ### Fixed
 - An intraday position of an earlier day no longer counts for a master, because the broker closes it in the evening.
 - Shares sold beyond the count no longer show below zero for earlier days.

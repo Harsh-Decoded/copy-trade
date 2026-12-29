@@ -13,10 +13,13 @@ export type Submit = {
   clear: () => void
 }
 
+/** What the engine says about single fields. */
+export const fieldsOf = (error: unknown): Record<string, string> => (error instanceof EngineError && error.problem.fields) || {}
+
 export function useSubmit(): Submit {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
-  const fields = (error instanceof EngineError && error.problem.fields) || {}
+  const fields = fieldsOf(error)
   return {
     busy,
     refusal: Object.keys(fields).length > 0 ? null : error,

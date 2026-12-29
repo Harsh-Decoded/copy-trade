@@ -21,3 +21,5 @@ Q-21 | 2026-12-28 | Did "added again under another master" mean a move, or both 
 Q-70 | 2026-12-28 | May a Close that a person confirmed go out while paused or with the kill switch on? | yes | answered | yes, in both cases (card, 18:29 UTC) | 2026-12-28 | 0071
 Q-80 | 2026-12-28 | Does the broker's net-wise position list hold the F&O positions of earlier days? | yes, as the XTS document reads | open: seen on the first real morning with a position kept overnight. If not, every such contract becomes a question each morning, and decision 0081 is looked at again before use | - | - | 0081
 Q-81 | 2026-12-28 | One trading day read twice: an account's XTS log in typed into the app, and the dealer software's XTS files of the same day, then "Compare with the files" | - | open, from Smit; proves part 8 | - | - | -
+Q-90 | 2026-12-28 | Lock the daily backups with a password that you choose? | password; no password | answered | No password (card, 18:30 UTC) | 2026-12-28 | 0090
+Q-91 | 2026-12-28 | A real trade file of XTS Symphony with BSE cash trades, in E:\CLAUDE\COPY_TRADING | - | open; BSE cash of XTS stays off until then, everything else works | - | -

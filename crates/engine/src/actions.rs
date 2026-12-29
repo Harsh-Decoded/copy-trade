@@ -85,6 +85,7 @@ pub enum ActionCode {
     MirroringResumed,
     MirroringStopped,
     MirrorRulesChanged,
+    MirrorRulesSeen,
     ProblemDone,
     LimitsChanged,
     AtLimitChanged,
@@ -104,10 +105,24 @@ pub enum ActionCode {
     OrderCancelled,
     OrdersCancelled,
     NewPositionsStopped,
+    EndOfDayChanged,
+    OldFilesDeleted,
+    StartWithWindowsOn,
+    StartWithWindowsOff,
+    SecondFolderChanged,
+    SecondFolderLost,
+    SecondFolderBack,
+    BackupMade,
+    BackupRestored,
+    ReportMade,
+    Downloaded,
+    ClientListSaved,
+    ClientListLoaded,
+    ProblemFileSaved,
 }
 
 impl ActionCode {
-    pub const ALL: [ActionCode; 85] = [
+    pub const ALL: [ActionCode; 100] = [
         ActionCode::Started,
         ActionCode::Stopped,
         ActionCode::FirstAdmin,
@@ -174,6 +189,7 @@ impl ActionCode {
         ActionCode::MirroringResumed,
         ActionCode::MirroringStopped,
         ActionCode::MirrorRulesChanged,
+        ActionCode::MirrorRulesSeen,
         ActionCode::ProblemDone,
         ActionCode::LimitsChanged,
         ActionCode::AtLimitChanged,
@@ -193,6 +209,20 @@ impl ActionCode {
         ActionCode::OrderCancelled,
         ActionCode::OrdersCancelled,
         ActionCode::NewPositionsStopped,
+        ActionCode::EndOfDayChanged,
+        ActionCode::OldFilesDeleted,
+        ActionCode::StartWithWindowsOn,
+        ActionCode::StartWithWindowsOff,
+        ActionCode::SecondFolderChanged,
+        ActionCode::SecondFolderLost,
+        ActionCode::SecondFolderBack,
+        ActionCode::BackupMade,
+        ActionCode::BackupRestored,
+        ActionCode::ReportMade,
+        ActionCode::Downloaded,
+        ActionCode::ClientListSaved,
+        ActionCode::ClientListLoaded,
+        ActionCode::ProblemFileSaved,
     ];
 
     /// The stored code, and the words when it was done and when it was refused.
@@ -314,6 +344,9 @@ impl ActionCode {
             ActionCode::MirrorRulesChanged => {
                 ("mirror_rules_changed", "Changed the rules of mirroring", "Change of the rules refused")
             }
+            ActionCode::MirrorRulesSeen => {
+                ("mirror_rules_seen", "Looked at the rules of mirroring", "Look at the rules refused")
+            }
             ActionCode::ProblemDone => ("problem_done", "Marked a problem as done", "Mark as done refused"),
             ActionCode::LimitsChanged => {
                 ("limits_changed", "Changed the limits of a client", "Change of limits refused")
@@ -355,6 +388,32 @@ impl ActionCode {
             ActionCode::NewPositionsStopped => {
                 ("new_positions_stopped", "Stopped new positions after a refused order", "Stop refused")
             }
+            ActionCode::EndOfDayChanged => {
+                ("end_of_day_changed", "Changed the end-of-day settings", "Change of the end-of-day settings refused")
+            }
+            ActionCode::OldFilesDeleted => ("old_files_deleted", "Deleted old files", "Old files not deleted"),
+            ActionCode::StartWithWindowsOn => {
+                ("start_with_windows_on", "Switched on the start with Windows", "Switch on refused")
+            }
+            ActionCode::StartWithWindowsOff => {
+                ("start_with_windows_off", "Switched off the start with Windows", "Switch off refused")
+            }
+            ActionCode::SecondFolderChanged => {
+                ("second_folder_changed", "Changed the second backup folder", "Change of the backup folder refused")
+            }
+            ActionCode::SecondFolderLost => ("second_folder_lost", "Lost the second backup folder", "Folder refused"),
+            ActionCode::SecondFolderBack => {
+                ("second_folder_back", "Reached the second backup folder again", "Folder refused")
+            }
+            ActionCode::BackupMade => ("backup_made", "Made a backup", "Backup not made"),
+            ActionCode::BackupRestored => ("backup_restored", "Restored a backup", "Restore refused"),
+            ActionCode::ReportMade => ("report_made", "Made the end-of-day report", "Report not made"),
+            ActionCode::Downloaded => ("downloaded", "Downloaded an Excel file", "Download refused"),
+            ActionCode::ClientListSaved => {
+                ("client_list_saved", "Saved the client list", "Saving the client list refused")
+            }
+            ActionCode::ClientListLoaded => ("client_list_loaded", "Loaded a client list", "Client list refused"),
+            ActionCode::ProblemFileSaved => ("problem_file_saved", "Saved a problem file", "Problem file refused"),
         }
     }
 

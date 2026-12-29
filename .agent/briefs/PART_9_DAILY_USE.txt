@@ -1,0 +1,102 @@
+PART 9 (DAILY USE): FEATURE BRIEF AND VERDICT
+Pictures: docs/design/screens/part-9/ (planned and built)
+STATUS: built without an approval first, on Smit's word of 2026-12-28 18:26 UTC (decision 0032). Backups without a password: Smit,
+2026-12-28 18:30 UTC, on a card (decision 0090). The other choices are in the decisions 0091 to 0097; each can still be changed.
+
+VERDICT: GO-WITH-NOTE on Smit's word    RISK LEVEL: R3 (backup and restore of the database, deleting files, installer). No code that sends an order.
+FROM THE PLAN: 1.8, 1.10, 3.2, 4.10, 9.6, 9.7, 10.3, 10.4, 10.6. (9.4 and 9.5, message, sound and open problems, are part 5.)
+WHO USES IT: the office. Everything = admin.
+
+THE RULES (the code and the tests name these numbers)
+Set-up guide (1.8)
+ 1. Opens by itself after the first admin is made; the Dashboard shows it until every needed step is done; later from
+    Settings.
+ 2. Steps: office users (can be left out), master, XTS log in, clients, Market Data, order rules and limits, end of day and
+    backup, start in TEST.
+ 3. A step is done because the app checked it, never because somebody ticked it.
+ 4. A step opens the real page; no form exists twice. The order is free, but clients need a log in first.
+ 5. The guide starts nothing by itself and says nothing about LIVE.
+Start with Windows (1.10)
+ 6. Off until an admin switches it on. It counts for this PC and this Windows user; removing the app removes it.
+ 7. It opens the app at its log in page once that person has signed in to Windows. It does not start mirroring.
+BSE cash (3.2)
+ 8. The XTS reader for BSE cash is made from a real file. Until Smit gives one, the segment stays off and says "no sample
+    yet"; nothing else waits for it. GETS files of BSE cash are read since part 3.
+Client list in Excel (4.10)
+ 9. Save list: one row for each client with every setting of the Accounts page. Never a key. On or off is written, but never
+    read back.
+10. Load list shows first what each row would do: New, Changed (from, to), Same, or Fault with the reason and the cell.
+    Nothing is saved before Save.
+11. The rules of the Accounts page hold: a code once, never the master's code, the broker confirms that the code belongs to
+    the log in, a new client starts switched off.
+12. All or nothing: with one fault nothing is saved. A client changed by someone else meanwhile means checking again.
+13. A file never deletes a client and never switches one on or off. A client that is not in the file stays as it is.
+Excel download (9.6)
+14. Download on Orders (orders, master trades with what happened to each), Positions and Logs and actions. One day or a
+    period, at most 366 days. All rows of those days, whatever the page filters.
+15. TEST and LIVE never in one file. The mode is in the file name and on the first line.
+16. Numbers are numbers, times are IST. Units with a sign: + bought, - sold. A text never becomes a formula.
+17. Positions are those of now; those of an earlier day are in that day's report.
+18. The person chooses where to save it. The record of actions says who downloaded what.
+End-of-day report (9.7)
+19. By itself on every trading day at 16:00 IST; the time can be set from 15:45 to 23:30. None on a holiday, unless something
+    was traded all the same.
+20. Holds: each client's orders and result (booked, open, total), open positions with what the client should have, problems
+    with dealt with or not, master trades that were not mirrored with the reason. Intraday positions that the broker closed are
+    counted, not listed as open. When something of the day comes in later, the report is made again.
+21. Page Reports in the app, and an Excel file in the folder that Settings names. One report for each day and mode; a day that
+    had TEST and LIVE has both. Pretend positions that are cleared at the switch count as closed at the last price.
+22. Make now, during the day: marked "the day was not over", replaced by the one at 16:00.
+23. PC off at that time: made at the next start, marked "later than its time". A missing live price is said, never guessed.
+Old files (10.3)
+24. App logs, database logs and report files are deleted after 365 days; can be set from 30 to 3650. Only files that the app
+    made itself.
+25. Orders, trades, positions, the reports in the app and the record of actions are never deleted.
+Backup (10.4)
+26. Every day after the report, on holidays too; PC off then: at the next start. Also before an update changes the
+    database, and with Back up now.
+27. Without a password (Smit, 2026-12-28): a restore needs only the file. The page says in one line that anyone who can open
+    the folder can read client names, codes, orders and results.
+28. Kept in the data folder and in a second folder that the admin chooses, best on another PC or disk; there in a folder with
+    the name of this PC. Second folder not reachable: the first copy is made, the app tries again every hour, and a yellow line
+    says so.
+29. Tested at once: loaded into an empty trial database, every table counted. Only then it is Good.
+30. The last 30 are kept, never fewer than one good one.
+31. No good backup for 2 days: yellow on the Dashboard, and an alert.
+32. Holds users (never a readable password), clients, settings, trades, orders, records. Not the XTS keys, the master's
+    trade files or the app logs.
+Restore (10.4)
+33. New PC: the first page offers Restore from a backup beside making the first admin.
+34. Same PC: Settings, Backup, Restore. Only Everything, own password again, only while mirroring is stopped and no order is
+    on its way. The present state is backed up first.
+35. All or nothing: loaded beside the present database, tested, and only then put in its place.
+36. After it: everybody logs in again with the password of the backup's day, the app is stopped and in TEST. Only when clients
+    held something real at the time of the backup it stays in LIVE, and those positions wait for a person who compares them with
+    the broker (Positions, Correct or Close). On a new PC the XTS keys are typed again. Trades since the backup are counted, not
+    mirrored.
+37. A backup of a newer version is refused and names the version to install. An older one is brought up to date.
+38. New PC: the person confirms that the app on the old PC is closed for good, because two copies would send orders twice.
+Version and problem file (10.6)
+39. Version and support: version, day, database, folders, and what changed in each version.
+40. Save problem file: one zip with the app and database logs of 1 to 14 days, version, settings, the state of every
+    connection, the latest actions and problems, and the person's own words.
+41. Never in it: keys, passwords, client names and codes (Client 1, Client 2), server addresses. The app searches the
+    finished file for every key and code it knows; a hit means it is not saved.
+42. The app sends it nowhere.
+Settings page
+43. Part 9 makes the page with its sections; parts 5 to 7 put order rules, alerts and limits there. Each change is recorded
+    with before and after.
+
+RIGHTS: see Reports, Excel download, save the client list = all; Make now, Back up now, problem file = Daily work and
+Everything; guide, load the client list, all settings of this part, restore = Everything.
+NOT IN THIS PART: Windows message, sound, open problems (5); the app on other PCs (10); sending a report by e-mail or
+Telegram (later); a printed report other than from Excel.
+TECHNICAL IMPACT: migration 0009 (settings of this part, reports, what was held when a day ended, restores); new engine modules
+daily, reports, excel, downloads, backup, support, guide; pages Reports, Settings, Set-up guide; pg_dump and pg_restore of the same
+PostgreSQL 18.7 join the setup. New libraries, all free for commercial use without opening our code: rust_xlsxwriter (MIT or
+Apache 2.0, writes Excel), calamine (MIT, reads Excel), zip (MIT, comes with both, also the problem file),
+auto-launch (MIT; decision 0091).
+TESTS: each rule by its number; backup and restore on a second empty copy with every table compared; a backup cut short, a
+damaged file, a full disk, a folder that goes away; Excel files read back; the problem file searched for planted keys and
+codes; the real window; the setup on a clean Windows. Smit: one real restore on another PC, and a week without help.
+SIZE: large.

@@ -21,8 +21,12 @@ hyper = { version = "1.13.1", features = ["server", "http1"] }
 hyper-util = { version = "0.1.22", features = ["tokio", "service"] }
 # Argon2id password hashes (decision 0014); getrandom gives each hash its random salt.
 argon2 = { version = "0.6.0", features = ["getrandom"] }
+# The start with Windows (decision 0091). Not through its Tauri plugin, which would start the app for every user of the PC.
+auto-launch = "0.6.1"
 # Plain paths for the PostgreSQL programs the app runs: on Windows Tauri gives canonical \\?\ paths.
 dunce = "1.0.5"
+# Excel files are read with it: the client list (decision 0092).
+calamine = { version = "0.41.0", default-features = false }
 # Free disk space, which the standard library cannot tell (decision 0021).
 fs4 = "1.1.1"
 # The XTS price stream: Socket.IO over a WebSocket (decision 0028).
@@ -35,8 +39,10 @@ rand = "0.10.5"
 # The calls to XTS over HTTP, with certificates checked against Windows' own store.
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "json"] }
 # Prices are exact decimals, never binary fractions (standard 5.14).
-rust_decimal = { version = "1.43.0", default-features = false, features = ["std"] }
+rust_decimal = { version = "1.43.0", default-features = false, features = ["serde", "std"] }
 rust_decimal_macros = "1.40.0"
+# Excel files are written with it: downloads, reports and the client list (decision 0092).
+rust_xlsxwriter = { version = "0.107.0", features = ["constant_memory", "rust_decimal"] }
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 rustls-platform-verifier = "0.7.1"
 serde = { version = "1.0.230", features = ["derive"] }
@@ -49,7 +55,7 @@ tauri-plugin-notification = "2.8.1"
 tauri-plugin-opener = "2.7.3"
 tauri-plugin-single-instance = "2.5.5"
 thiserror = "2.0.21"
-tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "sync", "time"] }
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "process", "sync", "time"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12", "logging"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 toml = "0.9.8"
@@ -58,6 +64,8 @@ tracing-appender = "0.2.5"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json", "registry"] }
 url = "2.5.9"
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
+# The problem file and the backups (decisions 0093 and 0096); the Excel libraries use it too.
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 windows-native-keyring-store = { version = "1.1.0", default-features = false }
 
 [workspace.lints.rust]

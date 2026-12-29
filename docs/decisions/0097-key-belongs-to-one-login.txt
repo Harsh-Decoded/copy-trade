@@ -1,0 +1,15 @@
+DECISION 0097: A saved XTS key belongs to one user ID and one server
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Claude, on Smit's standing word of 2026-12-28 18:26 UTC (decision 0032)
+
+DECISION:
+The key store notes for which user ID and server a key was tested. When either is changed, by hand or by a restore, the key has to
+be typed again. A key that opens another user ID than the one saved is refused and that session is ended.
+
+WHY / SOURCE:
+After a restore the database can name an older user ID or server than the key store on the PC. The app would then send a key to a
+server it was not made for, or trade in the account of somebody else.
+
+REVISIT WHEN:
+A broker gives one key for several user IDs.

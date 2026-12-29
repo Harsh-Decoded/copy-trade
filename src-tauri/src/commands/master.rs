@@ -8,9 +8,8 @@ use engine::master::{Decision, MasterChange, SegmentLook, SourceDraft, TestRead}
 use engine::masters::{MasterName, MastersView};
 use engine::problem::Problem;
 use tauri::{AppHandle, State};
-use tauri_plugin_dialog::DialogExt;
 
-use super::heard;
+use super::{files, heard};
 use crate::state::Shared;
 
 #[tauri::command]
@@ -72,7 +71,7 @@ pub async fn master_choose_folder(
     now: String,
 ) -> Result<Option<String>, Problem> {
     shared.logged_in()?;
-    let mut window = app.dialog().file();
+    let mut window = files::window(&app);
     // An address on another PC is not looked at first: a PC that is off would hold the window up.
     if !now.starts_with(r"\\") && Path::new(&now).is_dir() {
         window = window.set_directory(&now);

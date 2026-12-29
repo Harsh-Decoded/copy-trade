@@ -196,6 +196,26 @@ async fn find(shared: &Shared, id: i64) -> Result<LogInNow, Problem> {
     })
 }
 
+/// Logs in with the saved key. A key that opens the log in of somebody else is not used: the clients of this one would
+/// be traded there.
+async fn open_own(
+    broker: &InteractiveClient,
+    saved: &SavedLogIn,
+    keys: &Keys,
+) -> Result<(InteractiveLogin, ApiAddress), NotOpened> {
+    let (login, api) = open(broker, saved.api_version.as_ref(), keys).await?;
+    if login.user_id == saved.user_id {
+        return Ok((login, api));
+    }
+    close(broker, &ApiSession { api, token: login.token }).await;
+    Err(NotOpened { is_refused: true, words: other_user(&login.user_id, &saved.user_id) })
+}
+
+/// Why a log in that worked is not used.
+pub(crate) fn other_user(opened: &str, saved: &str) -> String {
+    format!("The saved key opened {opened}, not {saved}. Type the key again under Change.")
+}
+
 /// Logs in with the saved key. Without a person it is the app itself, which gives way when a person was faster.
 pub(super) async fn log_in_once(shared: &Shared, id: i64, person: Option<&Person>) -> Result<(), Problem> {
     let turn = find(shared, id).await?.turn;
@@ -207,8 +227,8 @@ pub(super) async fn log_in_once(shared: &Shared, id: i64, person: Option<&Person
     if let Some(log_in) = shared.state.lock().await.log_ins.get_mut(&id) {
         log_in.last_try = Some(shared.commands.clock.now());
     }
-    let opened = match keys::load_keys(&shared.keys, &keys::keys_entry(id)).await {
-        Ok(Some(keys)) => open(&broker, saved.api_version.as_ref(), &keys).await,
+    let opened = match keys::load_keys(&shared.keys, &keys::keys_entry(id), &saved.owner()).await {
+        Ok(Some(keys)) => open_own(&broker, &saved, &keys).await,
         Ok(None) => {
             let words = "The key is not in the key store of this PC. Type it again under Change.".to_owned();
             Err(NotOpened { is_refused: true, words })
@@ -229,12 +249,13 @@ pub(super) async fn log_in_once(shared: &Shared, id: i64, person: Option<&Person
             }
             let mut state = shared.state.lock().await;
             state.note(now, format!("{} logged in", answer.name));
+            let kept = answer.clone();
             if let Some(log_in) = state.log_ins.get_mut(&id) {
                 log_in.saved = answer;
                 log_in.opened(session.clone(), now);
             }
             drop(state);
-            keys::keep_session(&shared.keys, id, &session, now).await;
+            keys::keep_session(&shared.keys, &kept, &session, now).await;
             tracing::info!(event = "xts.logged_in", log_in_id = id, "Logged in to XTS");
             shared.changed();
             shared.wake.notify_one();

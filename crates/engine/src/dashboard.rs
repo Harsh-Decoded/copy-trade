@@ -28,13 +28,15 @@ pub struct FreeDisk {
     pub low: bool,
 }
 
-pub(crate) async fn view(pool: &PgPool, today: Date, data_dir: &std::path::Path) -> Result<DashboardView, sqlx::Error> {
-    let (users, admins) = users::counts(pool).await?;
-    let latest = read::latest(pool, today, LATEST_ROWS).await?;
+pub(crate) fn free_disk(data_dir: &std::path::Path) -> FreeDisk {
     let free = disk::free_bytes(data_dir)
         .inspect_err(|e| tracing::warn!(event = "disk.unreadable", error = %e, "Cannot read the free disk space"))
         .ok();
-    let free_disk =
-        FreeDisk { words: free.map(disk::in_words), low: free.is_some_and(|bytes| bytes < disk::NEEDED_BYTES) };
-    Ok(DashboardView { users, admins, free_disk, latest })
+    FreeDisk { words: free.map(disk::in_words), low: free.is_some_and(|bytes| bytes < disk::NEEDED_BYTES) }
+}
+
+pub(crate) async fn view(pool: &PgPool, today: Date, data_dir: &std::path::Path) -> Result<DashboardView, sqlx::Error> {
+    let (users, admins) = users::counts(pool).await?;
+    let latest = read::latest(pool, today, LATEST_ROWS).await?;
+    Ok(DashboardView { users, admins, free_disk: free_disk(data_dir), latest })
 }

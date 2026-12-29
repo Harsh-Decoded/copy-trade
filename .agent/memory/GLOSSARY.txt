@@ -38,3 +38,8 @@ Low               The funds of a client are below the amount an admin has set. O
 Old (price)       A price from before the price connection broke.
 Master account    A master whose trades are read from XTS through a log in, not from trade files.
 Earlier position  What a master or client held before today began.
+Report            What a day brought, made at 16:00 IST and kept as it was. One for each day and mode.
+Backup            One file with everything the database holds. It gets its name only after it was loaded and counted.
+Second folder     Where a copy of every backup goes, best on another PC or disk.
+Restore           The app goes back to the state of a backup. The state of now is backed up first.
+Problem file      One zip for the person who helps, without keys, names, codes and addresses. The app sends it nowhere.

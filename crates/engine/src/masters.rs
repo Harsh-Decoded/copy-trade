@@ -22,6 +22,7 @@ use crate::master::{Holding, Master, no_such_master};
 use crate::mirroring::store::stands_in_the_way;
 use crate::problem::Problem;
 use crate::status::{Latest, Light, Mark};
+use crate::support::hidden::{Hidden, StandIn};
 
 const NAME_MAX: usize = 60;
 
@@ -140,6 +141,18 @@ impl Masters {
         }
     }
 
+    /// The names and codes that must not leave this PC (part 9, rule 41).
+    pub(crate) async fn tell_hidden(&self, hidden: &mut Hidden) {
+        for master in self.all() {
+            let view = master.view().await;
+            hidden.name(&view.name, StandIn::Master(view.id));
+            let of_files = view.sources.iter().map(|source| &source.account);
+            for code in of_files.chain(view.account.iter().map(|account| &account.account)) {
+                hidden.code(code, StandIn::Master(view.id));
+            }
+        }
+    }
+
     pub async fn overview(&self, session: SessionId) -> Result<MastersView, Problem> {
         self.shared.commands.access.allow(session, Permission::SeePages)?;
         let mut masters = Vec::new();
@@ -185,7 +198,9 @@ impl Masters {
             Some((saved, _)) => format!("{} is now {name}", saved.name),
             None => name.clone(),
         };
-        let action = Action::done(now, (&person).into(), code, details, Uuid::new_v4());
+        let named = |name: &str| serde_json::json!({ "name": name });
+        let action = Action::done(now, (&person).into(), code, details, Uuid::new_v4())
+            .values(before.as_ref().map(|(saved, _)| named(&saved.name)), Some(named(&name)));
         let saved = async {
             let mut tx = commands.pool.begin().await?;
             let saved = match &before {
@@ -235,7 +250,8 @@ impl Masters {
         same_version(Some(saved.version), Some(version))?;
         master.may_change(id).await?;
         let now = commands.clock.now();
-        let action = Action::done(now, (&person).into(), ActionCode::MasterDeleted, saved.name.clone(), Uuid::new_v4());
+        let action = Action::done(now, (&person).into(), ActionCode::MasterDeleted, saved.name.clone(), Uuid::new_v4())
+            .values(Some(serde_json::json!({ "name": saved.name })), None);
         let deleted = async {
             let mut tx = commands.pool.begin().await?;
             crate::accounts::store::lock_codes(&mut tx).await?;

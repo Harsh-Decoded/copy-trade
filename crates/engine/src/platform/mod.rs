@@ -4,6 +4,7 @@ pub mod codes;
 pub mod config;
 pub mod db;
 pub mod disk;
+pub mod folders;
 pub mod keystore;
 pub mod logfile;
 pub mod logging;

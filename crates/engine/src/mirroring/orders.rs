@@ -5,12 +5,12 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use domain::ist::ist_day;
-use domain::mirroring::{GiveUpWhy, Moment, Next, Side, limit_price};
+use domain::mirroring::{GiveUpWhy, Missed, MissedKind, Moment, Next, Side, limit_price};
 use jiff::Timestamp;
 use rand::RngExt;
 use sqlx::PgConnection;
 
-use super::follow::Round;
+use super::follow::{Round, WAITS_FOR_ROOM};
 use super::live::over::{self, Ending};
 use super::state::{CLOSED_BEFORE, HeldBack, Order, Place, Run, State, Waits, WaitsWhy, Why};
 use super::store::{self, EndedAs, NewOrder};
@@ -194,26 +194,33 @@ pub(super) async fn take_back(
             continue;
         }
         let Some(position) = state.positions.get_mut(&order.place) else { continue };
-        let (rules, missed) = position.rules.order_did_not_happen(order.units);
+        let (rules, left_open) = position.rules.order_did_not_happen(order.units);
         position.rules = rules;
         position.waits = Some(Waits::new(WaitsWhy::Missed, CLOSED_BEFORE));
-        if let Some(missed) = missed {
+        if let Some(missed) = left_open {
             position.leave_open(missed);
         }
         store::save_position(conn, mode, &order.place, position, now).await?;
-        state.problems.push(problems_of::not_sent(mode, &order, missed));
+        if let Some(step) = order.step_id {
+            let entry = Missed { kind: MissedKind::Entry, side: Side::of(order.units), units: order.units.abs() };
+            let missed = left_open.unwrap_or(entry);
+            store::missed_after_all(conn, step, order.place.client_id, missed, CLOSED_BEFORE).await?;
+        }
+        state.problems.push(problems_of::not_sent(mode, &order, left_open));
     }
     let names: HashMap<i64, String> = store::client_names(&mut *conn).await?.into_iter().collect();
     for (place, position) in &mut state.positions {
         let (rules, missed) = position.rules.give_up_entry();
-        if missed.is_none() {
-            continue;
-        }
+        let Some(missed) = missed else { continue };
         position.rules = rules;
         position.waits = Some(Waits::new(WaitsWhy::Missed, NOT_RUNNING));
         store::save_position(conn, state.run.mode, place, position, now).await?;
+        let step = store::waited_since(conn, state.run.mode, place, WAITS_FOR_ROOM).await?;
+        if let Some(step) = step {
+            store::missed_after_all(conn, step, place.client_id, missed, NOT_RUNNING).await?;
+        }
         let name = names.get(&place.client_id).map_or("A client", String::as_str);
-        state.problems.push(problems_of::given_up(state.run.mode, place, name, None, NOT_RUNNING));
+        state.problems.push(problems_of::given_up(state.run.mode, place, name, step, NOT_RUNNING));
     }
     Ok(())
 }

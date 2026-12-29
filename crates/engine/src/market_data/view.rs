@@ -306,7 +306,7 @@ fn fits(one: &ListedContract, words: &[String]) -> bool {
 }
 
 /// Such as "1,30,140".
-pub(super) fn grouped(number: usize) -> String {
+pub(crate) fn grouped(number: usize) -> String {
     let digits = number.to_string();
     let Some(head) = digits.len().checked_sub(3).filter(|head| *head > 0) else { return digits };
     let (head, last) = digits.split_at(head);

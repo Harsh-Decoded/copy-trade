@@ -1,6 +1,6 @@
 // A message on its tone with an icon: what stopped, what is locked, why a request was refused.
 import type { ReactNode } from 'react'
-import { CircleCheckIcon, CircleXIcon, InfoIcon, TriangleAlertIcon } from 'lucide-react'
+import { CircleCheckIcon, CircleMinusIcon, CircleXIcon, InfoIcon, TriangleAlertIcon } from 'lucide-react'
 import { EngineError } from '@/lib/engine/api'
 import { cn } from '@/lib/utils'
 import { AppButton } from './button'
@@ -26,6 +26,7 @@ export function Note({ tone, title, children, className }: { tone: 'bad' | 'info
 }
 
 const BANNER = {
+  neutral: { Icon: CircleMinusIcon, box: 'border-input', icon: 'text-muted-foreground' },
   ok: { Icon: CircleCheckIcon, box: 'border-success bg-success/14', icon: 'text-success' },
   warning: { Icon: TriangleAlertIcon, box: 'border-warning bg-warning/14', icon: 'text-warning' },
   bad: { Icon: CircleXIcon, box: 'border-destructive bg-destructive/14', icon: 'text-destructive' },

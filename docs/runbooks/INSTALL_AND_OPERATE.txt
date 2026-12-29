@@ -1,5 +1,5 @@
 RUNBOOK: INSTALL AND OPERATE
-Updated: 2026-12-28
+Updated: 2026-12-29
 
 INSTALL OR UPDATE
 1. Outside market hours (09:15 to 15:45 IST).
@@ -10,8 +10,11 @@ INSTALL OR UPDATE
 
 GO BACK TO AN OLDER VERSION
 Uninstall, then run the older setup; the data folder stays. This works only when the newer version changed no database
-tables (CHANGELOG says so); otherwise the start check refuses. Before an update that changes tables, copy the data folder
-while the app is not running: there is no backup function before part 9.
+tables (CHANGELOG says so); otherwise the start check refuses.
+Before an update changes the tables the app makes a backup by itself. To go back after such an update: Quit the app,
+uninstall it, give the folder "database" in the data folder another name, and run the older setup. Its first page has
+Restore from a backup: choose the one made before the update, in the folder "backups" of the data folder. Delete the
+renamed folder only when everything is right again.
 
 AFTER A POWER CUT
 Open the app. The database repairs itself from its own log, which can take a minute. Everybody has to log in again.
@@ -84,3 +87,27 @@ Before the first real order: one client, one lot, outside a busy time, with the 
                                open": look in the trading software, then Correct or Close
   A client opens nothing       an order was refused and Settings says to stop then. Solve the reason, press Allow again
   After a restart in LIVE      the app looks up what was on its way, counts it, and stays stopped until a person presses Start
+
+BACKUPS (Settings, Backup)
+Every day after the report, tested at once. Choose a second folder on another PC or disk that only the office can open: a backup has no
+password.
+  Yellow: second folder            that PC is off or the folder is gone. The app tries again every hour; Try now asks at once
+  Alert: no good backup for 2 days look at the reason on the page, then Back up now
+  "The restored backup could not be used, and the data from before could not be put back yet"
+                                   nothing is lost. Press Retry, or start the PC again
+  Not enough room                  the page says how much is missing. Nothing was changed
+
+RESTORE
+Same PC: stop mirroring; Settings, Backup, Restore; your own password. The state of now is backed up first.
+New PC: install the same or a newer version. On the first page: Restore from a backup, and choose the file from the second folder: there
+it is in the folder with the name of the old PC.
+Close the app on the old PC for good before that: two copies would send every order twice.
+Afterwards: log in with the password of the backup's day, type the XTS keys again on a new PC, look at the positions, then Start. Trades
+since the backup are counted, not mirrored.
+The top says LIVE after it: clients held something real when the backup was made. Open Positions, wait until every client was read from
+the broker, and press Correct where the broker is right. Until then no trade of the master touches those positions. LIVE orders of the
+time after the backup are not in the app: their trades are in the broker's trade book.
+
+SOMEBODY HELPS FROM OUTSIDE
+Settings, This PC and version: Save problem file. Look at it if you like, then send it yourself. No keys, names, codes or addresses are in
+it. Never send a backup: it has all of them except the keys.

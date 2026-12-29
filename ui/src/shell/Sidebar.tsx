@@ -70,7 +70,7 @@ function Item({ page, narrow, waiting }: { page: Page; narrow: boolean; waiting?
       <Link
         to={page.path}
         className={cn(ITEM, 'relative')}
-        activeOptions={{ exact: true }}
+        activeOptions={{ exact: true, includeSearch: false }}
         activeProps={{ className: 'bg-primary font-medium text-primary-foreground' }}
         inactiveProps={{ className: 'hover:bg-accent' }}
       >

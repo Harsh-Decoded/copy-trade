@@ -1,13 +1,14 @@
 //! The Accounts page: XTS log ins and clients. Keys only pass through, they are never sent back to the window.
 
 use engine::accounts::forms::{ClientDraft, LogInDraft};
+use engine::accounts::list::{ListCheck, ListSaved};
 use engine::accounts::view::AccountsView;
 use engine::accounts::{ClientTest, LogInTest};
 use engine::problem::Problem;
 use tauri::{AppHandle, State};
 use uuid::Uuid;
 
-use super::heard;
+use super::{files, heard};
 use crate::state::Shared;
 
 #[tauri::command]
@@ -118,4 +119,44 @@ pub async fn accounts_delete_client(
 ) -> Result<(), Problem> {
     let (engine, session) = shared.logged_in()?;
     heard(&app, &shared, session, engine.accounts().delete_client(session, id, version).await)
+}
+
+/// Saves the client list, or an empty one to fill in. Gives the name of the file, or None when the window was closed.
+#[tauri::command]
+pub async fn accounts_save_list(
+    app: AppHandle,
+    shared: State<'_, Shared>,
+    is_empty: bool,
+) -> Result<Option<String>, Problem> {
+    let (engine, session) = shared.logged_in()?;
+    let name = engine.accounts().list_name(is_empty);
+    let Some(path) = files::save_as(&app, files::EXCEL, name).await? else { return Ok(None) };
+    let accounts = engine.accounts();
+    let saved = if is_empty {
+        accounts.save_empty_list(session, &path).await
+    } else {
+        accounts.save_list(session, &path).await
+    };
+    heard(&app, &shared, session, saved)?;
+    Ok(Some(files::name_of(&path)))
+}
+
+/// What a chosen file would do. None when the window was closed.
+#[tauri::command]
+pub async fn accounts_check_list(app: AppHandle, shared: State<'_, Shared>) -> Result<Option<ListCheck>, Problem> {
+    let (engine, session) = shared.logged_in()?;
+    let Some(path) = files::choose(&app, files::EXCEL).await else { return Ok(None) };
+    heard(&app, &shared, session, engine.accounts().check_list(session, &path).await).map(Some)
+}
+
+#[tauri::command]
+pub async fn accounts_cancel_list(app: AppHandle, shared: State<'_, Shared>) -> Result<(), Problem> {
+    let (engine, session) = shared.logged_in()?;
+    heard(&app, &shared, session, engine.accounts().cancel_list(session).await)
+}
+
+#[tauri::command]
+pub async fn accounts_load_list(app: AppHandle, shared: State<'_, Shared>, id: Uuid) -> Result<ListSaved, Problem> {
+    let (engine, session) = shared.logged_in()?;
+    heard(&app, &shared, session, engine.accounts().load_list(session, id).await)
 }

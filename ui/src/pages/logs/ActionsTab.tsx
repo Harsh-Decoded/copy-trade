@@ -38,10 +38,9 @@ const columns = (oneDay: boolean): Column<ActionRow, ActionsSort>[] => [
   },
 ]
 
-export function ActionsTab() {
+export function ActionsTab({ day, onDay }: { day: PickedDay; onDay: (day: PickedDay) => void }) {
   const today = useToday()
   const canRead = useCanSave()
-  const [day, setDay] = useState<PickedDay>('today')
   const [who, setWho] = useState<WhoFilter | null>(null)
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState<SortState<ActionsSort>>({ by: 'time', ascending: false })
@@ -63,7 +62,7 @@ export function ActionsTab() {
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 px-4 py-3">
-        <DayPicker value={day} onChange={from(setDay)} today={today} first={data?.first_at ? istDay(data.first_at) : undefined} everyDay />
+        <DayPicker value={day} onChange={from(onDay)} today={today} first={data?.first_at ? istDay(data.first_at) : undefined} everyDay />
         <ChoicePicker
           label="Who"
           icon={<UserIcon />}

@@ -46,4 +46,12 @@ One line per decision; the full records are in docs/decisions/. Records are neve
 0080 | 2026-12-28 | How an XTS account is read as a master | accepted
 0081 | 2026-12-28 | Earlier positions of an XTS account are compared before anything is passed on | accepted
 0082 | 2026-12-28 | An account that also stands in the trade files | accepted
+0090 | 2026-12-28 | Backups have no password (Smit) | accepted
+0091 | 2026-12-28 | Start with Windows for one Windows user, with auto-launch | accepted
+0092 | 2026-12-28 | Excel files: the libraries, and how a client list is loaded | accepted
+0093 | 2026-12-28 | How a backup is made and when it is good | accepted
+0094 | 2026-12-28 | A restore is prepared beside the database and put in place at the next start of the engine | accepted
+0095 | 2026-12-29 | The end-of-day report is worked out once and kept | accepted
+0096 | 2026-12-28 | What may leave the PC in a problem file | accepted
+0097 | 2026-12-28 | A saved XTS key belongs to one user ID and one server | accepted
 Numbers of the parts that are built side by side: 0037- part 5, 0040- part 6, 0070- part 7, 0080- part 8, 0090- part 9.

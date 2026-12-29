@@ -86,6 +86,11 @@ Start-App
 Wait-ForEvent 'app.start' 1 240
 $carried = & (Join-Path $installed 'postgresql\bin\postgres.exe') --version
 if ($carried -notmatch [regex]::Escape($settings.PG_VERSION)) { Fail "the installer carries $carried, not $($settings.PG_VERSION)" }
+foreach ($name in 'pg_dump', 'pg_restore') {
+    # Without them the app makes no backup.
+    $carried = & (Join-Path $installed "postgresql\bin\$name.exe") --version
+    if ($carried -notmatch [regex]::Escape($settings.PG_VERSION)) { Fail "the installer carries $name $carried, not $($settings.PG_VERSION)" }
+}
 foreach ($wanted in '^own_server = true', '^host = "127\.0\.0\.1"') {
     if (-not (Select-String -LiteralPath (Join-Path $data 'settings.toml') -Pattern $wanted -Quiet)) {
         Fail "settings.toml has no line $wanted"

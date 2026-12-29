@@ -71,6 +71,7 @@ export type EngineEvent =
   | { kind: 'mirroring_changed' }
   | { kind: 'problems_changed' }
   | { kind: 'alert'; shows_message: boolean; plays_sound: boolean }
+  | { kind: 'daily_changed' }
 
 export type About = {
   version: string
@@ -430,6 +431,12 @@ export type LogInDraft = {
 type NotWorking = { result: 'refused'; words: string } | { result: 'no_answer'; words: string }
 export type LogInTest = { result: 'works'; id: string; user_id: string; kind: LogInView['kind']; codes: number; allowed: string } | NotWorking
 export type ClientTest = { account: string; available: string | null; funds_problem: string | null }
+
+export type ClientRowKind = 'new' | 'changed' | 'same' | 'fault'
+/** `number` is the row as Excel counts it; `account` is the code or `PRO`. */
+export type ClientRow = { number: number; name: string; account: string; kind: ClientRowKind; details: string[] }
+/** What an Excel file with clients would do. `id` is null when there is a fault or nothing to save. */
+export type ClientListCheck = { id: string | null; file: string; read_at: string; rows: ClientRow[]; confirmed: number; not_in_file: string[] }
 
 // --- Market Data and the contract list ----------------------------------------------------------------------------------
 

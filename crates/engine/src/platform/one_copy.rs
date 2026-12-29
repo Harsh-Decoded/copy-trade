@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 /// Held while the engine runs.
 #[derive(Debug)]
 pub struct OneCopy {
-    _file: File,
+    file: File,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -20,6 +20,14 @@ pub enum OneCopyError {
     Folder { folder: PathBuf, source: std::io::Error },
 }
 
+impl Drop for OneCopy {
+    /// Closing the file is not enough: a program that is being started at this moment still holds it open, and Windows
+    /// may take a while. The next start comes right after a restore.
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
+    }
+}
+
 impl OneCopy {
     pub fn take(lock_file: &Path) -> Result<Self, OneCopyError> {
         let folder = lock_file.parent().unwrap_or(lock_file).to_path_buf();
@@ -27,7 +35,7 @@ impl OneCopy {
         std::fs::create_dir_all(&folder).map_err(cannot)?;
         let file = OpenOptions::new().create(true).truncate(false).write(true).open(lock_file).map_err(cannot)?;
         match file.try_lock() {
-            Ok(()) => Ok(Self { _file: file }),
+            Ok(()) => Ok(Self { file }),
             Err(TryLockError::WouldBlock) => Err(OneCopyError::Running),
             Err(TryLockError::Error(source)) => Err(cannot(source)),
         }

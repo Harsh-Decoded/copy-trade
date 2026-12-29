@@ -24,6 +24,11 @@ pub const ENGINE_EVENT: &str = "engine-event";
 #[derive(Debug)]
 enum Phase {
     Starting,
+    /// The engine stops, to start again on a restored backup.
+    Restarting {
+        /// Somebody pressed Quit meanwhile, so it does not start again.
+        quit: bool,
+    },
     Running(Running),
     Failed(StartupReport),
     Stopping,
@@ -79,6 +84,7 @@ impl Shared {
             clock: None,
             postgres,
             keys: None,
+            free_bytes: None,
         });
         Self {
             current: Mutex::new(Current { phase: Phase::Starting, reset_asked, revision: 0 }),
@@ -102,7 +108,7 @@ impl Shared {
     pub fn view(&self) -> AppStateView {
         let current = self.lock();
         let phase = match &current.phase {
-            Phase::Starting => PhaseView::Starting,
+            Phase::Starting | Phase::Restarting { quit: false } => PhaseView::Starting,
             Phase::Running(running) => PhaseView::Ready(Box::new(ReadyView {
                 first_admin_needed: running.first_admin_needed,
                 reset_asked: current.reset_asked && !running.first_admin_needed,
@@ -113,7 +119,7 @@ impl Shared {
                 run: running.door.run,
             })),
             Phase::Failed(report) => PhaseView::Failed { report: report_view(report, self.home.as_deref()) },
-            Phase::Stopping | Phase::Stopped => PhaseView::Stopping,
+            Phase::Restarting { quit: true } | Phase::Stopping | Phase::Stopped => PhaseView::Stopping,
         };
         AppStateView { revision: current.revision, version: self.version.clone(), phase }
     }
@@ -209,6 +215,55 @@ impl Shared {
     pub fn is_running(&self) -> bool {
         matches!(self.lock().phase, Phase::Running(_))
     }
+
+    /// Takes the running engine out, to stop it; None when nothing runs.
+    fn leave_running(&self, next: Phase) -> Option<Engine> {
+        let mut current = self.lock();
+        match std::mem::replace(&mut current.phase, next) {
+            Phase::Running(running) => {
+                current.revision += 1;
+                Some(running.engine)
+            }
+            other => {
+                current.phase = other;
+                None
+            }
+        }
+    }
+
+    fn on_quit(&self) -> OnQuit {
+        if let Some(engine) = self.leave_running(Phase::Stopping) {
+            return OnQuit::Stop(engine);
+        }
+        let mut current = self.lock();
+        match &mut current.phase {
+            Phase::Restarting { quit } => {
+                *quit = true;
+                current.revision += 1;
+                OnQuit::Wait
+            }
+            Phase::Stopping => OnQuit::Wait,
+            _ => OnQuit::LetThrough,
+        }
+    }
+
+    /// The engine has stopped to start again. True when the app quits instead.
+    fn quits_after_stop(&self) -> bool {
+        let quits = matches!(self.lock().phase, Phase::Restarting { quit: true });
+        if quits {
+            self.set(Phase::Stopped);
+        }
+        quits
+    }
+}
+
+#[derive(Debug)]
+enum OnQuit {
+    Stop(Engine),
+    /// The engine is stopping already.
+    Wait,
+    /// Nothing runs: starting, failed or stopped.
+    LetThrough,
 }
 
 pub fn problem(status: u16, code: &str, detail: &str) -> Problem {
@@ -252,6 +307,19 @@ async fn started(app: &AppHandle, result: Result<Engine, StartupReport>) -> Phas
             Phase::Running(Running { engine, first_admin_needed, logged_in: None, door, ended: None })
         }
         Err(report) => Phase::Failed(report),
+    }
+}
+
+/// Stops the engine and starts it again, for a restored backup: the start puts it in place. Everybody is logged out.
+pub async fn restart(app: &AppHandle) {
+    let state = shared(app);
+    let Some(engine) = state.leave_running(Phase::Restarting { quit: false }) else { return };
+    announce(app);
+    engine.shutdown().await;
+    if state.quits_after_stop() {
+        app.exit(0);
+    } else {
+        start(app);
     }
 }
 
@@ -332,27 +400,13 @@ async fn read_me_again(app: &AppHandle, engine: &Engine) {
 
 /// Quit: a running engine stops in order first, then the app exits.
 pub fn on_exit_requested(app: &AppHandle, api: &ExitRequestApi) {
-    let state = shared(app);
-    let engine = {
-        let mut current = state.lock();
-        match std::mem::replace(&mut current.phase, Phase::Stopping) {
-            Phase::Running(running) => {
-                current.revision += 1;
-                running.engine
-            }
-            Phase::Stopping => {
-                api.prevent_exit();
-                return;
-            }
-            // Nothing runs (starting, failed or stopped): let the exit through.
-            other => {
-                current.phase = other;
-                return;
-            }
-        }
-    };
+    let asked = shared(app).on_quit();
+    if matches!(asked, OnQuit::LetThrough) {
+        return;
+    }
     api.prevent_exit();
     announce(app);
+    let OnQuit::Stop(engine) = asked else { return };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         engine.shutdown().await;
@@ -371,8 +425,8 @@ pub fn bundled_postgres(app: &AppHandle) -> Option<PathBuf> {
 }
 
 /// The data folder's fixed neutral name (decision 0009): it holds the database, so it never follows the name of the
-/// app. src-tauri/windows/hooks.nsh stops the database in the same folder.
-const DATA_FOLDER: &str = "TradeMirroring";
+/// app. src-tauri/windows/hooks.nsh stops the database in the same folder. The start with Windows is kept under it too.
+pub const DATA_FOLDER: &str = "TradeMirroring";
 
 /// APP_DATA_DIR when set (development: .dev), else the folder in the user's own app data.
 pub fn data_dir(app: &AppHandle) -> Option<PathBuf> {
@@ -386,12 +440,42 @@ pub fn data_dir(app: &AppHandle) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
+    fn state(phase: Phase) -> Shared {
+        let version = VersionInfo {
+            version: "0.1.0".into(),
+            commit: "test".into(),
+            built_at: "2026-12-28T00:00:00Z".into(),
+            environment: "test",
+        };
+        let shared = Shared::new(Folders { data_dir: None, home: None, postgres: None }, version, false);
+        shared.set(phase);
+        shared
+    }
+
+    /// Letting the exit through would end the app while its own database still runs.
+    #[test]
+    fn quit_during_a_restore_waits_for_the_stop_and_does_not_start_again() {
+        let shared = state(Phase::Restarting { quit: false });
+        assert!(matches!(shared.view().phase, PhaseView::Starting));
+        assert!(matches!(shared.on_quit(), OnQuit::Wait));
+        assert!(matches!(shared.view().phase, PhaseView::Stopping));
+        assert!(shared.quits_after_stop());
+        assert!(matches!(shared.on_quit(), OnQuit::LetThrough));
+    }
+
+    #[test]
+    fn a_restore_starts_the_app_again() {
+        assert!(!state(Phase::Restarting { quit: false }).quits_after_stop());
+    }
+
     /// The setup stops the app's own database by this folder and offers the reset by this argument.
     #[test]
     fn the_setup_uses_the_same_neutral_names() {
         let hooks = include_str!("../windows/hooks.nsh");
         assert!(hooks.contains(&format!("!define APP_DATA_FOLDER \"{DATA_FOLDER}\"")));
         assert!(hooks.contains(crate::RESET_ARGUMENT));
+        // Removing the app also removes its start with Windows.
+        assert!(hooks.contains("CurrentVersion\\Run\" \"${APP_DATA_FOLDER}\""));
         let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         assert_eq!(config["identifier"], "local.trading.mirroring");
         assert_eq!(config["mainBinaryName"], "trade-mirroring");

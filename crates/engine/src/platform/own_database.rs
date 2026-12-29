@@ -79,7 +79,7 @@ impl Programs {
         }
     }
 
-    fn command(&self, name: &str) -> Command {
+    pub(crate) fn command(&self, name: &str) -> Command {
         let mut command = Command::new(self.program(name));
         command.stdin(Stdio::null());
         hide_console_window(&mut command);
@@ -309,20 +309,25 @@ pub async fn ensure_app_database(port: u16, admin_password: &Secret, app: &AppDa
         // CREATE ROLE takes no bind parameters, so the password may hold only letters and digits.
         return Err("the database password may hold only letters and digits".to_owned());
     }
-    let options = PgConnectOptions::new()
-        .host("127.0.0.1")
-        .port(port)
-        .username(ADMIN_USER)
-        .password(admin_password.expose())
-        .database("postgres")
-        .application_name("setup");
-    let mut conn = tokio::time::timeout(SETUP_TIMEOUT, options.connect())
+    let mut conn = tokio::time::timeout(SETUP_TIMEOUT, admin_options(port, admin_password).connect())
         .await
         .map_err(|_| format!("no answer on 127.0.0.1:{port} within {} s", SETUP_TIMEOUT.as_secs()))?
         .map_err(|e| format!("cannot log in as {ADMIN_USER}: {}", super::db::describe(&e)))?;
     let result = make_user_and_database(&mut conn, app).await;
     let _ = conn.close().await;
     result
+}
+
+fn admin_options(port: u16, password: &Secret) -> PgConnectOptions {
+    PgConnectOptions::new()
+        .host("127.0.0.1")
+        .port(port)
+        .username(ADMIN_USER)
+        .password(password.expose())
+        .database("postgres")
+        .application_name("setup")
+        // The app log keeps the text of a slow statement, and CREATE ROLE holds the password.
+        .disable_statement_logging()
 }
 
 async fn make_user_and_database(conn: &mut sqlx::PgConnection, app: &AppDatabase<'_>) -> Result<Made, String> {
@@ -433,6 +438,23 @@ impl OwnDatabase {
     /// The cluster's folder.
     pub fn folder(&self) -> &Path {
         self.cluster.data_dir()
+    }
+
+    /// The PostgreSQL programs this copy carries.
+    pub(crate) fn programs(&self) -> &Programs {
+        &self.cluster.programs
+    }
+
+    /// How the administrator logs in: only the administrator may make and rename databases (a restore).
+    pub(crate) async fn admin_log_in(&self) -> Result<PgConnectOptions, OwnDatabaseError> {
+        let passwords = self.passwords().await?;
+        Ok(admin_options(self.cluster.port(), &Secret::new(passwords.admin)))
+    }
+
+    /// Both passwords, only to make sure that a problem file does not hold them (part 9, rule 41).
+    pub(crate) async fn both_passwords(&self) -> Result<[Secret; 2], OwnDatabaseError> {
+        let passwords = self.passwords().await?;
+        Ok([Secret::new(passwords.admin), Secret::new(passwords.app)])
     }
 
     /// Creates the database when its folder is missing, starts it when it is not running and makes
@@ -600,7 +622,7 @@ fn read_from(path: &Path, from: u64) -> Option<String> {
 }
 
 /// PostgreSQL's own words for a failure: its last FATAL or error line, otherwise its last line.
-fn postgres_words(text: &str) -> Option<String> {
+pub(crate) fn postgres_words(text: &str) -> Option<String> {
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
     let line = lines
         .iter()
@@ -645,6 +667,19 @@ mod tests {
         }
         assert_ne!(first.admin, first.app);
         assert_ne!(first.admin, second.admin);
+    }
+
+    /// Making the user takes the password as text, and a slow statement would be written to the app log with it.
+    #[test]
+    fn no_statement_of_the_administrator_is_logged() {
+        let logged = |options: PgConnectOptions| {
+            let words = format!("{options:?}");
+            let levels = ["statements_level: Off", "slow_statements_level: Off"];
+            assert!(words.contains("statements_level"), "sqlx still says it: {words}");
+            !levels.iter().all(|level| words.contains(level))
+        };
+        assert!(logged(PgConnectOptions::new()));
+        assert!(!logged(admin_options(54440, &Secret::new("made-up-1"))));
     }
 
     #[test]

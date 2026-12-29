@@ -7,6 +7,7 @@ pub mod accounts;
 pub mod broker;
 pub mod contract_list;
 pub mod corrections;
+pub mod daily;
 pub mod ist;
 pub mod log_in;
 pub mod master_account;

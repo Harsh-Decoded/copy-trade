@@ -1,0 +1,20 @@
+DECISION 0092: Excel files: the libraries, and how a client list is loaded
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: Claude, on Smit's standing word of 2026-12-28 18:26 UTC (decision 0032)
+
+DECISION:
+1. rust_xlsxwriter 0.107.0 (MIT or Apache-2.0) writes, calamine 0.41.0 (MIT) reads. Both work without Excel on the PC.
+2. A text is always written as a text, so no name can become a formula.
+3. A client list is loaded all or nothing: one fault and no row is saved. What each row would do is shown first, and Save stores
+   exactly what was shown. If something changed meanwhile, the file has to be chosen again.
+4. A file never deletes a client and never switches one on or off. A new client starts switched off.
+5. TEST and LIVE never stand in one file of orders, trades or positions. The sheet Actions holds all actions of the days, because
+   most of them belong to neither.
+
+OPTIONS CONSIDERED:
+- CSV: no library, but Excel turns codes and long numbers into something else when it opens one.
+- Saving the good rows and listing the bad ones: nobody then knows which half of the list counts.
+
+REVISIT WHEN:
+Smit wants switching on or off from a file.

@@ -10,6 +10,7 @@ import type {
   AdminToReset,
   AppState,
   ClientDraft,
+  ClientListCheck,
   ClientTest,
   Colours,
   Dashboard,
@@ -118,6 +119,12 @@ export const engine = {
   saveClient: (draft: ClientDraft) => call<void>('accounts_save_client', { draft }),
   switchClient: (id: number, on: boolean) => call<void>('accounts_switch_client', { id, on }),
   deleteClient: (id: number, version: number) => call<void>('accounts_delete_client', { id, version }),
+  /** The name of the saved file; null when the file window was closed. */
+  saveClientList: (isEmpty: boolean) => call<string | null>('accounts_save_list', { isEmpty }),
+  /** Opens the file window and says what the file would do; null when the window was closed. */
+  checkClientList: () => call<ClientListCheck | null>('accounts_check_list'),
+  cancelClientList: () => call<null>('accounts_cancel_list'),
+  loadClientList: (id: string) => call<{ added: number; changed: number }>('accounts_load_list', { id }),
 
   marketData: () => call<MarketDataView>('market_data_overview'),
   instruments: (query: InstrumentsQuery) => call<InstrumentsView>('market_data_instruments', { query }),
