@@ -122,6 +122,7 @@ impl Maker {
                 .await?;
                 let why = format!("The backup of {} was restored", when(manifest.made_at));
                 stop_after_restore(&mut tx, now, &why).await?;
+                crate::office::store::stop_after_restore(&mut tx).await?;
                 actions::save(&mut tx, &action).await?;
                 tx.commit().await
             };

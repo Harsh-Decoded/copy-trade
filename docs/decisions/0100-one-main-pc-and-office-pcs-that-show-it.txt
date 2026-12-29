@@ -1,0 +1,23 @@
+DECISION 0100: One main PC does the work, office PCs show it
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: Claude, the recommended option of the brief of part 10 (decision 0032); Smit can change it
+
+DECISION:
+The app mirrors, reads and stores on one main PC. An office PC runs the same setup, but only shows the main PC and presses its
+buttons. It keeps no key, trade, client or user; only the address and certificate of the main PC, its own name and secret and
+its app log. Every call of a window stands once in crates/engine/src/calls.rs: the main PC runs it directly, an office PC sends
+it. The gate (access.rs), the sessions and the record of actions are the same for both.
+
+OPTIONS CONSIDERED:
+- A page in the browser: no install, but Smit asked for an own window with an icon, and a browser keeps passwords and pages.
+- The database opened to the network, with the whole app on each PC: two apps that both mirror, the gate goes round the server,
+  and the password of the database stands on every PC.
+- A server on the internet: something to pay, and client data outside the office.
+
+CONSEQUENCES:
+When the main PC is off, no office PC works. Mirroring never depends on an office PC. A new call is added in one place, and a
+test compares the table with the calls of the pages.
+
+REVISIT WHEN:
+A second main PC has to take over by itself, or people outside the office need the app.

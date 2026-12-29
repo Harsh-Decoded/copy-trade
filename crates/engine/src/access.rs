@@ -8,9 +8,10 @@ use std::time::Duration;
 
 use domain::rights::{AccessRight, Permission};
 use domain::users::{IDLE_TIME, UserId};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::actions::MAIN_PC;
 use crate::clock::Clock;
 use crate::events::{EngineEvent, EventBus};
 use crate::problem::Problem;
@@ -19,9 +20,54 @@ use crate::problem::Problem;
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SessionId(Uuid);
 
+impl SessionId {
+    /// Only for the encrypted connection to the office PC that opened it (part 10).
+    pub(crate) fn as_text(self) -> String {
+        self.0.simple().to_string()
+    }
+
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        Uuid::try_parse(text).ok().map(Self)
+    }
+}
+
 impl std::fmt::Debug for SessionId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("SessionId([redacted])")
+    }
+}
+
+/// The PC a person sits at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Pc {
+    /// The one where the app mirrors.
+    Main,
+    /// One that an admin let in (brief of part 10).
+    Office { pc_id: i64, name: String },
+}
+
+impl Pc {
+    /// As in the PC column of the records.
+    pub fn name(&self) -> &str {
+        match self {
+            Pc::Main => MAIN_PC,
+            Pc::Office { name, .. } => name,
+        }
+    }
+
+    /// In a sentence of the records: "On the main PC", "On Dealing desk 2".
+    pub(crate) fn on(&self) -> String {
+        match self {
+            Pc::Main => format!("On the {MAIN_PC}"),
+            Pc::Office { name, .. } => format!("On {name}"),
+        }
+    }
+
+    pub(crate) fn office_pc(&self) -> Option<i64> {
+        match self {
+            Pc::Main => None,
+            Pc::Office { pc_id, .. } => Some(*pc_id),
+        }
     }
 }
 
@@ -33,10 +79,12 @@ pub struct Person {
     pub right: AccessRight,
     /// The password came from an admin: nothing but choosing an own one (or logging out) is allowed.
     pub must_change: bool,
+    /// Every action of the session is saved with it (part 10, rules 15 and 16).
+    pub pc: Pc,
 }
 
 /// Why a session ended without the person pressing Log out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EndReason {
     /// 12 hours without use.
@@ -45,6 +93,10 @@ pub enum EndReason {
     ByAdmin,
     /// The person changed the own password somewhere else.
     PasswordChanged,
+    /// The office PC was not heard for 10 minutes (part 10, rule 18).
+    Away,
+    /// The office PC was removed, or office PCs are not let in any more (part 10, rules 1 and 12).
+    PcOut,
 }
 
 #[derive(Debug)]
@@ -129,6 +181,25 @@ impl Access {
         self.end_where(reason, |id, open| open.person.user_id == *user_id && Some(id) != keep)
     }
 
+    /// Ends the session of an office PC. Returns whether there was one.
+    pub(crate) fn end_at(&self, pc_id: i64, reason: EndReason) -> bool {
+        self.end_where(reason, |_, open| open.person.pc.office_pc() == Some(pc_id)) > 0
+    }
+
+    /// The sessions of an office PC: one, except for the moment in which another person logs in there.
+    pub(crate) fn sessions_at(&self, pc_id: i64) -> Vec<SessionId> {
+        let sessions = self.sessions();
+        let at = sessions.iter().filter(|(_, open)| open.person.pc.office_pc() == Some(pc_id));
+        at.map(|(id, _)| *id).collect()
+    }
+
+    /// The user IDs that are logged in at office PCs, by PC.
+    pub(crate) fn at_office_pcs(&self) -> HashMap<i64, UserId> {
+        let sessions = self.sessions();
+        let at = sessions.values().filter_map(|open| Some((open.person.pc.office_pc()?, open.person.user_id.clone())));
+        at.collect()
+    }
+
     /// Rule 7: ends the sessions that were not used for 12 hours.
     pub fn end_idle(&self) -> usize {
         let now = self.clock.running_for();
@@ -141,7 +212,8 @@ impl Access {
             self.sessions().extract_if(|id, open| ends(*id, open)).map(|(id, open)| (id, open.person)).collect();
         for (session, person) in &ended {
             tracing::info!(event = "session.ended", user = %person.user_id, reason = ?reason, "Session ended");
-            self.bus.publish(EngineEvent::SessionEnded { session: *session, reason });
+            let at = person.pc.office_pc();
+            self.bus.publish(EngineEvent::SessionEnded { session: *session, at, reason });
         }
         ended.len()
     }
@@ -159,7 +231,7 @@ mod tests {
     }
 
     fn person(right: AccessRight) -> Person {
-        Person { user_id: UserId::parse("asha").unwrap(), name: "Asha".into(), right, must_change: false }
+        Person { user_id: UserId::parse("asha").unwrap(), name: "Asha".into(), right, must_change: false, pc: Pc::Main }
     }
 
     #[test]
@@ -200,7 +272,10 @@ mod tests {
         assert_eq!(access.person(session).unwrap_err().code, "session.ended");
         access.used(session);
         assert!(access.person(session).is_err(), "use does not bring it back");
-        assert_eq!(events.try_recv().unwrap(), EngineEvent::SessionEnded { session, reason: EndReason::Idle });
+        assert_eq!(
+            events.try_recv().unwrap(),
+            EngineEvent::SessionEnded { session, at: None, reason: EndReason::Idle }
+        );
     }
 
     #[test]

@@ -29,7 +29,7 @@ export const STEP: Record<StepId, StepWords> = {
     about: 'The app reads the master’s trades from the trade files of your dealer software, or from one XTS account.',
     points: {
       title: 'Have this ready',
-      lines: ['The folder with the XTS or GETS trade files, as this PC reaches it', 'The account whose trades are mirrored, as the files write it', 'For an XTS account instead of files: its XTS log in, so do the next step first'],
+      lines: ['The folder with the XTS or GETS trade files, as the main PC reaches it', 'The account whose trades are mirrored, as the files write it', 'For an XTS account instead of files: its XTS log in, so do the next step first'],
     },
     done_when: 'This step is done when the app has read the trades of a master.',
   },
@@ -79,7 +79,7 @@ export const STEP: Record<StepId, StepWords> = {
     about: 'After the market the app writes the report of the day and saves everything it knows in a backup.',
     points: {
       title: 'What to do',
-      lines: ['Choose a second folder for the backups, best on another PC', 'Press Back up now', 'Look at the time and the folder of the report', 'Switch on the start with Windows, if this PC is switched off at night'],
+      lines: ['Choose a second folder for the backups, best on another PC', 'Press Back up now', 'Look at the time and the folder of the report', 'Switch on the start with Windows, if the main PC is switched off at night'],
     },
     done_when: 'This step is done when there is one good backup. The app loads each backup and counts it.',
   },

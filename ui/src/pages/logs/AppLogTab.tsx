@@ -11,6 +11,7 @@ import { DataTable, SearchBox, useColumns, type Column } from '@/components/app/
 import { useDebounced } from '@/hooks/use-debounced'
 import { useToday } from '@/hooks/use-today'
 import { engine } from '@/lib/engine/api'
+import { useOffice } from '@/lib/engine/live'
 import { appLogQuery } from '@/lib/engine/queries'
 import type { LogLevelFilter, LogLine } from '@/lib/engine/types'
 import { fmtTimeMs } from '@/lib/format'
@@ -67,6 +68,7 @@ export function AppLogTab() {
   const { shown, menu } = useColumns('app-log', COLUMNS)
   const lines = log.data?.pages.flatMap((page) => page.lines)
   const first = log.data?.pages[0]?.days.toSorted()[0]
+  const isMainPc = useOffice() === null
   const openLogs = () => void engine.openLogFolder().catch((e: unknown) => toastFailure('The log folder did not open', e))
   return (
     <>
@@ -76,10 +78,13 @@ export function AppLogTab() {
         <SearchBox label="Find in the log" value={search} onChange={setSearch} className="max-w-[300px] flex-1" />
         <span className="ml-auto flex gap-2">
           {menu}
-          <AppButton onClick={openLogs}>
-            <FolderIcon />
-            Open log folder
-          </AppButton>
+          {/* The lines are those of the main PC, and so is their folder. */}
+          {isMainPc && (
+            <AppButton onClick={openLogs}>
+              <FolderIcon />
+              Open log folder
+            </AppButton>
+          )}
         </span>
       </div>
       {log.error && (

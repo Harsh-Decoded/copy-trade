@@ -1,7 +1,7 @@
 //! The running engine: the handle the desktop shell holds after a successful start.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use domain::ist::ist_day;
@@ -28,6 +28,7 @@ use crate::health::{DatabaseHealth, Health};
 use crate::market_data::MarketData;
 use crate::masters::Masters;
 use crate::mirroring::Mirroring;
+use crate::office::Office;
 use crate::platform::db;
 use crate::platform::logfile::read::{self as log_read, LogPage, LogQuery};
 use crate::platform::one_copy::OneCopy;
@@ -62,6 +63,16 @@ pub struct Engine {
     inner: Arc<Inner>,
 }
 
+/// An engine that does not keep the app running, for the office PCs' door, which is a part of the engine itself.
+#[derive(Debug, Clone)]
+pub(crate) struct WeakEngine(Weak<Inner>);
+
+impl WeakEngine {
+    pub fn upgrade(&self) -> Option<Engine> {
+        self.0.upgrade().map(|inner| Engine { inner })
+    }
+}
+
 #[derive(Debug)]
 struct Inner {
     pool: PgPool,
@@ -80,6 +91,7 @@ struct Inner {
     risk: Risk,
     corrections: Corrections,
     daily: Daily,
+    office: Office,
     /// The app's own database (an installed copy), stopped last.
     own_database: Option<OwnDatabase>,
     running: Mutex<Option<Running>>,
@@ -117,6 +129,7 @@ pub(crate) struct Parts {
     pub risk: Risk,
     pub corrections: Corrections,
     pub daily: Daily,
+    pub office: Office,
     pub own_database: Option<OwnDatabase>,
     pub health_task: JoinHandle<()>,
     pub stop: watch::Sender<bool>,
@@ -137,15 +150,16 @@ impl Engine {
         };
         service_tasks.push(problem_watch::spawn(watched, &parts.stop));
         service_tasks.push(parts.daily.spawn(&parts.stop));
-        let running = Running {
-            health_task: parts.health_task,
-            idle_task: end_idle_sessions(parts.access.clone(), parts.stop.subscribe()),
-            service_tasks,
-            stop: parts.stop,
-            one_copy: parts.one_copy,
-        };
-        Self {
-            inner: Arc::new(Inner {
+        let inner = Arc::new_cyclic(|weak| {
+            service_tasks.push(parts.office.spawn(WeakEngine(weak.clone()), &parts.stop));
+            let running = Running {
+                health_task: parts.health_task,
+                idle_task: end_idle_sessions(parts.access.clone(), parts.stop.subscribe()),
+                service_tasks,
+                stop: parts.stop,
+                one_copy: parts.one_copy,
+            };
+            Inner {
                 pool: parts.pool,
                 clock: parts.clock,
                 bus: parts.bus,
@@ -162,10 +176,12 @@ impl Engine {
                 risk: parts.risk,
                 corrections: parts.corrections,
                 daily: parts.daily,
+                office: parts.office,
                 own_database: parts.own_database,
                 running: Mutex::new(Some(running)),
-            }),
-        }
+            }
+        });
+        Self { inner }
     }
 
     /// Events as they happen, for the window.
@@ -225,6 +241,11 @@ impl Engine {
     /// The end of the day, the backups and what else the app does by itself.
     pub fn daily(&self) -> &Daily {
         &self.inner.daily
+    }
+
+    /// The office PCs that work with this app over the network.
+    pub fn office(&self) -> &Office {
+        &self.inner.office
     }
 
     /// What a new office still needs before it can start in TEST.
@@ -302,6 +323,7 @@ impl Engine {
             accounts: &inner.accounts,
             market_data: &inner.market_data,
             daily: &inner.daily,
+            office: &inner.office,
             mirroring: &inner.mirroring,
             problems: &inner.problems,
             own_database: inner.own_database.as_ref(),

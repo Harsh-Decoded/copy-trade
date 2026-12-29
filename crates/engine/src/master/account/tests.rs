@@ -116,6 +116,7 @@ impl Desk {
             name: "Asha Mehta".into(),
             right: domain::rights::AccessRight::Everything,
             must_change: false,
+            pc: crate::access::Pc::Main,
         };
         let (days, contracts) = (crate::calendar::trading_days(), contracts());
         let now = at(TODAY, 10, 40);

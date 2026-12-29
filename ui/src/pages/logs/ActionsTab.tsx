@@ -27,7 +27,8 @@ const columns = (oneDay: boolean): Column<ActionRow, ActionsSort>[] => [
     cell: (a) => <span className="font-mono text-[0.78125rem] whitespace-nowrap">{oneDay ? fmtTimeMs(a.at) : fmtDayTime(a.at)}</span>,
   },
   { id: 'who', head: 'Who', width: '11%', sort: 'who', cell: (a) => <span title={a.name ?? undefined}>{whoWords(a)}</span> },
-  { id: 'action', head: 'Action', width: '22%', sort: 'action', cell: (a) => <span className="font-medium">{a.title}</span> },
+  { id: 'pc', head: 'PC', width: '13%', cell: (a) => a.pc },
+  { id: 'action', head: 'Action', width: '20%', sort: 'action', cell: (a) => <span className="font-medium">{a.title}</span> },
   { id: 'details', head: 'Details', cell: (a) => <span className="wrap-anywhere text-muted-foreground">{a.details}</span> },
   {
     id: 'result',
@@ -98,7 +99,7 @@ export function ActionsTab({ day, onDay }: { day: PickedDay; onDay: (day: Picked
               setSort(nextSort(sort, by, by !== 'time'))
               setPage(0)
             }}
-            minWidth={760}
+            minWidth={860}
           />
         ) : (
           <Nothing>{filtered ? 'No action fits these filters.' : 'Nothing was done on this day.'}</Nothing>

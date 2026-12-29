@@ -93,8 +93,11 @@ const fn status_phrase(status: u16) -> &'static str {
         409 => "Conflict",
         422 => "Unprocessable Content",
         423 => "Locked",
+        429 => "Too Many Requests",
         500 => "Internal Server Error",
+        502 => "Bad Gateway",
         503 => "Service Unavailable",
+        504 => "Gateway Timeout",
         _ => "Error",
     }
 }

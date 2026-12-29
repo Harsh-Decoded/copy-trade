@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use super::forms::{ClientDraft, RoundingChoice, SizeKind};
 use super::list_file::{self, Column, Named, ReadList, ReadRow, products_words, yes_no};
-use super::state::{SavedClient, State};
+use super::state::{OpenList, SavedClient, State};
 use super::view::size_words;
 use super::{Accounts, Names, may_be_client, store, tested, visible_client};
 use crate::access::{Person, SessionId};
@@ -88,6 +88,11 @@ fn file_name(path: &Path) -> String {
     path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
 }
 
+/// Whether the person still waits for this check.
+fn is_wanted(state: &State, session: SessionId, id: Uuid) -> bool {
+    state.lists.get(&session).is_some_and(|list| list.is_checking(id))
+}
+
 fn not_a_list(words: String) -> Problem {
     Problem::new(422, "client_list.not_read", words, Uuid::new_v4())
 }
@@ -129,7 +134,8 @@ impl Accounts {
             if is_empty { format!("An empty list, {file}") } else { format!("{}, {file}", many(clients.len())) };
         let (now, code) = (self.commands().clock.now(), ActionCode::ClientListSaved);
         let action = Action::done(now, (&person).into(), code, details, Uuid::new_v4());
-        self.commands().save_file(&action, path, excel::write(made, path)).await
+        let bytes = excel::bytes(made).await?;
+        self.commands().save_file(&action, path, excel::write(bytes, path)).await
     }
 
     /// Rule 10: what each row would do. Asks the broker about codes that are new; nothing is saved.
@@ -138,8 +144,9 @@ impl Accounts {
         let id = Uuid::new_v4();
         let (clients, names) = {
             let mut state = self.shared.state.lock().await;
-            state.checked_list = None;
-            state.checking_list = Some(id);
+            // The lists of people who are logged out by now go too.
+            state.lists.retain(|session, _| self.commands().access.person(*session).is_ok());
+            state.lists.insert(session, OpenList::Checking(id));
             (state.clients.clone(), self.names(&mut *self.acquire().await?, &state).await?)
         };
         let file = file_name(path);
@@ -150,7 +157,7 @@ impl Accounts {
         let (mut rows, mut in_file, mut confirmed) = (Vec::new(), BTreeSet::new(), 0);
         for row in &read.rows {
             // A new code takes the broker a second or more, so a check that nobody waits for ends here.
-            if self.shared.state.lock().await.checking_list != Some(id) {
+            if !is_wanted(&*self.shared.state.lock().await, session, id) {
                 return Err(not_wanted());
             }
             let checked = self.check_row(row, &mut check).await?;
@@ -187,11 +194,13 @@ impl Accounts {
         }
         let can_save = rows.iter().all(|row| row.kind != RowKind::Fault) && !list.clients.is_empty();
         let mut state = self.shared.state.lock().await;
-        if state.checking_list != Some(id) {
+        if !is_wanted(&state, session, id) {
             return Err(not_wanted());
         }
-        state.checking_list = None;
-        state.checked_list = can_save.then_some(list);
+        state.lists.remove(&session);
+        if can_save {
+            state.lists.insert(session, OpenList::Checked(list));
+        }
         drop(state);
         let not_in_file = check.clients.into_values().filter(|client| !in_file.contains(&client.id));
         let not_in_file = not_in_file.map(|client| client.name).collect();
@@ -201,8 +210,7 @@ impl Accounts {
     /// The window with the list was closed: a check that still runs stops, and what it found is forgotten.
     pub async fn cancel_list(&self, session: SessionId) -> Result<(), Problem> {
         self.commands().access.allow(session, Permission::ChangeSettings)?;
-        let mut state = self.shared.state.lock().await;
-        (state.checking_list, state.checked_list) = (None, None);
+        self.shared.state.lock().await.lists.remove(&session);
         Ok(())
     }
 
@@ -210,7 +218,10 @@ impl Accounts {
     pub async fn load_list(&self, session: SessionId, id: Uuid) -> Result<ListSaved, Problem> {
         let person = self.commands().gate(session, Permission::ChangeSettings, ActionCode::ClientListLoaded).await?;
         let mut state = self.shared.state.lock().await;
-        let list = state.checked_list.clone().filter(|list| list.id == id).ok_or_else(check_again)?;
+        let list = match state.lists.get(&session) {
+            Some(OpenList::Checked(list)) if list.id == id => list.clone(),
+            _ => return Err(check_again()),
+        };
         let seen = |id: i64, version: i64| state.clients.get(&id).filter(|client| client.version == version);
         if list.same.iter().any(|(id, version)| seen(*id, *version).is_none()) {
             return Err(check_again());
@@ -250,7 +261,7 @@ impl Accounts {
             }
             state.clients.insert(client.id, client);
         }
-        state.checked_list = None;
+        state.lists.remove(&session);
         drop(state);
         self.saved();
         Ok(saved)

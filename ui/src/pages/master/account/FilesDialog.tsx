@@ -1,21 +1,18 @@
 // The same day from XTS and from the XTS files of the dealer software: both must give the same trades.
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { FolderIcon } from 'lucide-react'
 import { AppButton } from '@/components/app/button'
 import { AppDialog } from '@/components/app/dialog'
-import { TextField } from '@/components/app/fields'
+import { FolderField } from '@/components/app/folder-field'
 import { Banner, Refusal } from '@/components/app/note'
 import { Num, Units } from '@/components/app/numbers'
 import { Panel } from '@/components/app/page'
 import { DataTable, type Column } from '@/components/app/table'
 import { useSubmit } from '@/hooks/use-submit'
 import { accountSource, type FilesCompared, type SegmentCompared } from '@/lib/engine/account-source'
-import { engine } from '@/lib/engine/api'
 import { useCanSave } from '@/lib/engine/live'
 import { mastersQuery } from '@/lib/engine/queries'
 import { fmtClock, fmtDay } from '@/lib/format'
-import { toastFailure } from '@/lib/toast'
 import { useChosenMaster } from '../chosen'
 import { TradeTable } from './TradeTable'
 import { filesSummary, knownFolder } from './words'
@@ -71,14 +68,6 @@ export function FilesDialog({ account, onClose }: { account: string; onClose: ()
   const [compared, setCompared] = useState<FilesCompared | null>(null)
   const { busy, refusal, fields, run } = useSubmit()
   const compare = () => run(async () => setCompared(await accountSource.compareFiles(master, folder)))
-  const choose = async () => {
-    try {
-      const picked = await engine.chooseMasterFolder(folder)
-      if (picked !== null) setFolder(picked)
-    } catch (e) {
-      toastFailure('The folder window did not open', e)
-    }
-  }
   return (
     <AppDialog
       title="Compare with the XTS files"
@@ -100,13 +89,7 @@ export function FilesDialog({ account, onClose }: { account: string; onClose: ()
     >
       {/* A log in that is out has no field here. */}
       <Refusal error={refusal ?? fields.log_in_id} title="Nothing was compared" />
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-        <TextField label="Folder" value={folder} onChange={setFolder} hint="The folder that holds the folders of each segment" error={fields.folder} autoFocus={folder === ''} />
-        <AppButton className="mt-[23px] h-9" onClick={() => void choose()}>
-          <FolderIcon />
-          Choose
-        </AppButton>
-      </div>
+      <FolderField label="Folder" value={folder} onChange={setFolder} hint="The folder that holds the folders of each segment" error={fields.folder} autoFocus={folder === ''} />
       {compared && <Result compared={compared} />}
       <p className="text-2xs text-muted-foreground">The files may be a little behind: compare again in a few seconds. Comparing changes nothing.</p>
     </AppDialog>

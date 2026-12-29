@@ -603,7 +603,7 @@ impl Accounts {
     /// The typed key, or the saved one when none was typed.
     async fn keys_of(&self, draft: &LogInDraft) -> Result<Keys, Problem> {
         if let Some(id) = draft.id.filter(|_| draft.key.trim().is_empty()) {
-            let words = "The saved key is not in the key store of this PC. Type it again.";
+            let words = "The saved key is not in the key store of the main PC. Type it again.";
             return self.saved_keys(id).await?.ok_or_else(|| wrong_field("key", words));
         }
         Ok(Keys { key: Secret::new(draft.key.trim()), secret: Secret::new(draft.secret.trim()) })

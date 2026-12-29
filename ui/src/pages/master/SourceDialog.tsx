@@ -2,10 +2,11 @@
 // read of exactly what is filled in.
 import { useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { FileTextIcon, FolderIcon, SlidersHorizontalIcon } from 'lucide-react'
+import { FileTextIcon, SlidersHorizontalIcon } from 'lucide-react'
 import { AppButton } from '@/components/app/button'
 import { AppDialog } from '@/components/app/dialog'
 import { TextField } from '@/components/app/fields'
+import { FolderField } from '@/components/app/folder-field'
 import { Refusal } from '@/components/app/note'
 import { Checkbox } from '@/components/ui/checkbox'
 import { FieldError, FieldLegend, FieldSet } from '@/components/ui/field'
@@ -16,7 +17,6 @@ import { useCanSave } from '@/lib/engine/live'
 import { folderQuery } from '@/lib/engine/queries'
 import type { Columns, FileKind, Segment, SegmentLook, SourceDraft, SourceView, TestRead } from '@/lib/engine/types'
 import { SEGMENTS, segmentWords } from '@/lib/engine/words'
-import { toastFailure } from '@/lib/toast'
 import { useChosenMaster } from './chosen'
 import { changedSegments } from './columns'
 import { ColumnsDialog } from './ColumnsDialog'
@@ -84,16 +84,6 @@ export function SourceDialog({ kind, source, onClose }: { kind: FileKind; source
     if (await saving.run(() => engine.saveSource(master, draft))) onClose()
     // Why it was refused stands beside the fields.
     else setStep('form')
-  }
-  const choose = async () => {
-    try {
-      const picked = await engine.chooseMasterFolder(folder)
-      if (picked === null) return
-      setFolder(picked)
-      setLooked(picked)
-    } catch (e) {
-      toastFailure('The folder window did not open', e)
-    }
   }
 
   const { account: wrongAccount, count_from: wrongDay, folder: wrongFolder, segments: wrongSegments, columns: wrongColumns } = { ...reading.fields, ...saving.fields }
@@ -163,20 +153,15 @@ export function SourceDialog({ kind, source, onClose }: { kind: FileKind; source
         <TextField label="Account code of the master" value={account} onChange={setAccount} hint={`As written in the ${name}`} error={wrongAccount} autoFocus />
         <TextField label="Count from" type="date" max={today} value={countFrom} onChange={(day) => day && setCountFrom(day)} hint="Earlier, when the master holds older positions" error={wrongDay} />
       </div>
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-        <TextField
-          label="Folder"
-          value={folder}
-          onChange={setFolder}
-          onBlur={() => setLooked(folder)}
-          hint="The folder that holds the folders of each segment"
-          error={wrongFolder ?? (looked === folder ? folderProblem : undefined)}
-        />
-        <AppButton className="mt-[23px] h-9" onClick={() => void choose()}>
-          <FolderIcon />
-          Choose
-        </AppButton>
-      </div>
+      <FolderField
+        label="Folder"
+        value={folder}
+        onChange={setFolder}
+        onChosen={setLooked}
+        onBlur={() => setLooked(folder)}
+        hint="The folder that holds the folders of each segment"
+        error={wrongFolder ?? (looked === folder ? folderProblem : undefined)}
+      />
       <FieldSet className="gap-0">
         <FieldLegend variant="label" className="mb-[5px]">
           Segments

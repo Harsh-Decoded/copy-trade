@@ -20,7 +20,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use tokio::sync::{Mutex, Notify};
 use uuid::Uuid;
 
-use crate::access::{Access, EndReason, Person, SessionId};
+use crate::access::{Access, EndReason, Pc, Person, SessionId};
 use crate::actions::{self, Action, ActionCode, Who};
 use crate::clock::Clock;
 use crate::events::{EngineEvent, EventBus};
@@ -70,7 +70,7 @@ impl Colours {
 }
 
 /// The logged-in person as the window shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Me {
     pub user_id: UserId,
     pub name: String,
@@ -192,11 +192,11 @@ impl Users {
             colours: Colours::default(),
             version: 1,
         };
-        let who = who(&user);
+        let who = who(&user, &Pc::Main);
         let created = Action::done(now, who.clone(), ActionCode::FirstAdmin, user.user_id.as_str(), trace_id)
             .about(&user.user_id)
             .values(None, Some(visible(&user)));
-        let logged_in = Action::done(now, who, ActionCode::LogIn, "On the main PC", trace_id).about(&user.user_id);
+        let logged_in = Action::done(now, who, ActionCode::LogIn, Pc::Main.on(), trace_id).about(&user.user_id);
         let saved = async {
             store::insert(&mut tx, &user, now, None).await?;
             store::update(&mut tx, &user, now, None).await?;
@@ -208,11 +208,16 @@ impl Users {
         tracing::info!(event = "user.first_admin", user = %user.user_id, trace_id = %trace_id.simple(), "First admin created");
         self.bus.publish(EngineEvent::UsersChanged);
         self.bus.publish(EngineEvent::ActionsChanged);
-        Ok(self.open_session(&user))
+        Ok(self.open_session(&user, Pc::Main))
     }
 
-    /// Log in with a user ID and a password.
+    /// Log in on the main PC with a user ID and a password.
     pub async fn log_in(&self, typed_id: &str, password: &Secret) -> Result<LoggedIn, Problem> {
+        self.log_in_at(Pc::Main, typed_id, password).await
+    }
+
+    /// Log in on any PC. The same users, passwords and locks everywhere (part 10, rule 14).
+    pub(crate) async fn log_in_at(&self, pc: Pc, typed_id: &str, password: &Secret) -> Result<LoggedIn, Problem> {
         let mut unknown = self.one_at_a_time.lock().await;
         let trace_id = Uuid::new_v4();
         let typed = typed_id.trim().to_lowercase();
@@ -225,14 +230,14 @@ impl Users {
         let now = self.clock.now();
         if let Some(until) = tries.lock_at(now) {
             let details = format!("Locked until {}", hour_and_minute(until));
-            self.save_alone(&log_in_refused(user.as_ref(), now, "locked", details, trace_id)).await?;
+            self.save_alone(&log_in_refused((user.as_ref(), &pc), now, "locked", details, trace_id)).await?;
             return Err(locked(until, trace_id));
         }
         let hash = user.as_ref().and_then(|user| user.password_hash.clone());
         if !self.verify(password, hash, trace_id).await? {
             let tries = tries.after_wrong(now);
             let details = wrong_password_words(tries, user.is_some());
-            let action = log_in_refused(user.as_ref(), now, "wrong_password", details, trace_id);
+            let action = log_in_refused((user.as_ref(), &pc), now, "wrong_password", details, trace_id);
             self.save_wrong_try(user.as_ref(), tries, &action).await?;
             if user.is_none() {
                 unknown.keep(&typed, tries, now);
@@ -249,17 +254,17 @@ impl Users {
         let Some(mut user) = user else { return Err(wrong_password(tries.left(), trace_id)) };
         if user.state == UserState::SwitchedOff {
             let details = "The user is switched off".to_owned();
-            self.save_alone(&log_in_refused(Some(&user), now, "switched_off", details, trace_id)).await?;
+            self.save_alone(&log_in_refused((Some(&user), &pc), now, "switched_off", details, trace_id)).await?;
             let words = "This user is switched off. Ask an admin to switch it on.";
             return Err(Problem::new(403, "login.switched_off", words, trace_id));
         }
         user.tries = Tries::default();
         user.last_login_at = Some(now);
-        let details = if user.must_change { "On the main PC, with the first password" } else { "On the main PC" };
-        let action = Action::done(now, who(&user), ActionCode::LogIn, details, trace_id).about(&user.user_id);
+        let details = if user.must_change { format!("{}, with the first password", pc.on()) } else { pc.on() };
+        let action = Action::done(now, who(&user, &pc), ActionCode::LogIn, details, trace_id).about(&user.user_id);
         self.save_change(&user, None, &action).await?;
-        tracing::info!(event = "login.done", user = %user.user_id, trace_id = %trace_id.simple(), "Logged in");
-        Ok(self.open_session(&user))
+        tracing::info!(event = "login.done", user = %user.user_id, pc = pc.name(), trace_id = %trace_id.simple(), "Logged in");
+        Ok(self.open_session(&user, pc))
     }
 
     /// Log out, pressed by the person. The one action that is never refused: leaving a session open because its record
@@ -269,7 +274,7 @@ impl Users {
         let Ok(person) = self.access.person(session) else { return };
         self.access.close(session);
         let trace_id = Uuid::new_v4();
-        let action = Action::done(self.clock.now(), (&person).into(), ActionCode::LogOut, "On the main PC", trace_id)
+        let action = Action::done(self.clock.now(), (&person).into(), ActionCode::LogOut, person.pc.on(), trace_id)
             .about(&person.user_id);
         tracing::info!(event = "logout.done", user = %person.user_id, trace_id = %trace_id.simple(), "Logged out");
         // A failure is in the app log already.
@@ -314,7 +319,7 @@ impl Users {
         user.password_hash = Some(self.hash(new, trace_id).await?);
         user.must_change = false;
         user.tries = Tries::default();
-        let details = if first { "First log in" } else { "On the main PC" };
+        let details = if first { "First log in".to_owned() } else { person.pc.on() };
         let action = Action::done(now, (&person).into(), code, details, trace_id).about(&user.user_id);
         self.save_change(&user, Some(&user.user_id), &action).await?;
         self.access.change(session, |open| open.must_change = false);
@@ -393,12 +398,13 @@ impl Users {
         })
     }
 
-    fn open_session(&self, user: &UserRow) -> LoggedIn {
+    fn open_session(&self, user: &UserRow, pc: Pc) -> LoggedIn {
         let session = self.access.open(Person {
             user_id: user.user_id.clone(),
             name: user.name.clone(),
             right: user.right,
             must_change: user.must_change,
+            pc,
         });
         LoggedIn { session, me: me(user) }
     }
@@ -464,13 +470,14 @@ impl Users {
 }
 
 fn log_in_refused(
-    user: Option<&UserRow>,
+    (user, pc): (Option<&UserRow>, &Pc),
     now: Timestamp,
     reason: &'static str,
     details: String,
     trace_id: Uuid,
 ) -> Action {
-    let action = Action::done(now, user.map_or(Who::Unknown, who), ActionCode::LogIn, details, trace_id);
+    let who = user.map_or_else(|| Who::Unknown { pc: pc.clone() }, |user| who(user, pc));
+    let action = Action::done(now, who, ActionCode::LogIn, details, trace_id);
     let action = action.refused(reason);
     match user {
         Some(user) => action.about(&user.user_id),
@@ -478,8 +485,8 @@ fn log_in_refused(
     }
 }
 
-fn who(user: &UserRow) -> Who {
-    Who::Person { user_id: user.user_id.clone(), name: user.name.clone(), right: user.right }
+fn who(user: &UserRow, pc: &Pc) -> Who {
+    Who::Person { user_id: user.user_id.clone(), name: user.name.clone(), right: user.right, pc: pc.clone() }
 }
 
 fn me(user: &UserRow) -> Me {

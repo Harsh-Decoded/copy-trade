@@ -113,6 +113,12 @@ const DONE: Record<string, (subject: string) => string> = {
   client_list_saved: () => 'saved the client list',
   client_list_loaded: () => 'loaded a client list',
   problem_file_saved: () => 'saved a problem file',
+  office_pcs_on: () => 'let office PCs in',
+  office_pcs_off: () => 'let office PCs in no more',
+  office_port_changed: () => 'changed the port for office PCs',
+  office_code_made: () => 'made a connection code for an office PC',
+  office_pc_connected: () => 'connected an office PC',
+  office_pc_removed: () => 'removed an office PC',
 }
 
 const NOTICED: Record<string, string> = {
@@ -148,6 +154,8 @@ export const ENDED: Record<EndReason, string> = {
   idle: 'You were logged out after 12 hours without use.',
   by_admin: 'An admin changed your user or logged you out.',
   password_changed: 'Your password was changed somewhere else.',
+  away: 'This PC had no connection to the main PC for 10 minutes, or the app was opened again on the main PC.',
+  pc_out: 'This PC is not let in any more.',
 }
 
 export type UserStateWords = { words: string; tone: 'ok' | 'warning' | 'neutral' }

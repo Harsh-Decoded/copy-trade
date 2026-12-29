@@ -17,8 +17,8 @@ pub const IDLE_TIME: SignedDuration = SignedDuration::from_hours(12);
 const NAME_MAX: usize = 60;
 
 /// A user ID: 2 to 30 small letters, digits, dots, hyphens or underscores.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
-#[serde(transparent)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(into = "String", try_from = "String")]
 pub struct UserId(String);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -37,6 +37,20 @@ impl UserId {
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+impl TryFrom<String> for UserId {
+    type Error = BadUserId;
+
+    fn try_from(text: String) -> Result<Self, BadUserId> {
+        Self::parse(&text)
+    }
+}
+
+impl From<UserId> for String {
+    fn from(user_id: UserId) -> Self {
+        user_id.0
     }
 }
 

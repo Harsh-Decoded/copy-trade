@@ -14,6 +14,8 @@ use crate::platform::config::Secret;
 pub const SERVICE: &str = "trade-mirroring database";
 /// The same for the XTS keys and sessions (brief of part 4, rule 4).
 pub const XTS_SERVICE: &str = "trade-mirroring xts";
+/// The same for office PCs: the key of the certificate on the main PC, the own secret on an office PC (part 10).
+pub const OFFICE_SERVICE: &str = "trade-mirroring office";
 
 /// Which store the settings chose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

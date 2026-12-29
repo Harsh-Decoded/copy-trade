@@ -11,7 +11,7 @@ use domain::ist::{day_bounds, ist, ist_day};
 use domain::rights::Permission;
 use jiff::civil::Date;
 use jiff::{Span, Timestamp};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 use zip::write::SimpleFileOptions;
@@ -37,6 +37,7 @@ use crate::market_data::MarketData;
 use crate::market_data::view::MarketDataView;
 use crate::masters::{Masters, MastersView};
 use crate::mirroring::Mirroring;
+use crate::office::Office;
 use crate::platform::config::{DB_PASSWORD_VAR, Mode, Secret};
 use crate::platform::disk;
 use crate::platform::own_database::OwnDatabase;
@@ -55,7 +56,7 @@ const STATE: &str = "state.json";
 const ACTIONS: &str = "actions.jsonl";
 
 /// The logs of how many days.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LogsOf {
     Today,
@@ -83,7 +84,7 @@ impl LogsOf {
 }
 
 /// The dialog as a person fills it in.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProblemDraft {
     /// What happened, in the person's own words.
     pub words: String,
@@ -101,6 +102,7 @@ pub(crate) struct Sources<'a> {
     pub mirroring: &'a Mirroring,
     pub problems: &'a Problems,
     pub daily: &'a Daily,
+    pub office: &'a Office,
     pub own_database: Option<&'a OwnDatabase>,
 }
 
@@ -230,6 +232,12 @@ impl Sources<'_> {
                 }
             }
         }
+        if let Some(key) = self.office.certificate_key().await.map_err(|e| no_keys(&e))? {
+            hidden.secret(&key);
+        }
+        for (id, name) in self.office.every_name().await.map_err(|e| self.commands.database_problem(&e))? {
+            hidden.office_pc(id, &name);
+        }
         hidden.this_pc(this_pc);
         tell_pcs(state, &mut hidden);
         old_names::tell_hidden(&self.commands.pool, &mut hidden)
@@ -261,6 +269,7 @@ impl Sources<'_> {
             "settings": { "end_of_day": self.daily.end_of_day(session).await?, "mirroring": rules },
             "mirroring": { "mode": run.mode, "run": run.run, "since": run.since, "why": run.words, "killed": run.killed, "no_new_positions": run.stops },
             "problems": problems_state(&problems),
+            "office_pcs": self.office.overview(session).await?,
             "backup": {
                 "folder": backups.folder,
                 "second_folder": backups.second_folder,
@@ -463,6 +472,7 @@ fn action_line(row: &ActionRow) -> Value {
     json!({
         "at": row.at,
         "who": row.user_id.as_deref().unwrap_or(&row.actor),
+        "pc": row.pc,
         "right": row.right,
         "action": row.action,
         "title": row.title,

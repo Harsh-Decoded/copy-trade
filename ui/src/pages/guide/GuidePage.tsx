@@ -123,7 +123,7 @@ function Found({ step, view }: { step: GuideStep; view: GuideView }) {
       </Banner>
       {step.id === 'end_of_day' && !view.has_second_folder && (
         <Banner tone="warning" title="There is no second folder for the backups yet">
-          If this PC breaks, its backups are gone too. A folder on another PC keeps them safe.
+          If the main PC breaks, its backups are gone too. A folder on another PC keeps them safe.
         </Banner>
       )}
     </>

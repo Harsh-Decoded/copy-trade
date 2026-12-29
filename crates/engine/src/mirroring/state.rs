@@ -13,7 +13,7 @@ use domain::users::UserId;
 use jiff::Timestamp;
 use jiff::civil::Date;
 use rust_decimal::Decimal;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::store::{NewOrder, Unfinished};
 use crate::platform::config::Mode;
@@ -23,7 +23,7 @@ use crate::problems::{Alerts, NewProblem};
 pub(super) const CLOSED_BEFORE: &str = "Not sent: the app was closed before";
 
 /// Whether master trades are mirrored now (rule 1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Run {
     Stopped,

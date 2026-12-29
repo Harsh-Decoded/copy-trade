@@ -230,7 +230,7 @@ pub(super) async fn log_in_once(shared: &Shared, id: i64, person: Option<&Person
     let opened = match keys::load_keys(&shared.keys, &keys::keys_entry(id), &saved.owner()).await {
         Ok(Some(keys)) => open_own(&broker, &saved, &keys).await,
         Ok(None) => {
-            let words = "The key is not in the key store of this PC. Type it again under Change.".to_owned();
+            let words = "The key is not in the key store of the main PC. Type it again under Change.".to_owned();
             Err(NotOpened { is_refused: true, words })
         }
         Err(e) => Err(NotOpened { is_refused: false, words: format!("The key cannot be read: {e}.") }),

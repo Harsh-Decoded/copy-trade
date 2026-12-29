@@ -11,9 +11,9 @@ use serde_json::Value;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::access::Person;
+use crate::access::{Pc, Person};
 
-/// Where the action was done. Other office PCs come in part 10.
+/// Where the action was done, unless a person did it at another office PC.
 pub const MAIN_PC: &str = "main PC";
 
 /// What was done. The code is stored; the words are for the screens.
@@ -119,10 +119,16 @@ pub enum ActionCode {
     ClientListSaved,
     ClientListLoaded,
     ProblemFileSaved,
+    OfficePcsOn,
+    OfficePcsOff,
+    OfficePortChanged,
+    OfficeCodeMade,
+    OfficePcConnected,
+    OfficePcRemoved,
 }
 
 impl ActionCode {
-    pub const ALL: [ActionCode; 100] = [
+    pub const ALL: [ActionCode; 106] = [
         ActionCode::Started,
         ActionCode::Stopped,
         ActionCode::FirstAdmin,
@@ -223,6 +229,12 @@ impl ActionCode {
         ActionCode::ClientListSaved,
         ActionCode::ClientListLoaded,
         ActionCode::ProblemFileSaved,
+        ActionCode::OfficePcsOn,
+        ActionCode::OfficePcsOff,
+        ActionCode::OfficePortChanged,
+        ActionCode::OfficeCodeMade,
+        ActionCode::OfficePcConnected,
+        ActionCode::OfficePcRemoved,
     ];
 
     /// The stored code, and the words when it was done and when it was refused.
@@ -414,6 +426,18 @@ impl ActionCode {
             }
             ActionCode::ClientListLoaded => ("client_list_loaded", "Loaded a client list", "Client list refused"),
             ActionCode::ProblemFileSaved => ("problem_file_saved", "Saved a problem file", "Problem file refused"),
+            ActionCode::OfficePcsOn => ("office_pcs_on", "Let office PCs in", "Letting office PCs in refused"),
+            ActionCode::OfficePcsOff => {
+                ("office_pcs_off", "Let office PCs in no more", "Switching office PCs off refused")
+            }
+            ActionCode::OfficePortChanged => {
+                ("office_port_changed", "Changed the port for office PCs", "Change of the port refused")
+            }
+            ActionCode::OfficeCodeMade => ("office_code_made", "Made a connection code", "Connection code refused"),
+            ActionCode::OfficePcConnected => ("office_pc_connected", "An office PC was connected", "Office PC refused"),
+            ActionCode::OfficePcRemoved => {
+                ("office_pc_removed", "Removed an office PC", "Removing an office PC refused")
+            }
         }
     }
 
@@ -437,19 +461,37 @@ pub enum Who {
     System,
     /// Someone who typed a user ID that does not exist. What was typed is not kept: it may be a password typed into
     /// the wrong field.
-    Unknown,
+    Unknown {
+        pc: Pc,
+    },
     /// The Windows user who reset an admin password on the main PC without logging in.
     WindowsUser(String),
     Person {
         user_id: UserId,
         name: String,
         right: AccessRight,
+        pc: Pc,
     },
+}
+
+impl Who {
+    /// As in the PC column. What nobody did at another PC, the app did on the main PC.
+    fn pc(&self) -> &str {
+        match self {
+            Who::System | Who::WindowsUser(_) => MAIN_PC,
+            Who::Unknown { pc } | Who::Person { pc, .. } => pc.name(),
+        }
+    }
 }
 
 impl From<&Person> for Who {
     fn from(person: &Person) -> Self {
-        Who::Person { user_id: person.user_id.clone(), name: person.name.clone(), right: person.right }
+        Who::Person {
+            user_id: person.user_id.clone(),
+            name: person.name.clone(),
+            right: person.right,
+            pc: person.pc.clone(),
+        }
     }
 }
 
@@ -508,9 +550,9 @@ impl Action {
 pub async fn save(conn: &mut PgConnection, action: &Action) -> Result<(), sqlx::Error> {
     let (actor, user_id, name, right) = match &action.who {
         Who::System => ("system", None, None, None),
-        Who::Unknown => ("unknown", None, None, None),
+        Who::Unknown { .. } => ("unknown", None, None, None),
         Who::WindowsUser(name) => ("windows_user", None, Some(name.as_str()), None),
-        Who::Person { user_id, name, right } => {
+        Who::Person { user_id, name, right, .. } => {
             ("person", Some(user_id.as_str()), Some(name.as_str()), Some(right.as_str()))
         }
     };
@@ -525,7 +567,7 @@ pub async fn save(conn: &mut PgConnection, action: &Action) -> Result<(), sqlx::
     .bind(user_id)
     .bind(name)
     .bind(right)
-    .bind(MAIN_PC)
+    .bind(action.who.pc())
     .bind(action.code.as_str())
     .bind(if action.refused.is_some() { "refused" } else { "done" })
     .bind(action.refused)

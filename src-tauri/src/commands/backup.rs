@@ -1,42 +1,13 @@
-//! The section Backup of the Settings page, and the restore on a new PC, where nobody can log in yet.
+//! Restoring a backup, which starts the engine again, also on a new PC, where nobody can log in yet. Main PC only.
 
-use engine::daily::backups::{BackupView, BackupsView};
+use engine::daily::backups::BackupView;
 use engine::platform::config::Secret;
 use engine::problem::Problem;
 use tauri::{AppHandle, State};
 
-use super::daily::windows_user;
+use super::this_pc::windows_user;
 use super::{files, heard};
 use crate::state::{self, Shared};
-
-#[tauri::command]
-pub async fn backups(app: AppHandle, shared: State<'_, Shared>) -> Result<BackupsView, Problem> {
-    let (engine, session) = shared.logged_in()?;
-    heard(&app, &shared, session, engine.daily().backups(session).await)
-}
-
-#[tauri::command]
-pub async fn back_up_now(app: AppHandle, shared: State<'_, Shared>) -> Result<BackupsView, Problem> {
-    let (engine, session) = shared.logged_in()?;
-    heard(&app, &shared, session, engine.daily().back_up_now(session).await)
-}
-
-#[tauri::command]
-pub async fn second_folder_save(
-    app: AppHandle,
-    shared: State<'_, Shared>,
-    folder: String,
-    version: i64,
-) -> Result<BackupsView, Problem> {
-    let (engine, session) = shared.logged_in()?;
-    heard(&app, &shared, session, engine.daily().save_second_folder(session, &folder, version).await)
-}
-
-#[tauri::command]
-pub async fn second_folder_try(app: AppHandle, shared: State<'_, Shared>) -> Result<BackupsView, Problem> {
-    let (engine, session) = shared.logged_in()?;
-    heard(&app, &shared, session, engine.daily().try_second_folder(session).await)
-}
 
 /// Loads the backup and starts the engine again, which puts it in place. The window then shows the log in page.
 #[tauri::command]

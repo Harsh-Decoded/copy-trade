@@ -3,7 +3,8 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use engine::mirroring::{Door, Run};
+use engine::mirroring::Run;
+use engine::platform::config::Mode;
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, CloseRequestApi, Emitter, Manager};
@@ -83,13 +84,22 @@ fn mirroring_words(run: Run) -> &'static str {
 }
 
 /// Says in the menu and under the pointer whether mirroring runs.
-pub fn show_mirroring(app: &AppHandle, door: Door) {
+pub fn show_mirroring(app: &AppHandle, mode: Mode, run: Run) {
+    let words = mirroring_words(run);
+    show(app, words, &format!("{}. {words}", mode.words()));
+}
+
+/// The same place on an office PC that does not hear the main PC.
+pub fn show_no_main_pc(app: &AppHandle) {
+    let words = "No connection to the main PC";
+    show(app, words, words);
+}
+
+fn show(app: &AppHandle, words: &str, under_the_pointer: &str) {
     let tray = app.state::<Tray>();
     let (Some(icon), Some(line)) = (&tray.icon, &tray.mirroring) else { return };
-    let words = mirroring_words(door.run);
-    let shown = line
-        .set_text(words)
-        .and_then(|()| icon.set_tooltip(Some(format!("{}, {}. {words}", tray.product, door.mode.words()))));
+    let shown =
+        line.set_text(words).and_then(|()| icon.set_tooltip(Some(format!("{}, {under_the_pointer}", tray.product))));
     if let Err(e) = shown {
         tracing::warn!(event = "tray.not_changed", error = %e, "The icon near the clock could not be changed");
     }

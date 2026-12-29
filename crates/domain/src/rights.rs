@@ -50,7 +50,7 @@ impl AccessRight {
 }
 
 /// What a command needs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Permission {
     /// See the Dashboard, Logs and actions, and the pages of the later parts.

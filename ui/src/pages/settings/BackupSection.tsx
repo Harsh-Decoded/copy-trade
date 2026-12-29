@@ -11,7 +11,7 @@ import { useSubmit } from '@/hooks/use-submit'
 import { useToday } from '@/hooks/use-today'
 import { backupProblem, contentWords, madeWords, reasonWords, secondWords } from '@/lib/backups'
 import { backupsQuery, daily, type Backup, type Backups } from '@/lib/engine/daily'
-import { useCanSave, useMe } from '@/lib/engine/live'
+import { useCanSave, useMe, useOffice } from '@/lib/engine/live'
 import { count, fmtDate, fmtTime } from '@/lib/format'
 import { fileSize } from '@/lib/size'
 import { toastFailure } from '@/lib/toast'
@@ -36,6 +36,7 @@ function All({ view }: { view: Backups }) {
   const today = useToday()
   const [open, setOpen] = useState<Open | null>(null)
   const { busy, run } = useSubmit()
+  const isMainPc = useOffice() === null
   const [maySet, mayBackUp] = [may.includes('change_settings'), may.includes('daily_work')]
   const off = busy || view.doing !== null || !canSave
   const act = (what: () => Promise<Backups>, failed: string) =>
@@ -78,7 +79,7 @@ function All({ view }: { view: Backups }) {
         <div className="flex flex-col items-center gap-2.5 px-5 py-14 text-center">
           <h2 className="text-base font-semibold">{view.doing === 'backup' ? 'The first backup is being made' : 'No backup yet'}</h2>
           <p className="max-w-[480px] text-muted-foreground">
-            If this PC breaks, all clients, settings and records are lost. Choose a second folder on another PC or another disk. The app makes a backup every day at {view.every_day_at} IST.
+            If the main PC breaks, all clients, settings and records are lost. Choose a second folder on another PC or another disk. The app makes a backup every day at {view.every_day_at} IST.
           </p>
           {maySet && (
             <AppButton kind="primary" className="mt-1.5" busy={view.doing === 'backup'} disabled={off} onClick={() => setOpen({ dialog: 'second', first: true })}>
@@ -94,13 +95,14 @@ function All({ view }: { view: Backups }) {
       ) : (
         <>
           <Boxes view={view} onChange={maySet ? () => setOpen({ dialog: 'second', first: false }) : undefined} />
-          <List view={view} onRestore={maySet ? (backup) => setOpen({ dialog: 'restore', backup }) : undefined} off={off} />
+          <List view={view} onRestore={maySet && isMainPc ? (backup) => setOpen({ dialog: 'restore', backup }) : undefined} off={off} />
         </>
       )}
       <div className="border-t px-4 py-2.5">
         <Hint>
           In a backup: users, clients, settings, master trades, orders and all records. Not in it: the XTS keys, the trade files of the master and the app logs.
         </Hint>
+        {!isMainPc && maySet && <Hint>A backup is restored at the main PC only.</Hint>}
       </div>
       {open?.dialog === 'second' && <SecondFolderDialog view={view} isFirst={open.first} onClose={() => setOpen(null)} />}
       {open?.dialog === 'restore' && <RestoreDialog backup={open.backup} onClose={() => setOpen(null)} />}

@@ -1,6 +1,7 @@
-//! The desktop shell's state: starting, running (an engine and the person logged in on this PC), failed (the check
-//! screen), stopping. The window is told only that something changed (`app-state`) and asks again; engine events are
-//! passed on as `engine-event`. The session id stays here: the page never holds it.
+//! The desktop shell's state: starting, running (an engine and the person logged in on this PC), an office PC (the
+//! connection to the main PC instead of an engine, part 10), failed (the check screen), stopping. The window is told only
+//! that something changed (`app-state`) and asks again; engine events are passed on as `engine-event`. The session id
+//! stays here: the page never holds it.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -8,15 +9,18 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use engine::access::{EndReason, SessionId};
 use engine::events::EngineEvent;
 use engine::mirroring::Door;
+use engine::office::link::{self, Link, LinkEvent};
+use engine::platform::startup::start_office_pc;
 use engine::problem::Problem;
 use engine::users::{LoggedIn, Me};
 use engine::{Engine, EngineOptions, StartupReport, VersionInfo};
 use tauri::{AppHandle, Emitter, ExitRequestApi, Manager};
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::tray;
-use crate::view::{AppStateView, PhaseView, ReadyView, report_view};
+use crate::view::{AppStateView, PhaseView, ReadyView, office_view, report_view};
 
 pub const APP_STATE_EVENT: &str = "app-state";
 pub const ENGINE_EVENT: &str = "engine-event";
@@ -24,13 +28,18 @@ pub const ENGINE_EVENT: &str = "engine-event";
 #[derive(Debug)]
 enum Phase {
     Starting,
-    /// The engine stops, to start again on a restored backup.
+    /// What runs here stops, to start again: on a restored backup, as an office PC, or as a PC of its own.
     Restarting {
         /// Somebody pressed Quit meanwhile, so it does not start again.
         quit: bool,
     },
     Running(Running),
-    Failed(StartupReport),
+    /// The app of the main PC is shown here (part 10).
+    Office(Link),
+    Failed {
+        report: StartupReport,
+        is_office_pc: bool,
+    },
     Stopping,
     /// The engine has stopped; the next exit request is let through.
     Stopped,
@@ -54,6 +63,29 @@ struct Current {
     /// Opened from the Start menu entry that gives an admin a new password.
     reset_asked: bool,
     revision: u64,
+}
+
+/// What runs on this PC.
+#[derive(Debug, Clone)]
+pub enum Works {
+    Main(Engine),
+    Office(Link),
+}
+
+impl Works {
+    async fn shutdown(&self) {
+        match self {
+            Works::Main(engine) => engine.shutdown().await,
+            Works::Office(link) => link.shutdown().await,
+        }
+    }
+}
+
+/// Where the commands of a page go: to the engine with the person's session, or to the main PC.
+#[derive(Debug, Clone)]
+pub enum Person {
+    AtMainPc(Engine, SessionId),
+    AtOfficePc(Link),
 }
 
 /// The folders the shell finds for the engine.
@@ -117,8 +149,12 @@ impl Shared {
                 health: running.engine.health(),
                 mode: running.door.mode,
                 run: running.door.run,
+                office: None,
             })),
-            Phase::Failed(report) => PhaseView::Failed { report: report_view(report, self.home.as_deref()) },
+            Phase::Office(link) => office_view(link.view()),
+            Phase::Failed { report, is_office_pc } => {
+                PhaseView::Failed { report: report_view(report, self.home.as_deref()), is_office_pc: *is_office_pc }
+            }
             Phase::Restarting { quit: true } | Phase::Stopping | Phase::Stopped => PhaseView::Stopping,
         };
         AppStateView { revision: current.revision, version: self.version.clone(), phase }
@@ -127,17 +163,50 @@ impl Shared {
     pub fn engine(&self) -> Result<Engine, Problem> {
         match &self.lock().phase {
             Phase::Running(running) => Ok(running.engine.clone()),
-            _ => Err(problem(503, "desktop.not_running", "The app is not running yet. Wait a moment.")),
+            Phase::Office(_) => {
+                Err(problem(403, "desktop.main_pc_only", "This can only be done at the main PC, not at an office PC."))
+            }
+            _ => Err(not_running()),
         }
     }
 
-    /// The engine and the session of the person logged in on this PC: what every command of a page starts with.
+    pub fn works(&self) -> Result<Works, Problem> {
+        match &self.lock().phase {
+            Phase::Running(running) => Ok(Works::Main(running.engine.clone())),
+            Phase::Office(link) => Ok(Works::Office(link.clone())),
+            _ => Err(not_running()),
+        }
+    }
+
+    /// The connection of an office PC.
+    pub fn link(&self) -> Result<Link, Problem> {
+        match self.works()? {
+            Works::Office(link) => Ok(link),
+            Works::Main(_) => Err(problem(409, "desktop.no_office_pc", "This is the main PC.")),
+        }
+    }
+
+    /// The engine and the session of the person logged in on this PC, for what only the main PC does.
     pub fn logged_in(&self) -> Result<(Engine, SessionId), Problem> {
         let engine = self.engine()?;
         match &self.lock().phase {
             Phase::Running(Running { logged_in: Some(logged_in), .. }) => Ok((engine, logged_in.session)),
-            _ => Err(problem(401, "session.ended", "You are logged out. Log in again.")),
+            _ => Err(logged_out()),
         }
+    }
+
+    /// The person logged in here: what every command of a page starts with.
+    pub fn person(&self) -> Result<Person, Problem> {
+        match self.works()? {
+            Works::Main(_) => self.logged_in().map(|(engine, session)| Person::AtMainPc(engine, session)),
+            Works::Office(link) if link.view().me.is_some() => Ok(Person::AtOfficePc(link)),
+            Works::Office(_) => Err(logged_out()),
+        }
+    }
+
+    /// What the app was started with.
+    pub fn options(&self) -> Result<&EngineOptions, Problem> {
+        self.options.as_ref().ok_or_else(not_running)
     }
 
     /// The engine, when this start of the app was asked to give an admin a new password.
@@ -196,6 +265,11 @@ impl Shared {
         is_new
     }
 
+    /// Something changed that is not kept here, such as the connection of an office PC.
+    fn touch(&self) {
+        self.lock().revision += 1;
+    }
+
     pub fn ask_reset(&self, asked: bool) {
         let mut current = self.lock();
         current.reset_asked = asked;
@@ -207,33 +281,36 @@ impl Shared {
         let current = self.lock();
         match &current.phase {
             Phase::Running(running) => Some(running.engine.log_folder()),
-            Phase::Failed(report) => Some(report.log_folder.clone()).filter(|folder| !folder.as_os_str().is_empty()),
+            Phase::Office(link) => Some(link.about().log_folder.clone()),
+            Phase::Failed { report, .. } => {
+                Some(report.log_folder.clone()).filter(|folder| !folder.as_os_str().is_empty())
+            }
             _ => None,
         }
     }
 
     pub fn is_running(&self) -> bool {
-        matches!(self.lock().phase, Phase::Running(_))
+        matches!(self.lock().phase, Phase::Running(_) | Phase::Office(_))
     }
 
-    /// Takes the running engine out, to stop it; None when nothing runs.
-    fn leave_running(&self, next: Phase) -> Option<Engine> {
+    /// Takes out what runs here, to stop it; None when nothing runs.
+    fn leave_running(&self, next: Phase) -> Option<Works> {
         let mut current = self.lock();
-        match std::mem::replace(&mut current.phase, next) {
-            Phase::Running(running) => {
-                current.revision += 1;
-                Some(running.engine)
-            }
+        let works = match std::mem::replace(&mut current.phase, next) {
+            Phase::Running(running) => Works::Main(running.engine),
+            Phase::Office(link) => Works::Office(link),
             other => {
                 current.phase = other;
-                None
+                return None;
             }
-        }
+        };
+        current.revision += 1;
+        Some(works)
     }
 
     fn on_quit(&self) -> OnQuit {
-        if let Some(engine) = self.leave_running(Phase::Stopping) {
-            return OnQuit::Stop(engine);
+        if let Some(works) = self.leave_running(Phase::Stopping) {
+            return OnQuit::Stop(works);
         }
         let mut current = self.lock();
         match &mut current.phase {
@@ -247,7 +324,7 @@ impl Shared {
         }
     }
 
-    /// The engine has stopped to start again. True when the app quits instead.
+    /// What ran here has stopped to start again. True when the app quits instead.
     fn quits_after_stop(&self) -> bool {
         let quits = matches!(self.lock().phase, Phase::Restarting { quit: true });
         if quits {
@@ -259,8 +336,8 @@ impl Shared {
 
 #[derive(Debug)]
 enum OnQuit {
-    Stop(Engine),
-    /// The engine is stopping already.
+    Stop(Works),
+    /// It is stopping already.
     Wait,
     /// Nothing runs: starting, failed or stopped.
     LetThrough,
@@ -268,6 +345,14 @@ enum OnQuit {
 
 pub fn problem(status: u16, code: &str, detail: &str) -> Problem {
     Problem::new(status, code, detail, Uuid::new_v4())
+}
+
+fn not_running() -> Problem {
+    problem(503, "desktop.not_running", "The app is not running yet. Wait a moment.")
+}
+
+fn logged_out() -> Problem {
+    problem(401, "session.ended", "You are logged out. Log in again.")
 }
 
 fn shared(app: &AppHandle) -> tauri::State<'_, Shared> {
@@ -281,18 +366,25 @@ pub fn announce(app: &AppHandle) {
     }
 }
 
-/// Starts the engine in the background.
+/// Starts the engine, or the connection of an office PC, in the background.
 pub fn start(app: &AppHandle) {
     shared(app).set(Phase::Starting);
     announce(app);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let phase = match shared(&app).options.clone() {
+            Some(options) if link::is_office_pc(&options.data_dir) => match start_office_pc(&options).await {
+                Ok((link, told)) => {
+                    forward_link(&app, told);
+                    Phase::Office(link)
+                }
+                Err(report) => Phase::Failed { report, is_office_pc: true },
+            },
             Some(options) => started(&app, engine::start(&options).await).await,
-            None => Phase::Failed(StartupReport::no_data_folder()),
+            None => Phase::Failed { report: StartupReport::no_data_folder(), is_office_pc: false },
         };
         shared(&app).set(phase);
-        announce(&app);
+        link_changed(&app);
     });
 }
 
@@ -303,19 +395,20 @@ async fn started(app: &AppHandle, result: Result<Engine, StartupReport>) -> Phas
             // Start-up has just read the users; if the database stops right here, the log in page says so.
             let first_admin_needed = engine.users().first_admin_needed().await.unwrap_or(false);
             let door = engine.mirroring().door().await;
-            tray::show_mirroring(app, door);
+            tray::show_mirroring(app, door.mode, door.run);
             Phase::Running(Running { engine, first_admin_needed, logged_in: None, door, ended: None })
         }
-        Err(report) => Phase::Failed(report),
+        Err(report) => Phase::Failed { report, is_office_pc: false },
     }
 }
 
-/// Stops the engine and starts it again, for a restored backup: the start puts it in place. Everybody is logged out.
+/// Stops what runs here and starts again: with a restored backup, which the start puts in place, or as an office PC or
+/// not one any more, which the data folder says. Everybody is logged out.
 pub async fn restart(app: &AppHandle) {
     let state = shared(app);
-    let Some(engine) = state.leave_running(Phase::Restarting { quit: false }) else { return };
+    let Some(works) = state.leave_running(Phase::Restarting { quit: false }) else { return };
     announce(app);
-    engine.shutdown().await;
+    works.shutdown().await;
     if state.quits_after_stop() {
         app.exit(0);
     } else {
@@ -325,7 +418,7 @@ pub async fn restart(app: &AppHandle) {
 
 /// Retry after a failed start-up; anything else is left as it is.
 pub fn retry(app: &AppHandle) {
-    if matches!(shared(app).lock().phase, Phase::Failed(_)) {
+    if matches!(shared(app).lock().phase, Phase::Failed { .. }) {
         start(app);
     }
 }
@@ -333,7 +426,7 @@ pub fn retry(app: &AppHandle) {
 /// Shows TEST or LIVE and whether mirroring runs, in the window and near the clock.
 async fn show_door(app: &AppHandle, engine: &Engine) {
     let door = engine.mirroring().door().await;
-    tray::show_mirroring(app, door);
+    tray::show_mirroring(app, door.mode, door.run);
     if shared(app).door_is(door) {
         announce(app);
     }
@@ -346,7 +439,7 @@ fn forward_events(app: &AppHandle, engine: &Engine) {
     tauri::async_runtime::spawn(async move {
         loop {
             match events.recv().await {
-                Ok(EngineEvent::SessionEnded { session, reason }) => {
+                Ok(EngineEvent::SessionEnded { session, reason, .. }) => {
                     if shared(&app).closed(session, Some(reason)) {
                         announce(&app);
                     }
@@ -398,7 +491,40 @@ async fn read_me_again(app: &AppHandle, engine: &Engine) {
     announce(app);
 }
 
-/// Quit: a running engine stops in order first, then the app exits.
+/// What the main PC tells this office PC. Ends with the connection.
+fn forward_link(app: &AppHandle, mut told: mpsc::Receiver<LinkEvent>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        while let Some(event) = told.recv().await {
+            match event {
+                LinkEvent::Changed => link_changed(&app),
+                LinkEvent::Event(event) => {
+                    if let Err(e) = app.emit(ENGINE_EVENT, &event) {
+                        tracing::warn!(event = "ui.emit_failed", error = %e, "Could not pass an event to the window");
+                    }
+                }
+                LinkEvent::Alert { words, shows_message: true, plays_sound } => tray::alert(&app, &words, plays_sound),
+                LinkEvent::Alert { .. } => {}
+            }
+        }
+    });
+}
+
+/// Shows how it stands with the main PC, in the window and near the clock. On the main PC it only tells the window.
+pub fn link_changed(app: &AppHandle) {
+    let state = shared(app);
+    if let Ok(link) = state.link() {
+        let view = link.view();
+        match view.now.filter(|_| view.connection == link::Connection::Connected) {
+            Some(now) => tray::show_mirroring(app, now.mode, now.run),
+            None => tray::show_no_main_pc(app),
+        }
+        state.touch();
+    }
+    announce(app);
+}
+
+/// Quit: what runs here stops in order first, then the app exits.
 pub fn on_exit_requested(app: &AppHandle, api: &ExitRequestApi) {
     let asked = shared(app).on_quit();
     if matches!(asked, OnQuit::LetThrough) {
@@ -406,10 +532,10 @@ pub fn on_exit_requested(app: &AppHandle, api: &ExitRequestApi) {
     }
     api.prevent_exit();
     announce(app);
-    let OnQuit::Stop(engine) = asked else { return };
+    let OnQuit::Stop(works) = asked else { return };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        engine.shutdown().await;
+        works.shutdown().await;
         shared(&app).set(Phase::Stopped);
         app.exit(0);
     });

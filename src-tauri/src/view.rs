@@ -6,10 +6,12 @@ use std::path::{MAIN_SEPARATOR, Path};
 use engine::access::EndReason;
 use engine::health::Health;
 use engine::mirroring::Run;
+use engine::office::link::{Connection, LinkView};
 use engine::platform::config::Mode;
 use engine::platform::startup::Check;
 use engine::users::Me;
 use engine::{About, StartupReport, VersionInfo};
+use jiff::Timestamp;
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
@@ -26,8 +28,18 @@ pub struct AppStateView {
 pub enum PhaseView {
     Starting,
     Ready(Box<ReadyView>),
+    /// An office PC without the main PC (part 10): there is nothing to show and nobody can log in.
+    NoMainPc {
+        /// The name of this PC.
+        pc: String,
+        /// The address that is tried.
+        main_pc: String,
+        connection: Connection,
+    },
     Failed {
         report: ReportView,
+        /// The checks of an office PC: it has no database, and mirroring does not wait for it.
+        is_office_pc: bool,
     },
     /// Quitting: the engine stops in order, then the app exits.
     Stopping,
@@ -42,6 +54,17 @@ pub struct ReadyView {
     pub health: Health,
     pub mode: Mode,
     pub run: Run,
+    /// None on the main PC.
+    pub office: Option<OfficePcView>,
+}
+
+/// What the frame of the window shows on an office PC.
+#[derive(Debug, Clone, Serialize)]
+pub struct OfficePcView {
+    pub pc: String,
+    pub main_pc: String,
+    /// Set while the main PC is not heard (rule 25).
+    pub lost_since: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -60,6 +83,30 @@ pub struct ReportView {
     pub checks: Vec<Check>,
     /// Whether "Open log folder" has a folder to open.
     pub has_log_folder: bool,
+}
+
+/// The pages stay while a person is logged in and the connection is only lost; otherwise there is nothing to show.
+pub fn office_view(link: LinkView) -> PhaseView {
+    let LinkView { pc, main_pc, connection, now, me, ended } = link;
+    let lost_since = match &connection {
+        Connection::Lost { since } if me.is_some() => Some(*since),
+        _ => None,
+    };
+    match now {
+        Some(now) if connection == Connection::Connected || lost_since.is_some() => {
+            PhaseView::Ready(Box::new(ReadyView {
+                first_admin_needed: false,
+                reset_asked: false,
+                me,
+                ended,
+                health: now.health,
+                mode: now.mode,
+                run: now.run,
+                office: Some(OfficePcView { pc, main_pc, lost_since }),
+            }))
+        }
+        _ => PhaseView::NoMainPc { pc, main_pc, connection },
+    }
 }
 
 /// A path as shown: `~\…` under the home folder, else in full.

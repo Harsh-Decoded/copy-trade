@@ -7,6 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { BackupSection } from './BackupSection'
 import { EndOfDaySection } from './EndOfDaySection'
 import { MirroringSection } from './MirroringSection'
+import { OfficePcsSection } from './OfficePcsSection'
 import { HeadSlot } from './parts'
 import { ThisPcSection } from './ThisPcSection'
 
@@ -14,6 +15,7 @@ const SECTIONS = [
   { id: 'mirroring', name: 'Mirroring', Section: MirroringSection },
   { id: 'end-of-day', name: 'End of day', Section: EndOfDaySection },
   { id: 'backup', name: 'Backup', Section: BackupSection },
+  { id: 'office-pcs', name: 'Office PCs', Section: OfficePcsSection },
   { id: 'this-pc', name: 'This PC and version', Section: ThisPcSection },
 ] as const satisfies { id: string; name: string; Section: ComponentType }[]
 

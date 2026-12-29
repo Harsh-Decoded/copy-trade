@@ -23,3 +23,5 @@ Q-80 | 2026-12-28 | Does the broker's net-wise position list hold the F&O positi
 Q-81 | 2026-12-28 | One trading day read twice: an account's XTS log in typed into the app, and the dealer software's XTS files of the same day, then "Compare with the files" | - | open, from Smit; proves part 8 | - | - | -
 Q-90 | 2026-12-28 | Lock the daily backups with a password that you choose? | password; no password | answered | No password (card, 18:30 UTC) | 2026-12-28 | 0090
 Q-91 | 2026-12-28 | A real trade file of XTS Symphony with BSE cash trades, in E:\CLAUDE\COPY_TRADING | - | open; BSE cash of XTS stays off until then, everything else works | - | -
+Q-100 | 2026-12-29 | Two real Windows PCs in the office: switch on Settings, Office PCs, answer the question of the Windows Firewall with "private networks", connect the second PC, pull its cable for a minute | - | open; everything else is tried on Linux with two windows on one computer | - | - | -
+Q-101 | 2026-12-29 | May LIVE, the kill switch and the XTS keys be used on office PCs, by the right of the person? | yes, by the right; only at the main PC | open; built with "by the right" | - | - | 0103

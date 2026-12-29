@@ -70,3 +70,11 @@ K-95 | LIVE orders after the last backup are not in a restored app | the report 
      broker's trade book | accepted (decision 0094)
 K-93 | The PC of the second folder has to be on after the report | the page and the Dashboard say it in yellow; the app tries again
      every hour | a PC that stays on | Smit
+K-100 | Office PCs were tried on Linux only, two windows on one computer | the Windows Firewall, names of PCs in the office network and
+     a real cable can behave differently | Q-100 | agent, then Smit
+K-101 | A person who is logged in could make the app slow from an office PC with a program of their own | own office staff only; every
+     action stands under the name. A limit of presses could hold back a Stop, so there is none | Remove the PC | accepted (rule 33)
+K-102 | "2 minutes ago" is counted with the clock of the PC that shows it | an office PC with a wrong clock shows wrong "ago" words; the
+     times themselves come from the main PC and are right | Windows sets its clock by itself | accepted
+K-103 | A new version is installed on every PC by hand | an office PC with another version does not work until then; it says which version
+     to install | install the main PC first, then the others | accepted (rule 29)

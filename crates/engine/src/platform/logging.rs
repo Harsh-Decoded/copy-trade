@@ -30,7 +30,8 @@ pub const LOG_FILE_STEM: &str = "app";
 /// Optional developer override of the level filter, such as "debug,sqlx=info".
 pub const LOG_FILTER_VAR: &str = "APP_LOG";
 /// Libraries that are too chatty below WARN.
-const QUIET_LIBRARIES: &str = "sqlx=warn,tao=warn,wry=warn";
+// Any program of the office network can make rustls write a warning for each connection (part 10, rule 33).
+const QUIET_LIBRARIES: &str = "sqlx=warn,tao=warn,wry=warn,rustls=error";
 
 /// The fixed fields every line carries.
 #[derive(Debug, Clone)]

@@ -1,7 +1,7 @@
 // The end-of-day reports and the Excel downloads: the shapes, the commands and what the pages read. The keys start with
 // ['daily'], which lib/engine/live.ts reads again on a change.
 import { keepPreviousData, queryOptions } from '@tanstack/react-query'
-import { call } from './api'
+import { call, saveFile, shell } from './api'
 import type { Mode } from './types'
 
 /** Exact rupees, such as `4120.50`, before brokerage and taxes. */
@@ -117,10 +117,10 @@ export const reports = {
   read: (query: ReportsAsk) => call<Reports>('reports', { query }),
   /** Today's, until this moment. */
   make: () => call<Reports>('report_make'),
-  open: (day: string, mode: Mode) => call<void>('report_open', { day, mode }),
+  open: (day: string, mode: Mode) => shell<void>('report_open', { day, mode }),
   look: (draft: DownloadDraft) => call<DownloadLook>('download_look', { draft }),
   /** Gives the name of the file, or null when the file window was closed. */
-  download: (draft: DownloadDraft) => call<string | null>('download_save', { draft }),
+  download: (draft: DownloadDraft) => saveFile({ what: 'download', draft }),
 }
 
 export const reportsQuery = (ask: ReportsAsk) => queryOptions({ queryKey: ['daily', 'reports', ask], queryFn: () => reports.read(ask) })

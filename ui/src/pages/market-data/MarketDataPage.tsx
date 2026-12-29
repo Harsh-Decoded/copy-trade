@@ -40,7 +40,7 @@ function Connection({ feed, may, maySet, onChange }: { feed: FeedView; may: bool
       </>,
     ],
     ['Newest price', feed.newest_at ? <Num>{fmtWhen(feed.newest_at, today)}</Num> : 'None yet'],
-    ['Clock of this PC', clockWords(feed.clock_behind_ms)],
+    ['Clock of the main PC', clockWords(feed.clock_behind_ms)],
   ]
   return (
     <Panel aria-label="Connection">

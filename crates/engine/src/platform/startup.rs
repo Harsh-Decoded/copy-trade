@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use serde::Serialize;
 use sqlx::PgPool;
-use tokio::sync::{Notify, watch};
+use tokio::sync::{Notify, mpsc, watch};
 use tracing::Instrument;
 use uuid::Uuid;
 
@@ -35,6 +35,9 @@ use crate::health::DatabaseHealth;
 use crate::market_data::MarketData;
 use crate::masters::Masters;
 use crate::mirroring::Mirroring;
+use crate::office::Office;
+use crate::office::link::{self, Link, LinkEvent};
+use crate::problem::Problem;
 use crate::problems::Problems;
 use crate::risk::Risk;
 use crate::users::Users;
@@ -164,14 +167,9 @@ pub async fn start(options: &EngineOptions) -> Result<Engine, StartupReport> {
     let trace_id = Uuid::new_v4();
     let paths = AppPaths::new(&options.data_dir);
     let mut report = StartupReport::new(trace_id, &paths);
-    let identity = LogIdentity {
-        service: "app",
-        version: format!("{}+{}", options.version.version, options.version.commit),
-        environment: options.version.environment,
-    };
     // The lock comes before everything else, so a second copy touches nothing (rule 11).
     let one_copy = OneCopy::take(&paths.lock_file);
-    let log = logging::init(&paths.log_dir, LogLevel::Info, identity);
+    let log = logging::init(&paths.log_dir, LogLevel::Info, identity(options));
     let span = tracing::info_span!("startup", trace_id = %trace_id.simple());
     let result = async {
         let one_copy = match one_copy {
@@ -196,6 +194,53 @@ pub async fn start(options: &EngineOptions) -> Result<Engine, StartupReport> {
         }
     });
     result.map_err(|()| report)
+}
+
+/// Starts the app as an office PC (part 10): the same first checks, then the connection to the main PC instead of a
+/// database. The receiver gives what the window must hear.
+#[allow(clippy::result_large_err)] // the report comes back once per start
+pub async fn start_office_pc(options: &EngineOptions) -> Result<(Link, mpsc::Receiver<LinkEvent>), StartupReport> {
+    let paths = AppPaths::new(&options.data_dir);
+    let mut report = StartupReport::new(Uuid::new_v4(), &paths);
+    report.checks.retain(|check| !matches!(check.name, CheckName::Database | CheckName::Users));
+    let one_copy = OneCopy::take(&paths.lock_file);
+    let log = logging::init(&paths.log_dir, LogLevel::Info, identity(options));
+    let started = async {
+        let one_copy = one_copy.map_err(|e| (CheckName::OneCopy, e.to_string()))?;
+        report.passed(CheckName::OneCopy, "No other copy is running on this PC");
+        log.map_err(|e| (CheckName::LogFolder, e.to_string()))?;
+        report.passed(CheckName::LogFolder, paths.log_dir.display().to_string());
+        let settings = read_settings(options, &paths).map_err(|words| (CheckName::Settings, words))?;
+        logging::set_level(settings.log_level);
+        let link = link::start(options, &settings, one_copy).await.map_err(|words| (CheckName::Settings, words))?;
+        report.passed(CheckName::Settings, "Read");
+        Ok::<_, (CheckName, String)>(link)
+    };
+    match started.await {
+        Ok(link) => {
+            tracing::info!(event = "app.start", commit = %options.version.commit, "Started as an office PC");
+            Ok(link)
+        }
+        Err((check, words)) => {
+            tracing::error!(event = "app.start_failed", support_number = %report.support_number, problems = %words, "Start-up stopped: a check failed");
+            report.failed(check, words);
+            Err(report)
+        }
+    }
+}
+
+/// The settings alone, for what an office PC does before or after the app runs as one.
+pub fn settings(options: &EngineOptions) -> Result<Settings, Problem> {
+    read_settings(options, &AppPaths::new(&options.data_dir))
+        .map_err(|words| Problem::new(500, "settings.unreadable", words, Uuid::new_v4()))
+}
+
+fn identity(options: &EngineOptions) -> LogIdentity {
+    LogIdentity {
+        service: "app",
+        version: format!("{}+{}", options.version.version, options.version.commit),
+        environment: options.version.environment,
+    }
 }
 
 async fn run_checks(
@@ -391,7 +436,8 @@ async fn open(
         access: access.clone(),
         wake_health: Arc::clone(&wake_health),
     };
-    let keys = options.keys.clone().unwrap_or_else(|| KeyStore::new(settings.key_store, keystore::XTS_SERVICE));
+    let key_store = |service| options.keys.clone().unwrap_or_else(|| KeyStore::new(settings.key_store, service));
+    let (keys, office_keys) = (key_store(keystore::XTS_SERVICE), key_store(keystore::OFFICE_SERVICE));
     let users = Users::new(pool.clone(), Arc::clone(&clock), bus.clone(), access.clone(), Arc::clone(&wake_health));
 
     let now = clock.now();
@@ -399,6 +445,8 @@ async fn open(
         users.first_admin_needed().await.map_err(|problem| problem.detail)?;
         let tls = tls::client_config().map_err(|e| format!("Windows gives no certificates: {e}"))?;
         let services = async {
+            let version = link::version_text(options);
+            let office = Office::load(commands.clone(), users.clone(), office_keys, version, &paths.data_dir).await?;
             let accounts = Accounts::load(commands.clone(), keys.clone(), Arc::clone(&tls)).await?;
             let masters = Masters::load(commands.clone(), accounts.clone()).await?;
             let market_data = MarketData::load(commands.clone(), keys, tls, masters.clone()).await?;
@@ -415,7 +463,7 @@ async fn open(
             .await?;
             let daily =
                 Daily::load(commands.clone(), paths, maker.clone(), mirroring.clone(), problems.clone()).await?;
-            Ok::<_, sqlx::Error>((masters, accounts, market_data, mirroring, problems, risk, daily))
+            Ok::<_, sqlx::Error>((masters, accounts, market_data, mirroring, problems, risk, daily, office))
         };
         let services = services.await.map_err(|e| db::describe(&e))?;
         let mode = services.3.door().await.mode;
@@ -430,7 +478,7 @@ async fn open(
         actions::save(&mut conn, &first_action).await.map_err(|e| db::describe(&e))?;
         Ok::<_, String>(services)
     };
-    let (masters, accounts, market_data, mirroring, problems, risk, daily) = match usable.await {
+    let (masters, accounts, market_data, mirroring, problems, risk, daily, office) = match usable.await {
         Ok(services) => services,
         Err(problem) => {
             pool.close().await;
@@ -493,6 +541,7 @@ async fn open(
         risk,
         corrections,
         daily,
+        office,
         own_database,
         health_task,
         stop,

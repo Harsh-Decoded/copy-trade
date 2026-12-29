@@ -53,7 +53,7 @@ describe('what needs a person', () => {
     const problem = backupProblem({ ...view, second: away }, TODAY)
     expect(problem).toMatchObject({ about: 'second', tone: 'warning', title: 'The second folder cannot be reached since 26 Dec, 16:00:00 IST' })
     expect(secondWords({ ...view, second: away }, TODAY)).toBe('Not reachable since 26 Dec, 16:00:00 IST')
-    expect(backupMark({ ...view, second: away }, TODAY)).toEqual({ tone: 'warning', words: 'Only on this PC' })
+    expect(backupMark({ ...view, second: away }, TODAY)).toEqual({ tone: 'warning', words: 'Only on the main PC' })
   })
   it('puts a backup that was not made before the second folder', () => {
     const failed = { at: '2026-12-28T10:30:00Z', problem: 'The disk is full.', tries_again: true }
@@ -74,6 +74,6 @@ describe('what needs a person', () => {
     expect(backupProblem({ ...view, second_folder: null, second: { state: 'unknown' } }, TODAY)).toBeNull()
     // Nobody waits for a folder that was just taken away.
     expect(backupProblem({ ...view, second_folder: null, second: away }, TODAY)).toBeNull()
-    expect(secondWords({ second_folder: null, second: { state: 'unknown' } }, TODAY)).toBe('If this PC breaks, its backups are gone too')
+    expect(secondWords({ second_folder: null, second: { state: 'unknown' } }, TODAY)).toBe('If the main PC breaks, its backups are gone too')
   })
 })

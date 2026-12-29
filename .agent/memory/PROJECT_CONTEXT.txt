@@ -14,7 +14,8 @@ Part 5 (mirroring in TEST with pretend orders, and its screens) built 2026-12-28
 Correct, Close, limits) and part 6 (LIVE orders, decision 0040) built 2026-12-29. LIVE was tried only against the pretend XTS; a
 development build sends orders to this computer only, and the first real order is Smit's (Q-6 to Q-9, K-31). Part 8 (an XTS
 account as a master) built 2026-12-29 with the pretend XTS; a real day is still to come (Q-81). Part 9 (report, Excel, backup, set-up
-guide) built 2026-12-29, tried on Linux only (K-90). Parts 5 to 10 follow without an approval first (decision 0032). Next: part 10.
+guide) built 2026-12-29, tried on Linux only (K-90). Part 10 (office PCs) built 2026-12-29, tried on Linux only
+(K-100). Parts 5 to 10 were built without an approval first (decision 0032). Next: Smit tries it on Windows with real files and keys.
 
 STACK
 Rust 1.100.1 (edition 2024) in a Tauri 2 window; React 19, TypeScript 7, Vite 8, Tailwind 4, shadcn/ui (base-mira) and
@@ -24,6 +25,7 @@ of AlgoTrade 0.3.7 (window, tray, start check, own database, logs, installer); c
 ARCHITECTURE
 crates/domain     pure rules: user IDs, passwords, rights and who may do what, Indian time; mirroring/ says what each
                   client buys or sells (brief of part 2); the reading of a trade file line
+                  office.rs names of PCs, connection codes, addresses of the office network
 crates/engine     users, sessions, the permission gate, the record of actions, log reading, health, own database, start-up;
                   brokers/xts the calls to XTS (docs/xts/XTS_NOTES.txt); accounts/ log ins, clients, funds; market_data/
                   prices and the daily contract list; masters.rs the
@@ -34,14 +36,17 @@ crates/engine     users, sessions, the permission gate, the record of actions, l
                   daily/ the jobs of the evening (settings, clock, old files); reports/ what a report holds; backup/ making, testing
                   and restoring; excel/ and downloads.rs; accounts/list*.rs the client list; support/ version and problem
                   file; guide.rs the set-up guide
-src-tauri         the window, the tray, one running copy, and one thin command per engine action
+                  calls.rs, calls/ every call of the pages, once, for the main PC and for office PCs. NEW CALLS GO IN THERE, not into
+                  src-tauri; the pages use call(name, arguments) of ui/src/lib/engine/api.ts, and the test rule_21 compares both lists
+                  office.rs, office/: server (the encrypted door), feed (what changes for an office PC), store, secrets, view, wire
+                  (what goes over the line), link (the side of the office PC)
+src-tauri         the window, the tray, one running copy, and the commands of the PC itself: files, log in, start, connection
 ui                the screens; ui/src/lib/engine is the only place that calls the engine
 tests/fake-xts    a pretend XTS server for development and tests (just fake-xts)
 scripts/devtool   behind the just commands; scripts/installer and scripts/postgresql make and try the setup
 brand             the name and the mark (decision 0009)
-A screen calls a Tauri command; the command calls the engine; the engine checks the session and the right
+A screen makes a call of the table in calls.rs, directly on the main PC or over the encrypted line on an office PC; the engine checks the session and the right
 (crates/engine/src/access.rs), does the work and writes the record in one transaction, then tells the window to refresh.
-Part 10 can put a network door beside the Tauri commands without touching the rules.
 
 HOW TO RUN AND TEST
 README.md. In short: just setup, just db-up, just run; just check before every commit; just e2e for the real window.

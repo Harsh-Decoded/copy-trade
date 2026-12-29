@@ -52,7 +52,8 @@ On Windows also Microsoft's C++ Build Tools. The code also builds and runs on Li
     just installer  # the Windows setup, with PostgreSQL and the third-party notices in it
 
 The window test needs a session bus on Linux (`dbus-run-session`) and a time between 08:30 and 15:30 IST, because XTS has no
-contract list of the day before that; at other times `faketime` can shift the clock. The backup tests take `pg_dump` and
+contract list of the day before that; at other times `faketime` can shift the clock. On Linux it also opens a second window as an
+office PC; Windows runs one copy of the app for one person. The backup tests take `pg_dump` and
 `pg_restore` from `PG_BIN` or `PATH`.
 
 Development keeps everything in `.dev/` and `.env`, which git ignores. Every setting is described in

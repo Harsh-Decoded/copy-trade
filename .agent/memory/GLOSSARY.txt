@@ -1,11 +1,13 @@
 GLOSSARY
-Updated: 2026-12-28
+Updated: 2026-12-29
 
 Master            An account whose executed trades are mirrored to its clients. There can be several (0035).
 Client            An account that gets the same position, in its own size.
 Mirror            What the app does. Screens never say "copy".
 TEST / LIVE       TEST sends nothing to a broker. LIVE sends real orders.
-Main PC           The PC the app and its database run on.
+Main PC           The one PC where the app mirrors, reads and stores.
+Office PC         Another PC of the office with the same app. It shows the main PC and presses its buttons, and stores nothing.
+Connection code   24 letters and digits from the main PC. Lets one PC in, once, within 10 minutes.
 Right             What a user may do: Everything, Daily work or Only look.
 Admin             A user with the right Everything.
 Record of actions The table of everything people and the app did. It cannot be changed.

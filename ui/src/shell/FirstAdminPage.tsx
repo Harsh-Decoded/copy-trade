@@ -9,7 +9,7 @@ import { engine } from '@/lib/engine/api'
 import { useCanSave } from '@/lib/engine/live'
 import { EntryPage } from './EntryPage'
 
-export function FirstAdminPage({ onRestore }: { onRestore: () => void }) {
+export function FirstAdminPage({ onRestore, onConnect }: { onRestore: () => void; onConnect: () => void }) {
   const [userId, setUserId] = useState('')
   const [name, setName] = useState('')
   const [password, setPassword] = useState(NO_PASSWORD)
@@ -42,6 +42,12 @@ export function FirstAdminPage({ onRestore }: { onRestore: () => void }) {
           Restore from a backup
         </AppButton>
         <p className="text-2xs text-muted-foreground">If the app ran on another PC before, or this PC was set up again.</p>
+      </div>
+      <div className="grid gap-1.5">
+        <AppButton size="form" disabled={busy} onClick={onConnect}>
+          This is an office PC
+        </AppButton>
+        <p className="text-2xs text-muted-foreground">If the app already runs on the main PC, and people should also use it from here.</p>
       </div>
     </EntryPage>
   )

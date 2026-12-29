@@ -1,0 +1,23 @@
+DECISION 0103: A session belongs to one PC, and some things are done only at the main PC
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: Claude, the recommended option of the brief of part 10 (decision 0032); Smit can change it
+
+DECISION:
+- A session is made for one PC and is worth nothing on another one. Every action is saved with the person and the PC.
+- One person can be logged in on two PCs; on one office PC there is one person at a time.
+- Closing the app on an office PC logs the person out. A PC without a connection for 10 minutes is logged out by the main PC.
+- Only at the main PC: the first admin, the reset of an admin's password, a restore, the start with Windows, and everything about
+  office PCs themselves. An office PC cannot call these; it is not only that the button is missing.
+- Everything else goes by the right of the person, also LIVE, the kill switch and the XTS keys.
+
+OPTIONS CONSIDERED:
+- LIVE and keys only at the main PC: safer against a lost office PC, but then the admin has to walk to it, and the right
+  Everything already says who may do it.
+- Staying logged in after a longer cut: the seat may be empty by then.
+
+CONSEQUENCES:
+Whoever leaves an office PC open is protected as on the main PC: by the 12 hours without use, and by Windows.
+
+REVISIT WHEN:
+Smit wants some buttons only at the main PC.

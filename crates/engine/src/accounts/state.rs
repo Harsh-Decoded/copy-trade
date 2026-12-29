@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use super::keys::{Keys, Owner};
 use super::list::CheckedList;
+use crate::access::SessionId;
 use crate::brokers::xts::interactive::{ApiAddress, ApiSession, InteractiveClient, InteractiveLogin, KeyKind};
 use crate::brokers::xts::rest::XtsError;
 use crate::brokers::{ApiVersion, ServerAddress};
@@ -191,6 +192,21 @@ impl TestedLogIn {
     }
 }
 
+/// A client list in the window of a person.
+#[derive(Debug)]
+pub(super) enum OpenList {
+    /// The check that runs now. Another one, or closing the window, takes its place and stops it.
+    Checking(Uuid),
+    /// It has no fault. Only this one can be saved.
+    Checked(CheckedList),
+}
+
+impl OpenList {
+    pub fn is_checking(&self, id: Uuid) -> bool {
+        matches!(self, Self::Checking(now) if *now == id)
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct State {
     pub log_ins: BTreeMap<i64, LogIn>,
@@ -201,10 +217,8 @@ pub(super) struct State {
     pub tests: HashMap<Uuid, TestedLogIn>,
     /// Accounts whose test worked, with the log in they were tested on and the funds that were read (rule 12).
     pub tested_accounts: HashMap<(i64, String), Option<Funds>>,
-    /// The client list that was checked last and has no fault. Only this one can be saved.
-    pub checked_list: Option<CheckedList>,
-    /// The check of a client list that runs now. Another one, or closing the window, takes its place and stops it.
-    pub checking_list: Option<Uuid>,
+    /// The client list that each person has open. Two people can have one at the same time, on two PCs.
+    pub lists: HashMap<SessionId, OpenList>,
     pub latest: Option<Latest>,
 }
 
