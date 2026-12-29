@@ -433,7 +433,7 @@ fn latest_trade(state: &State, counted: &[Counted<'_>]) -> Option<Latest> {
     Some(Latest { at: last.trade.read_at, words })
 }
 
-fn held(state: &State, counted: &[Counted<'_>], now: &Now<'_>) -> Vec<domain::master_file::Held> {
+pub(super) fn held(state: &State, counted: &[Counted<'_>], now: &Now<'_>) -> Vec<domain::master_file::Held> {
     let today = now.today();
     let trades = counted.iter().map(|one| (one.files, &one.trade.trade));
     positions(trades, &state.book.adjustments, today, now.days.session_of(today))

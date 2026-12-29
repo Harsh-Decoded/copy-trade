@@ -22,6 +22,8 @@ pub enum EngineEvent {
     AccountsChanged,
     /// The price connection or the contract list changed.
     MarketDataChanged,
+    /// A limit was changed or reached, or the results of the clients moved.
+    RiskChanged,
     /// New prices; at most once a second.
     PricesChanged,
     /// Mirroring was switched, or clients got orders and other positions.
@@ -45,7 +47,7 @@ pub enum EngineEvent {
 
 impl EngineEvent {
     /// For a window that missed some: it reads every page again.
-    pub const EVERY_CHANGE: [Self; 7] = [
+    pub const EVERY_CHANGE: [Self; 8] = [
         Self::ActionsChanged,
         Self::UsersChanged,
         Self::MasterChanged,
@@ -53,6 +55,7 @@ impl EngineEvent {
         Self::MarketDataChanged,
         Self::MirroringChanged,
         Self::ProblemsChanged,
+        Self::RiskChanged,
     ];
 }
 

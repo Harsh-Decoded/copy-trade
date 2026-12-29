@@ -64,10 +64,18 @@ function onEvent(event: EngineEvent) {
       // They show what the master holds.
       void queries.invalidateQueries({ queryKey: ['market-data'] })
       void queries.invalidateQueries({ queryKey: ['instruments'] })
+      void queries.invalidateQueries({ queryKey: ['positions'] })
       return
     case 'accounts_changed':
       void queries.invalidateQueries({ queryKey: ['accounts'] })
       void queries.invalidateQueries({ queryKey: ['mirroring', 'dashboard'] })
+      // They list the clients.
+      void queries.invalidateQueries({ queryKey: ['risk'] })
+      void queries.invalidateQueries({ queryKey: ['positions'] })
+      return
+    case 'risk_changed':
+      void queries.invalidateQueries({ queryKey: ['risk'] })
+      void queries.invalidateQueries({ queryKey: ['positions'] })
       return
     case 'market_data_changed':
       void queries.invalidateQueries({ queryKey: ['market-data'] })
@@ -79,6 +87,8 @@ function onEvent(event: EngineEvent) {
       return
     case 'mirroring_changed':
       void queries.invalidateQueries({ queryKey: ['mirroring'] })
+      void queries.invalidateQueries({ queryKey: ['positions'] })
+      void queries.invalidateQueries({ queryKey: ['risk'] })
       // Whether a master can be changed.
       void queries.invalidateQueries({ queryKey: ['master', 'overview'] })
       return

@@ -19,6 +19,10 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
   their size, limits, segments and products. Funds are read once a minute. Every client starts switched off.
 - The pages Market Data and Instruments: live prices of the contracts the master trades, and the contract list of the day with
   lot, freeze quantity and price step.
+- Positions: the master and every client side by side, with the result of today. Correct one difference or all, close one
+  position, one client or everything, "I closed this myself", and take over older positions of the master from the broker.
+- Risk: a largest loss and a largest profit of the day for each client, a warning at 80%, and what happens at a limit: stop new
+  trades, or stop and close. An admin lets a client trade again.
 - The app cannot send an order to a broker yet.
   This version adds tables to the database.
 ### Fixed

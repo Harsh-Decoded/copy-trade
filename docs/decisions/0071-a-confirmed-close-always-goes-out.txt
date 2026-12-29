@@ -1,0 +1,17 @@
+DECISION 0071: A Close that a person confirms goes out while paused and with the kill switch on
+DATE: 2026-12-28
+STATUS: accepted; changes the approved plan for this one case
+DECIDED BY: Smit
+
+DECISION:
+Mirroring paused, stopped or the kill switch on: a Close that a person confirmed by hand is still sent. Correct, mirroring and
+closing at a limit send nothing.
+
+WHY / SOURCE:
+Decision card, answered 18:29 UTC: "Yes, in both cases". An open position must have a way out inside the app at any time.
+
+CONSEQUENCES:
+The door of the orders sees who asks and why. Only "close" asked by a person passes it then.
+
+REVISIT WHEN:
+Smit asks for the kill switch to stop everything without an exception.

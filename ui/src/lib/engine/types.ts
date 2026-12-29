@@ -59,6 +59,7 @@ export type EngineEvent =
   | { kind: 'master_changed' }
   | { kind: 'accounts_changed' }
   | { kind: 'market_data_changed' }
+  | { kind: 'risk_changed' }
   | { kind: 'prices_changed' }
   | { kind: 'mirroring_changed' }
   | { kind: 'problems_changed' }

@@ -15,7 +15,18 @@ import {
 } from 'lucide-react'
 import type { Permission } from '@/lib/engine/types'
 
-export type PagePath = '/' | '/orders' | '/settings' | '/logs' | '/accounts' | '/master' | '/market-data' | '/instruments' | '/users'
+export type PagePath =
+  | '/'
+  | '/positions'
+  | '/orders'
+  | '/risk'
+  | '/settings'
+  | '/logs'
+  | '/accounts'
+  | '/master'
+  | '/market-data'
+  | '/instruments'
+  | '/users'
 export type Page = { name: string; icon: LucideIcon; path?: PagePath; needs?: Permission }
 
 export const PAGES: { group: string; pages: Page[] }[] = [
@@ -23,9 +34,9 @@ export const PAGES: { group: string; pages: Page[] }[] = [
     group: 'Mirroring',
     pages: [
       { name: 'Dashboard', icon: LayoutDashboardIcon, path: '/' },
-      { name: 'Positions', icon: TextAlignStartIcon },
+      { name: 'Positions', icon: TextAlignStartIcon, path: '/positions' },
       { name: 'Orders', icon: ReceiptTextIcon, path: '/orders' },
-      { name: 'Risk', icon: ShieldAlertIcon },
+      { name: 'Risk', icon: ShieldAlertIcon, path: '/risk' },
     ],
   },
   { group: 'Records', pages: [{ name: 'Logs and actions', icon: ListIcon, path: '/logs' }] },

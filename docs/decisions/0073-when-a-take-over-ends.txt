@@ -1,0 +1,21 @@
+DECISION 0073: What was taken over ends when the trade files are read in another way
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: made without asking (0032)
+
+DECISION:
+A take over adds a number of units to the count of one master in one contract. It ends by itself when the files are read
+another way: another account, folder, columns or segments, another "Count from", or a second kind of file that was not read
+then. The record of that change says how many contracts it was. Switching the same files off and on changes nothing.
+A take over is refused while a trade file cannot be read, was written again and waits for a decision, or today's contract list
+is not loaded.
+
+WHY:
+What was taken over stands for trades that no file showed. Read in another way, the files can show those trades, and they would
+count twice.
+
+CONSEQUENCES:
+The difference shows up on Positions again after such a change, and a person takes it over once more when it still stands.
+
+REVISIT WHEN:
+Settings of the files are changed often during the day.

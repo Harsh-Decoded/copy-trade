@@ -163,12 +163,22 @@ impl World {
                 // Up and down in turn, so a made-up price stays near where it began.
                 *paise += if self.sequence.is_multiple_of(2) { 5 } else { -5 };
             }
-            if let Some(price) = self.price(key) {
-                let event = event_text("1501-json-full", &Value::String(price.to_string()));
-                for stream in self.streams.values() {
-                    let _ = stream.send(StreamCommand::Send(event.clone()));
-                }
-            }
+            self.send_price(key);
+        }
+    }
+
+    pub fn set_price(&mut self, key: (u16, u64), paise: i64) {
+        self.prices.insert(key, paise);
+        if !self.is_muted && self.stats.followed.contains(&key) {
+            self.send_price(key);
+        }
+    }
+
+    fn send_price(&mut self, key: (u16, u64)) {
+        let Some(price) = self.price(key) else { return };
+        let event = event_text("1501-json-full", &Value::String(price.to_string()));
+        for stream in self.streams.values() {
+            let _ = stream.send(StreamCommand::Send(event.clone()));
         }
     }
 }

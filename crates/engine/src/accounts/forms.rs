@@ -117,7 +117,7 @@ pub struct ClientDraft {
     pub version: Option<i64>,
 }
 
-fn typed_number(text: &str) -> String {
+pub(crate) fn typed_number(text: &str) -> String {
     text.chars().filter(|c| !matches!(c, ',' | '₹' | ' ' | '\u{a0}')).collect()
 }
 

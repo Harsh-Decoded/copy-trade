@@ -25,6 +25,7 @@ use crate::accounts::Accounts;
 use crate::actions::{self, Action, ActionCode, Who};
 use crate::clock::{Clock, SystemClock};
 use crate::command::Commands;
+use crate::corrections::{Around, Corrections};
 use crate::engine::{About, Engine, Parts};
 use crate::events::EventBus;
 use crate::health::DatabaseHealth;
@@ -32,6 +33,7 @@ use crate::market_data::MarketData;
 use crate::masters::Masters;
 use crate::mirroring::Mirroring;
 use crate::problems::Problems;
+use crate::risk::Risk;
 use crate::users::Users;
 
 /// Version details shown in "About this version" and written on every log line.
@@ -335,22 +337,24 @@ async fn open(
             let accounts = Accounts::load(commands.clone(), keys.clone(), Arc::clone(&tls)).await?;
             let market_data = MarketData::load(commands.clone(), keys, tls, masters.clone()).await?;
             let problems = Problems::new(commands.clone());
+            let risk = Risk::load(commands.clone(), accounts.clone()).await?;
             let mirroring = Mirroring::load(
                 commands.clone(),
                 masters.clone(),
                 accounts.clone(),
                 market_data.clone(),
                 problems.clone(),
+                risk.clone(),
             )
             .await?;
-            Ok::<_, sqlx::Error>((masters, accounts, market_data, mirroring, problems))
+            Ok::<_, sqlx::Error>((masters, accounts, market_data, mirroring, problems, risk))
         };
         let services = services.await.map_err(|e| db::describe(&e))?;
         let mut conn = pool.acquire().await.map_err(|e| db::describe(&e))?;
         actions::save(&mut conn, &first_action).await.map_err(|e| db::describe(&e))?;
         Ok::<_, String>(services)
     };
-    let (masters, accounts, market_data, mirroring, problems) = match usable.await {
+    let (masters, accounts, market_data, mirroring, problems, risk) = match usable.await {
         Ok(services) => services,
         Err(problem) => {
             pool.close().await;
@@ -360,6 +364,15 @@ async fn open(
     };
     report.passed(CheckName::Users, "Read");
 
+    let around = Around {
+        masters: masters.clone(),
+        accounts: accounts.clone(),
+        market_data: market_data.clone(),
+        mirroring: mirroring.clone(),
+        problems: problems.clone(),
+        risk: risk.clone(),
+    };
+    let corrections = Corrections::new(commands, around);
     let up = DatabaseHealth::Up { since: now, server: server.describe() };
     let (health_sender, health) = watch::channel(up);
     let (stop, stopped) = watch::channel(false);
@@ -400,6 +413,8 @@ async fn open(
         market_data,
         mirroring,
         problems,
+        risk,
+        corrections,
         own_database,
         health_task,
         stop,

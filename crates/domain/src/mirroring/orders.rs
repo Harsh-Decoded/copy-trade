@@ -35,7 +35,7 @@ pub struct OrderPlan {
 
 impl OrderPlan {
     /// `closed` lies between `held` and `target`: the position once only the exits are done.
-    pub(super) fn new(held: i64, closed: i64, target: i64, client: &ClientSettings, contract: &Contract) -> Self {
+    pub(crate) fn new(held: i64, closed: i64, target: i64, client: &ClientSettings, contract: &Contract) -> Self {
         let sizes = |units, opens| {
             split(units, contract, client.largest_order).into_iter().map(move |units| OrderSize { units, opens })
         };

@@ -207,12 +207,19 @@ pub(super) async fn counts(pool: &PgPool, mode: Mode, day: Date) -> Result<DayVi
     })
 }
 
-/// How much of each client was left open and is not marked as done, without a sign.
+/// How much of each client was left open, without a sign, until a person closed it or marked it as done.
 pub(super) async fn left_open(pool: &PgPool, mode: Mode) -> Result<HashMap<i64, i64>, sqlx::Error> {
     let rows: Vec<(i64, i64)> = sqlx::query_as(
         "SELECT client_id, sum(abs(missed_units))::bigint FROM step_result r JOIN master_step USING (step_id) \
          WHERE mode = $1::app_mode AND missed = 'left_open' AND EXISTS (SELECT FROM problem p \
-             WHERE p.step_id = r.step_id AND p.kind = $2 AND p.done_at IS NULL) GROUP BY client_id",
+             WHERE p.step_id = r.step_id AND p.kind = $2 AND p.done_at IS NULL) \
+         AND EXISTS (SELECT FROM client_position c WHERE c.mode = master_step.mode AND c.client_id = r.client_id \
+             AND c.master_id = master_step.master_id AND c.product = master_step.product AND c.left_open <> 0 \
+             AND c.segment = master_step.segment AND c.symbol = master_step.symbol \
+             AND c.series IS NOT DISTINCT FROM master_step.series AND c.expiry IS NOT DISTINCT FROM master_step.expiry \
+             AND c.strike IS NOT DISTINCT FROM master_step.strike \
+             AND c.option_type IS NOT DISTINCT FROM master_step.option_type) \
+         GROUP BY client_id",
     )
     .bind(mode.as_str())
     .bind(LEFT_OPEN)

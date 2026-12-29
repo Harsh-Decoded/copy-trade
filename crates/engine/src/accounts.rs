@@ -4,6 +4,7 @@
 
 pub mod forms;
 pub(crate) mod keys;
+pub(crate) mod reading;
 pub(crate) mod sessions;
 mod state;
 pub(crate) mod store;
@@ -73,6 +74,28 @@ pub(crate) struct MirrorClient {
     pub settings: ClientSettings,
 }
 
+/// Which client, for the parts that keep something of their own about each.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ClientName {
+    pub id: i64,
+    pub name: String,
+    pub account: Account,
+}
+
+impl ClientName {
+    /// Such as "TC0101", or "PRO of the dealer".
+    pub fn account_words(&self) -> String {
+        view::account_words(&self.account)
+    }
+}
+
+/// Such as "Kiran Rao (TC0101)".
+impl std::fmt::Display for ClientName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} ({})", self.name, self.account)
+    }
+}
+
 /// What a test of a log in found out. The page writes the sentences.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "result", rename_all = "snake_case")]
@@ -109,7 +132,7 @@ pub(crate) fn key_store_problem(error: &KeyStoreError) -> Problem {
     Problem::new(503, "key_store.failed", format!("Nothing was changed: {error}."), trace_id)
 }
 
-fn no_such_client() -> Problem {
+pub(crate) fn no_such_client() -> Problem {
     Problem::new(404, "client.unknown", "This client is not there any more.", Uuid::new_v4())
 }
 
@@ -182,6 +205,17 @@ impl Accounts {
 
     fn commands(&self) -> &Commands {
         &self.shared.commands
+    }
+
+    /// All clients, in the order in which they were added.
+    pub(crate) async fn clients(&self) -> Vec<ClientName> {
+        let state = self.shared.state.lock().await;
+        let named = |client: &SavedClient| ClientName {
+            id: client.id,
+            name: client.name.clone(),
+            account: client.account.clone(),
+        };
+        state.clients.values().map(named).collect()
     }
 
     pub async fn overview(&self, session: SessionId) -> Result<AccountsView, Problem> {

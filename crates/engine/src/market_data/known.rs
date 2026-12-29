@@ -56,6 +56,15 @@ impl MarketData {
         }
     }
 
+    /// The contracts that clients hold at the broker, also those that they opened alone.
+    pub(crate) fn follow_if_possible(&self, contracts: Vec<TradedContract>) {
+        let mut followed = self.shared.followed_if_possible.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *followed != contracts {
+            *followed = contracts;
+            self.shared.wake_follower.notify_one();
+        }
+    }
+
     pub(crate) async fn facts(&self, day: Date) -> FeedFacts {
         let state = self.shared.state.lock().await;
         let now = Now { at: self.commands().clock.now(), days: &self.shared.days };

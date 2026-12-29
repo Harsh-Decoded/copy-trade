@@ -1,0 +1,86 @@
+PART 7 (CORRECTIONS AND RISK): FEATURE BRIEF AND VERDICT
+Doc for Smit: https://claude.ai/artifact/Uzx2S4kzgSAnHqMJuRHbUx
+Pictures (19): https://claude.ai/artifact/GCLL7FG1Pn6nU7Xdv7uo21 (docs/design/screens/part-7/)
+STATUS: built without an approval first, on Smit's word of 2026-12-28 18:26 UTC (decision 0032). Rule 19 is Smit's answer of
+18:29 UTC (decision 0071). Every choice that was not asked is marked (C) or stands at the end; each can still be changed.
+
+VERDICT: GO-WITH-NOTE on Smit's word    RISK LEVEL: R3 (orders of clients, limits, comparing with the broker).
+TECHNICAL IMPACT: migration 0007 (limits, stops of a day, take over); domain modules corrections and risk; engine modules
+corrections, risk and master/take_over; pages Positions and Risk. Orders go through the queue and the door of parts 5 and 6. No
+new library.
+
+THE RULES (the code and the tests name these numbers)
+Comparing
+ 1. LIVE: every client's positions are read from the broker, one client a second for each log in. TEST: the pretend positions.
+    (C) From 08:30 to 15:45 on trading days, and at other times while the page is open.
+ 2. A client should have the master's position times its size, in whole lots, never above its largest position. Fixed lots: what
+    the app last gave, as long as the master holds the contract.
+ 3. A reading older than 30 seconds, or from before the last fill, is not used: "Not read" or "Order on its way", no difference.
+    (C) An answer without any position, while the app counts something, is used only once it lasts for 30 seconds. An answer with
+    a row of another account is not used at all. Rows that have no place on the page are counted and named.
+ 4. Delivery shares (CNC) leave the broker's list after a day, so the app's own count is used there.
+ 5. Positions the client opened alone are listed apart, never corrected, closed only by Close on that line.
+ 6. The client's own trade in a contract of the app cannot be told apart. It shows as "too many".
+ 7. A client that missed an entry, or whose position was closed, waits. It joins again when the master is out, or by Correct.
+    (C) What the master closed while the client could not be sent anything stays its position of the app: "too many", until it is
+    corrected, closed or marked as closed.
+ 8. Result of today for each position, each client and all together. LIVE: the broker's number. A part unknown: "not known".
+Correct and Close
+ 9. Correct sends what is missing or too many, Close the whole position. Nothing goes out before the quantity is confirmed.
+10. Read again right before sending. The quantity has changed: nothing is sent, the new one is shown. (C) In LIVE the broker is
+    asked after the press, and one answer counts for the lines of a client for 3 seconds. What was confirmed in TEST is never sent
+    in LIVE.
+11. Nothing is sent, with the reason in words: an order for it is on its way, the broker cannot be read, no live price, not in
+    today's contract list, not in whole lots, the last time for MIS is over.
+12. Orders that make a position smaller go first. Never from long to short in one order. (C) In LIVE the clients of a log in go
+    one after the other, each with its smaller positions first, so that one answer of the broker serves all its lines.
+13. In a list each order goes on its own. One fails: the others go, the failed one becomes a problem.
+14. After Correct the contract is mirrored again. After Close it stays closed until the master is out of it, or until Correct.
+15. "Close all positions" of every client needs CLOSE typed. The clients' own positions stay. Other contracts stay mirrored.
+16. "I closed this myself": the app forgets the position, no order. It warns first when the broker still shows it.
+17. The client is right and only the app's count is wrong: Correct sets the count, no order.
+18. Not carried out within 20 seconds: dropped with a message, never sent late. (C) In LIVE some 1.2 seconds more for each client that
+    has to be read first at the same log in. Different log ins work side by side.
+19. Paused, stopped or kill switch on: Correct sends nothing. A Close that a person confirms goes out.
+The master beside the broker
+20. When a dealer log in can see the master's account, the app's count of the master is compared with the broker's, for F&O.
+    (C) NRML and MIS count together and shares are left out, because trade files do not say how a trade is held (0072). In TEST
+    too, because it only reads. A difference shows once it stays the same for 15 seconds: while the master trades, the file and the
+    broker never have a trade in the same moment. A contract that today's list does not name is left out: the broker then gives
+    only its number.
+21. Such a difference is older than the first trade file, or the dealer software moved a trade to another account.
+22. "Take over" sets the app's count to the broker's after the list is confirmed. No order. The clients then show what is missing.
+    (C) It ends when the trade files are read in another way, which could count the same trades twice (0073).
+23. Only when the master did not trade for 15 seconds. An empty answer of the broker is never used. (C) Refused while a trade file
+    cannot be read or waits for a decision, today's contract list is not loaded, or a trade of BSE still waits for its expiry
+    day: such a trade counts later and would count twice.
+Loss and profit limits
+24. A largest loss and a largest profit of the day for each client, in whole rupees, with a switch. New client: none. A change
+    counts at once.
+25. (C) The whole account today, the client's own trades included, before brokerage and taxes. TEST: the pretend result.
+26. At a limit: no new trades for the rest of the day, waiting opening orders cancelled, an alert. Exits are still mirrored.
+27. One setting for all clients: nothing more (the start), or also close at once what the app opened. The client's own stay.
+28. A position that cannot be closed at a limit becomes a problem to close by hand. (C) In LIVE nothing is closed on an answer that
+    came more than 3 seconds ago: the broker is asked again first. What the client closed alone is no such problem.
+29. At 80% of the loss limit one alert a day, and yellow on the page.
+30. The stop stays for the day, also when the result gets better. The next trading day starts new.
+31. (C) An admin allows the client again the same day with a larger limit for today, or none for today. Missed trades are not sent.
+32. (C) Result unknown for 30 seconds while something is held: an alert, new trades go on, no limit closes anything.
+33. Paused, stopped or kill switch on: limits still warn, closing at a limit waits for Resume.
+34. Every press, limit and stop is in the record of actions, with the person, the time and the quantity seen.
+
+RIGHTS: see = all; Read again, Correct, Close, "I closed this myself", Take over = Daily work and Everything; limits, what happens
+at a limit, allow again = Everything.
+NOT IN THIS PART: Start, Pause, the list of problems, the brake on opening orders (5); kill switch, Cancel (6); closing a part of a
+position, orders by hand, delivery holdings, one limit for all clients together, a trailing limit (not in the first version).
+PROVEN: when differences made on purpose with the pretend XTS are found and corrected. The first real correction is Smit's, with
+one client and one lot.
+
+CHOICES MADE WITHOUT ASKING (0032), beside the (C) above
+- "Correct all" leaves out clients that wait; their own line can still be corrected. "Close all" closes what was mirrored.
+- Setting only the app's count right is allowed while paused, because nothing is sent.
+- A client that trades NRML and MIS of the master as one: the broker's number is shared between the two lines, the rest to the
+  bigger one.
+- A contract that the app closed for a client on an earlier day is not the app's any more.
+- A client is stopped at a limit at once, also when the database is away; the record follows (0070). While it cannot be read
+  whether a client was stopped today, nothing opens for it.

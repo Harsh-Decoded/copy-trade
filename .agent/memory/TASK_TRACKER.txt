@@ -1,5 +1,5 @@
 TASK TRACKER
-Updated: 2026-12-28
+Updated: 2026-12-29
 ID | TITLE | STATUS | OWNER | CREATED | UPDATED | LINKS | NOTES
 
 P-1  | Base: window, users and rights, records, logs, own database, installer, checks | in review | Claude | 2026-12-28 |
@@ -10,7 +10,7 @@ P-4  | Accounts: clients, sizes, segments, limits, XTS log in, funds, prices, da
 P-5a | Several masters, each with its own clients (changes parts 3 and 4) | done, pushed | Claude | 2026-12-28 | docs/decisions/0035-several-masters.txt
 P-5  | TEST mirroring: pretend orders, Dashboard, Orders, Problems, alert bell, Start and Pause | in review: built, tested and pushed | Claude | 2026-12-28 | .agent/briefs/PART_5_TEST_MIRRORING.txt | open: a real day of files (Q-2), Q-4
 P-6  | LIVE mirroring: real orders, broken connections, restart, kill switch | in progress | Claude | 2026-12-28 | .agent/briefs/PART_6_LIVE_MIRRORING.txt | only against the pretend XTS; Q-6 to Q-9 before the first real order
-P-7  | Corrections and risk: compare with the broker, Correct, Close, loss and profit limits | brief in its own thread, side by side (Smit, 2026-12-28 18:16 UTC) | Claude
+P-7  | Corrections and risk: compare with the broker, Correct, Close, loss and profit limits | in review: built and tested in TEST, reading in LIVE against the pretend XTS | Claude | 2026-12-28 | .agent/briefs/PART_7_CORRECTIONS_AND_RISK.txt | open: tests with LIVE orders after P-6
 P-8  | Master from XTS | brief in its own thread, side by side | Claude
 P-9  | Daily use: end-of-day report, Excel, set-up guide, backup and restore, BSE cash | brief in its own thread, side by side | Claude
 P-10 | Office PCs: other PCs, encrypted, own log ins | todo | -

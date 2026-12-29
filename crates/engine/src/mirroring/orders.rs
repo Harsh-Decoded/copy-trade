@@ -84,6 +84,11 @@ pub(super) async fn held_back(shared: &Shared) -> Result<bool, sqlx::Error> {
     let mut waiting: Vec<(Place, HeldBack)> = next.held_back.iter().map(|(place, one)| (place.clone(), *one)).collect();
     waiting.sort_by_key(|(_, one)| (one.since, one.step_id));
     for (place, one) in waiting {
+        if let Some(why) = round.only_closing.get(&place.client_id) {
+            give_up(&mut tx, &mut next, &place, &round.name_of(place.client_id), why, round.now).await?;
+            has_changed = true;
+            continue;
+        }
         let listed = round.listed.as_ref().and_then(|list| list.find(&place.contract));
         let client = round.clients.iter().find(|client| client.id == place.client_id);
         let is_over = round.running_for.saturating_sub(one.since) >= rules.entry_waits;
@@ -164,7 +169,7 @@ pub(super) async fn take_back(conn: &mut PgConnection, state: &mut State, now: T
         position.rules = rules;
         position.waits = Some(Waits::new(WaitsWhy::Missed, WORDS));
         if let Some(missed) = missed {
-            position.ledger = position.ledger.forget(missed.side.signed(missed.units));
+            position.leave_open(missed);
         }
         store::save_position(conn, mode, &order.place, position, now).await?;
         state.problems.push(problems_of::not_sent(mode, &order, missed));

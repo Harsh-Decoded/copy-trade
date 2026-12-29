@@ -97,6 +97,11 @@ impl ContractList {
     }
 }
 
+/// Whether a name without its expiry day, such as "SENSEX26DEC85000CE", can stand for this contract.
+pub fn may_be_named(contract: &TradedContract, name: &str) -> bool {
+    MonthlyName::parse(&name.to_ascii_uppercase()).is_some_and(|wanted| wanted.fits(contract.segment, contract))
+}
+
 /// A share is found by its series on NSE, where a file without one means EQ. BSE's groups of shares change from day to
 /// day and never tell two shares apart, so they are left out.
 fn as_listed(contract: &TradedContract) -> TradedContract {

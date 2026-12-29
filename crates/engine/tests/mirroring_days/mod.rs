@@ -4,13 +4,16 @@
 //! One day is told by hand, with numbers worked out on paper. The other days are drawn at random; there the pure rules
 //! (`domain::mirroring`, compared with the Python program in their own tests) say what every client should have done.
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use domain::mirroring::{
-    ClientPosition, ClientSettings, Contract, MasterPosition, MasterTrade, MayTrade, Multiple, Rounding, Side, Size,
-    WhyNot,
+    ClientPosition, ClientSettings, Contract, MasterPosition, MasterTrade, MayTrade, Multiple, Product, Rounding,
+    Segment, Side, Size, WhyNot,
 };
+use engine::accounts::forms::{RoundingChoice, SizeKind};
+use sqlx::Row;
 
+use super::support::floor::client;
 use super::*;
 
 /// The strikes that are traded in these days.
@@ -345,18 +348,24 @@ async fn play(day: RandomDay) {
     floor.trade_together(&last).await;
     book.follow(&last, MayTrade::Yes);
     let positions = floor.positions().await;
-    assert!(positions.iter().all(|one| one.held == 0 && one.filled == 0), "seed {seed}: {positions:?}");
+    assert!(positions.iter().all(|one| one.held == 0), "seed {seed}: {positions:?}");
 
     let sent = floor.sent().await;
     assert_eq!(sent, book.sent(), "seed {seed}");
+    // What the master closed in a pause is still open at the client, until a person closes it (part 7).
+    for one in &positions {
+        let of_it = sent.iter().filter(|order| (&order.client, order.strike) == (&one.client, one.strike));
+        assert_eq!(one.filled, of_it.map(|order| order.units).sum::<i64>(), "seed {seed}: {one:?}");
+        assert!(has_pauses || one.filled == 0, "seed {seed}: {one:?}");
+    }
     for one in &sent {
         assert_eq!(one.units % 65, 0, "whole lots: {one:?}");
         let most = if one.client == "Meera Joshi" { 650 } else { 1755 };
         assert!(one.units.abs() <= most, "too large: {one:?}");
     }
     assert!(sent.len() > 200, "seed {seed}: only {} orders", sent.len());
-    // Everyone is flat, so the result of the day is the money that went in and out. What a pause left open was handed
-    // over to a person and is not in the result, so this holds for a day without one.
+    // Everyone is flat, so the result of the day is the money that went in and out. This holds for a day without a pause,
+    // because a pause leaves something open.
     if !has_pauses {
         let cash = floor.cash().await;
         for client in floor.dashboard().await.clients {
@@ -364,7 +373,7 @@ async fn play(day: RandomDay) {
         }
     }
     let day = floor.dashboard().await;
-    assert_eq!(day.positions, 0, "seed {seed}");
+    assert_eq!(day.positions, positions.iter().filter(|one| one.filled != 0).count(), "seed {seed}");
     floor.end().await;
 }
 

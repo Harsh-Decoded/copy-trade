@@ -12,6 +12,7 @@ use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::query::Query;
 use sqlx::{PgConnection, PgExecutor, Postgres, Row};
 
+use super::problems_of::LEFT_OPEN;
 use super::state::{Place, Position, Run, RunState, SavedRules, Waits, WaitsWhy, Why};
 use crate::platform::codes::{
     contract_columns, product_code, read_contract, read_product, read_segment, segment_code, unreadable,
@@ -205,7 +206,7 @@ pub(super) async fn positions(conn: impl PgExecutor<'_>, mode: Mode) -> Result<H
         "SELECT client_id, master_id, segment::text AS segment, symbol, series, expiry, strike, \
                 option_type::text AS option_type, product::text AS product, traded_as::text AS traded_as, held, target, \
                 is_waiting, waits_why::text AS waits_why, waits_words, filled, average, closed_today, \
-                filled_at, last_price \
+                left_open, filled_at, last_price \
          FROM client_position WHERE mode = $1::app_mode",
     )
     .bind(mode.as_str())
@@ -233,6 +234,7 @@ pub(super) async fn positions(conn: impl PgExecutor<'_>, mode: Mode) -> Result<H
                     average: row.try_get("average")?,
                     closed_today: row.try_get("closed_today")?,
                 },
+                left_open: row.try_get("left_open")?,
                 filled_at: row
                     .try_get::<Option<jiff_sqlx::Timestamp>, _>("filled_at")?
                     .map(jiff_sqlx::Timestamp::to_jiff),
@@ -253,15 +255,16 @@ pub(super) async fn save_position(
     let statement = sqlx::query(
         "INSERT INTO client_position (mode, client_id, master_id, traded_as, held, target, is_waiting, waits_why, waits_words, \
                                       filled, average, closed_today, filled_at, last_price, updated_at, segment, symbol, \
-                                      series, expiry, strike, option_type, product) \
+                                      series, expiry, strike, option_type, product, left_open) \
          VALUES ($1::app_mode, $2, $3, $4::trade_product, $5, $6, $7, $8::waits_why, $9, $10, $11, $12, $13, $14, \
-                 $15, $16::market_segment, $17, $18, $19, $20, $21::option_type, $22::trade_product) \
+                 $15, $16::market_segment, $17, $18, $19, $20, $21::option_type, $22::trade_product, $23) \
          ON CONFLICT (mode, client_id, master_id, segment, symbol, series, expiry, strike, option_type, product) \
          DO UPDATE SET traded_as = excluded.traded_as, held = excluded.held, target = excluded.target, \
              is_waiting = excluded.is_waiting, waits_why = excluded.waits_why, \
              waits_words = excluded.waits_words, filled = excluded.filled, \
              average = excluded.average, closed_today = excluded.closed_today, \
-             filled_at = excluded.filled_at, last_price = excluded.last_price, updated_at = excluded.updated_at",
+             filled_at = excluded.filled_at, last_price = excluded.last_price, updated_at = excluded.updated_at, \
+             left_open = excluded.left_open",
     )
     .bind(mode.as_str())
     .bind(place.client_id)
@@ -278,8 +281,56 @@ pub(super) async fn save_position(
     .bind(position.filled_at.map(jiff_sqlx::Timestamp::from))
     .bind(position.last)
     .bind(jiff_sqlx::Timestamp::from(at));
-    bind_contract(statement, &place.contract, place.product).execute(conn).await?;
+    bind_contract(statement, &place.contract, place.product).bind(position.left_open).execute(conn).await?;
     Ok(())
+}
+
+/// Two rows of tables that name a contract are about the same one.
+const SAME_CONTRACT: &str = "a.segment = b.segment AND a.symbol = b.symbol AND a.series IS NOT DISTINCT FROM b.series \
+     AND a.expiry IS NOT DISTINCT FROM b.expiry AND a.strike IS NOT DISTINCT FROM b.strike \
+     AND a.option_type IS NOT DISTINCT FROM b.option_type";
+
+/// A person dealt with what a client had left open there: solves the problems of it that are now over for every client.
+/// Called once [`Position::left_open`] is saved. Whether there was one.
+pub(super) async fn left_open_is_over(
+    conn: &mut PgConnection,
+    mode: Mode,
+    place: &Place,
+    at: Timestamp,
+) -> Result<bool, sqlx::Error> {
+    // `a` is the client's position that a person changed, `b` the step that was not followed, `c` who is still in it.
+    let of_step = SAME_CONTRACT.replace("a.", "c.");
+    let sql = format!(
+        "UPDATE problem p SET done_at = $11 FROM client_position a JOIN master_step b \
+             ON b.mode = a.mode AND b.master_id = a.master_id AND b.product = a.product AND {SAME_CONTRACT} \
+         WHERE a.mode = $1::app_mode AND a.client_id = $2 AND a.master_id = $3 AND a.segment = $4::market_segment \
+             AND a.symbol = $5 AND a.series IS NOT DISTINCT FROM $6 AND a.expiry IS NOT DISTINCT FROM $7 \
+             AND a.strike IS NOT DISTINCT FROM $8 AND a.option_type IS NOT DISTINCT FROM $9::option_type \
+             AND a.product = $10::trade_product \
+             AND p.step_id = b.step_id AND p.kind = $12 AND p.done_at IS NULL \
+             AND NOT EXISTS (SELECT FROM client_position c WHERE c.left_open <> 0 AND c.mode = b.mode \
+                 AND c.master_id = b.master_id AND c.product = b.product AND {of_step} \
+                 AND (c.client_id = p.client_id OR EXISTS (SELECT FROM step_result r \
+                     WHERE r.step_id = b.step_id AND r.client_id = c.client_id AND r.missed = 'left_open')))"
+    );
+    let statement =
+        sqlx::query(sqlx::AssertSqlSafe(sql)).bind(mode.as_str()).bind(place.client_id).bind(place.master_id);
+    let statement = bind_contract(statement, &place.contract, place.product);
+    let of_steps = statement.bind(jiff_sqlx::Timestamp::from(at)).bind(LEFT_OPEN).execute(&mut *conn).await?;
+    // An order of a person or a limit that the end of the app cut off has no step (`problems_of::not_sent`).
+    let sql = format!(
+        "UPDATE problem p SET done_at = $1 FROM client_order a \
+         WHERE a.mode = $2::app_mode AND a.client_id = $3 AND a.master_id = $4 AND a.segment = $5::market_segment \
+             AND a.symbol = $6 AND a.step_id IS NULL AND a.state = 'not_sent' \
+             AND p.key = 'not_sent:' || a.order_id AND p.kind = $7 AND p.done_at IS NULL \
+             AND NOT EXISTS (SELECT FROM client_position b WHERE b.left_open <> 0 AND b.mode = a.mode \
+                 AND b.client_id = a.client_id AND b.master_id = a.master_id AND {SAME_CONTRACT})"
+    );
+    let statement = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(jiff_sqlx::Timestamp::from(at));
+    let statement = statement.bind(mode.as_str()).bind(place.client_id).bind(place.master_id);
+    let statement = statement.bind(segment_code(place.contract.segment)).bind(&place.contract.symbol).bind(LEFT_OPEN);
+    let of_orders = statement.execute(conn).await?;
+    Ok(of_steps.rows_affected() + of_orders.rows_affected() > 0)
 }
 
 pub(super) async fn delete_position(conn: &mut PgConnection, mode: Mode, place: &Place) -> Result<(), sqlx::Error> {
@@ -555,16 +606,19 @@ pub(super) struct Unsent {
 }
 
 pub(super) async fn unsent(conn: impl PgExecutor<'_>) -> Result<Vec<(Mode, Unsent)>, sqlx::Error> {
-    // The order has the client's product and the position the master's, which the step knows.
-    let rows = sqlx::query(
+    // The order has the client's product and the position the master's, which the step knows. An order that a person or
+    // a limit asked for has no step: its position is the one that trades in the order's product.
+    let sql = format!(
         "SELECT o.order_id, o.step_id, o.mode::text AS mode, o.client_id, o.master_id, o.client_name, o.units, \
                 o.segment::text AS segment, o.symbol, o.series, o.expiry, o.strike, o.option_type::text AS option_type, \
-                coalesce(s.product, o.product)::text AS product \
+                coalesce(s.product, (SELECT a.product FROM client_position a, client_order b \
+                    WHERE b.order_id = o.order_id AND a.mode = b.mode AND a.client_id = b.client_id \
+                        AND a.master_id = b.master_id AND a.traded_as = b.product AND {SAME_CONTRACT} \
+                    ORDER BY a.updated_at DESC LIMIT 1), o.product)::text AS product \
          FROM client_order o LEFT JOIN master_step s USING (step_id) \
-         WHERE o.state = 'waiting' AND o.master_id IS NOT NULL ORDER BY o.order_id",
-    )
-    .fetch_all(conn)
-    .await?;
+         WHERE o.state = 'waiting' AND o.master_id IS NOT NULL ORDER BY o.order_id"
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql)).fetch_all(conn).await?;
     rows.iter()
         .map(|row| {
             let segment = read_segment(row.try_get("segment")?)?;

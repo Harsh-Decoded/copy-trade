@@ -1,0 +1,19 @@
+DECISION 0072: The master is compared with the broker in F&O only, NRML and MIS together
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: made without asking (0032)
+
+DECISION:
+The count of a master of trade files is compared with the broker's positions for F&O contracts. NRML and MIS are added
+together. Shares are not compared.
+
+WHY:
+Trade files do not say how a trade is held: F&O counts as NRML and shares as CNC (part 3, rule 11). Kept apart, every MIS
+position would show twice as a difference. Of shares nobody can tell what is delivery, and the broker takes delivery off its
+list after a day.
+
+OPTIONS NOT TAKEN:
+Comparing intraday shares, as the first brief said: a share bought for delivery would show as a difference on its first day.
+
+REVISIT WHEN:
+A trade file with a column for the product turns up.

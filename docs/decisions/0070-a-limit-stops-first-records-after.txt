@@ -1,0 +1,20 @@
+DECISION 0070: A limit stops a client first, its record may follow
+DATE: 2026-12-28
+STATUS: accepted; a second exception to "no record, no action" (addendum D.2) beside log out (0018)
+DECIDED BY: made without asking (0032)
+
+DECISION:
+When a client reaches its largest loss or profit, it gets no new trades from that moment, also when the database cannot be
+written. The record of actions and the row of the day are written as soon as the database answers.
+While the app cannot read whether a client was stopped today, nothing opens for that client.
+
+WHY:
+The stop protects the client's money. Waiting for the database would let new trades open past the limit.
+
+CONSEQUENCES:
+The app keeps the stops of today in memory and writes what is still missing at the next look. If the PC loses power before
+that, the limit is reached again at the first look after the start, because the result of the day is still past it.
+Allowing a client again is not an exception: it needs its record first.
+
+REVISIT WHEN:
+Smit wants the stop only with its record.

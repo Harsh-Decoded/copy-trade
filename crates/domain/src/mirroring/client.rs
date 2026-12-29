@@ -114,7 +114,7 @@ impl Default for IntradayStops {
 }
 
 impl IntradayStops {
-    fn is_past(&self, segment: Segment, product: Product, now: Time) -> bool {
+    pub fn is_past(&self, segment: Segment, product: Product, now: Time) -> bool {
         let stop = match segment {
             Segment::NseFo => self.nse_fo,
             Segment::BseFo => self.bse_fo,

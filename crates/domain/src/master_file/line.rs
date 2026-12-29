@@ -38,7 +38,7 @@ impl AccountCode {
         &self.0
     }
 
-    fn is(&self, cell: &str) -> bool {
+    pub(crate) fn is(&self, cell: &str) -> bool {
         self.0.eq_ignore_ascii_case(cell)
     }
 }

@@ -8,6 +8,7 @@ pub mod brokers;
 pub mod calendar;
 pub mod clock;
 mod command;
+pub mod corrections;
 pub mod dashboard;
 pub mod engine;
 pub mod events;
@@ -19,6 +20,7 @@ pub mod mirroring;
 pub mod platform;
 pub mod problem;
 pub mod problems;
+pub mod risk;
 pub mod status;
 pub mod users;
 

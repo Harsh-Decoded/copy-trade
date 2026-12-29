@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 
 use domain::master_file::TradedContract;
-use domain::mirroring::{ClientPosition, Ledger, MirrorRules, OpeningOrders, Product};
+use domain::mirroring::{ClientPosition, Ledger, MirrorRules, Missed, OpeningOrders, Product};
 use jiff::Timestamp;
 use jiff::civil::Date;
 use rust_decimal::Decimal;
@@ -86,6 +86,9 @@ pub(crate) struct Position {
     pub traded_as: Product,
     pub waits: Option<Waits>,
     pub ledger: Ledger,
+    /// What the app opened and did not close when the master did, with a sign. It is not in `rules` any more, so no
+    /// master trade touches it: a person corrects it or closes it (part 7). `ledger` has it until then.
+    pub left_open: i64,
     /// The newest fill, by the clock of this PC.
     pub filled_at: Option<Timestamp>,
     /// The last price that was known.
@@ -94,11 +97,16 @@ pub(crate) struct Position {
 
 impl Position {
     pub fn new(rules: ClientPosition, traded_as: Product) -> Self {
-        Self { rules, traded_as, waits: None, ledger: Ledger::default(), filled_at: None, last: None }
+        Self { rules, traded_as, waits: None, ledger: Ledger::default(), left_open: 0, filled_at: None, last: None }
     }
 
     pub fn is_held(&self) -> bool {
-        self.rules.held != 0 || self.ledger.units != 0
+        self.rules.held != 0 || self.left_open != 0 || self.ledger.units != 0
+    }
+
+    /// Hands a part over to a person that was not closed with the master.
+    pub fn leave_open(&mut self, missed: Missed) {
+        self.left_open -= missed.side.signed(missed.units);
     }
 }
 
@@ -144,6 +152,8 @@ pub(super) struct State {
     pub held_back: HashMap<Place, HeldBack>,
     /// Written, and not answered yet.
     pub on_their_way: Vec<Order>,
+    /// How often a master was followed. What a person corrects was worked out from the master's position before.
+    pub followed: u64,
     /// Worked out in this step and saved with it.
     pub problems: Vec<NewProblem>,
 }
@@ -157,6 +167,7 @@ impl State {
             opening: HashMap::new(),
             held_back: HashMap::new(),
             on_their_way: Vec::new(),
+            followed: 0,
             problems: Vec::new(),
         }
     }

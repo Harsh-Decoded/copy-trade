@@ -39,7 +39,7 @@ const HOST_LOOKUP_PASSWORD: &str = "2021HostLookUpAccess";
 /// Reads with a session: one try each, the next one is the retry.
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
 /// The broker's limit on each kind of read, per log in.
-const READ_GAP: Duration = Duration::from_secs(1);
+pub(crate) const READ_GAP: Duration = Duration::from_secs(1);
 
 /// The Interactive API's address on the broker's servers, from the host lookup, such as
 /// `https://xts.example.com/interactive`. For an https:// server it must be https:// too: an encrypted server is never

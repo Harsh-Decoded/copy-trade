@@ -26,6 +26,8 @@ crates/engine     users, sessions, the permission gate, the record of actions, l
                   brokers/xts the calls to XTS (docs/xts/XTS_NOTES.txt); accounts/ log ins, clients, funds; market_data/
                   prices and the daily contract list; masters.rs the
                   list of masters; master/ one master: reads its trade files, keeps its trades, positions and unread lines
+                  corrections/ the page Positions, Correct and Close, reading the broker once a second in LIVE; risk/ the
+                  limits of the day and who is stopped (the rules: crates/domain corrections, risk)
 src-tauri         the window, the tray, one running copy, and one thin command per engine action
 ui                the screens; ui/src/lib/engine is the only place that calls the engine
 tests/fake-xts    a pretend XTS server for development and tests (just fake-xts)

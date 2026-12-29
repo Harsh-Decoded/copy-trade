@@ -53,6 +53,8 @@ struct Shared {
     prices: std::sync::Mutex<Prices>,
     /// Contracts that clients hold, besides the ones of the masters.
     also_followed: std::sync::Mutex<Vec<TradedContract>>,
+    /// Contracts that clients hold at the broker without the app: followed while there is room.
+    followed_if_possible: std::sync::Mutex<Vec<TradedContract>>,
     /// Logging in and out take turns, so that a person and the app never do both at once.
     turn: Mutex<()>,
     lists_turn: Mutex<()>,
@@ -131,6 +133,7 @@ impl MarketData {
             state: Mutex::new(state),
             prices: std::sync::Mutex::default(),
             also_followed: std::sync::Mutex::default(),
+            followed_if_possible: std::sync::Mutex::default(),
             turn: Mutex::new(()),
             lists_turn: Mutex::new(()),
             wake: Notify::new(),

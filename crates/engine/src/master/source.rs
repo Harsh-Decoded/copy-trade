@@ -40,6 +40,14 @@ impl Source {
         self.account == other.account && self.changed_layouts == other.changed_layouts
     }
 
+    /// Whether the files give the same trades as before, once they are read.
+    pub fn counts_the_same_as(&self, other: &Source) -> bool {
+        self.reads_the_same_as(other)
+            && self.folder == other.folder
+            && self.count_from == other.count_from
+            && self.segments == other.segments
+    }
+
     /// For the record of actions.
     pub fn visible(&self) -> Value {
         json!({

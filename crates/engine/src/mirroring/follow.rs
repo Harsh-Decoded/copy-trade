@@ -1,6 +1,7 @@
 //! From new trades of a master to what every client does (rules 3, 4, 7, 8, 12, 13, 15 and 16). What was worked out is
 //! saved in one transaction together with the mark on the trades, so a trade is never mirrored twice and never lost.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -30,6 +31,8 @@ pub(super) struct Round<'r> {
     /// Of the clock that only runs forward.
     pub running_for: Duration,
     pub clients: Vec<MirrorClient>,
+    /// Clients that open nothing now, because of a limit of the day, with the reason.
+    pub only_closing: HashMap<i64, String>,
     pub listed: Option<Arc<ContractList>>,
 }
 
@@ -37,11 +40,20 @@ impl<'r> Round<'r> {
     pub async fn new(shared: &'r Shared) -> Self {
         let clock = &shared.commands.clock;
         let now = clock.now();
+        let clients = shared.accounts.mirrored().await;
+        let mode = shared.state.lock().await.run.mode;
+        let mut only_closing = HashMap::new();
+        for client in &clients {
+            if let Err(why) = shared.risk.may_open(mode, client.id).await {
+                only_closing.insert(client.id, why.to_string());
+            }
+        }
         Self {
             shared,
             now,
             running_for: clock.running_for(),
-            clients: shared.accounts.mirrored().await,
+            clients,
+            only_closing,
             listed: shared.market_data.contracts(ist_day(now)).await,
         }
     }
@@ -72,6 +84,7 @@ pub(super) async fn one_master(shared: &Shared, master: &Master) -> Result<bool,
         let mut follow = Follow { round: &round, master_id, state: &mut next };
         follow.contract(&mut tx, new).await?;
     }
+    next.followed += 1;
     crate::master::store::pass_on(&mut tx, &handover.ids, round.now).await?;
     shared.keep(tx, &mut state, next).await?;
     master.passed_on(&handover).await;
@@ -253,7 +266,10 @@ impl Follow<'_, '_> {
         } else if is_child {
             let time = round.now.to_zoned_datetime(ist()).time();
             let segment = place.contract.segment;
-            settings.may_trade(segment, change.product, contract.is_some(), &rules.intraday_stops, time)
+            match settings.may_trade(segment, change.product, contract.is_some(), &rules.intraday_stops, time) {
+                MayTrade::Yes if round.only_closing.contains_key(&client.id) => MayTrade::OnlyClose,
+                may => may,
+            }
         } else if contract.is_some() {
             MayTrade::OnlyClose
         } else {
@@ -279,7 +295,7 @@ impl Follow<'_, '_> {
         let price = round.price(listed);
         position.rules = followed.position;
         if let Some(open) = followed.missed.filter(|missed| missed.kind == MissedKind::LeftOpen) {
-            position.ledger = position.ledger.forget(open.side.signed(open.units));
+            position.leave_open(open);
         }
         if let Some(contract) = contract {
             for size in followed.orders.orders() {
@@ -300,7 +316,10 @@ impl Follow<'_, '_> {
                 position.rules = position.rules.count_order(size.units);
             }
         }
-        let words = self.words(change, &settings, &before, &followed, may, held_back);
+        let words = match round.only_closing.get(&client.id) {
+            Some(why) if may == MayTrade::OnlyClose && followed.missed.is_some() => Some(why.clone()),
+            _ => self.words(change, &settings, &before, &followed, may, held_back),
+        };
         position.waits = match (position.rules.is_waiting, before.is_waiting) {
             (false, _) => None,
             (true, true) => position.waits,
@@ -317,6 +336,11 @@ impl Follow<'_, '_> {
             words: words.or_else(|| waits.map(|waits| waits.words.clone())),
         };
         let is_over = change.steps.last().is_some_and(|step| step.after == 0);
+        if is_over {
+            // The master's next entry is a fresh start, so nobody waits for anything here.
+            position.rules.is_waiting = false;
+            position.waits = None;
+        }
         if is_over && !position.is_held() && position.ledger.closed_today.is_zero() {
             self.state.positions.remove(place);
             store::delete_position(conn, mode, place).await?;

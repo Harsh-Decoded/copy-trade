@@ -138,6 +138,13 @@ async fn plan(shared: &Shared) -> Option<Ask> {
             held.push(one);
         }
     }
+    for contract in shared.followed_if_possible.lock().unwrap_or_else(PoisonError::into_inner).iter() {
+        let Some(contract) = listed.find(contract) else { continue };
+        let one = instrument(contract.contract.segment, contract.number);
+        if !held.contains(&one) && !traded.contains(&one) {
+            traded.push(one);
+        }
+    }
     let mut state = shared.state.lock().await;
     let (limit, server) = (state.limit, state.saved.as_ref()?.server.clone());
     let open = state.open.as_mut()?;

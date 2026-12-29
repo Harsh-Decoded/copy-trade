@@ -22,7 +22,7 @@ impl InteractiveClient {
     pub async fn positions(&self, session: &ApiSession, client: Option<&str>) -> Result<BrokerPositions, XtsError> {
         match self.read(session, Reading::Positions, client).await {
             Err(XtsError::Refused { status, description, .. }) if status < 500 && says(&description, &NOTHING_HELD) => {
-                Ok(BrokerPositions::default())
+                Ok(BrokerPositions { result_today: Some(Decimal::ZERO), ..BrokerPositions::default() })
             }
             answer => read_positions(&answer?),
         }
@@ -30,8 +30,10 @@ impl InteractiveClient {
 }
 
 fn read_positions(result: &Value) -> Result<BrokerPositions, XtsError> {
-    let mut list = BrokerPositions::default();
-    for row in rows(result, ["positionList", "PositionList"], "positions")?.iter().map(Row) {
+    let rows = rows(result, ["positionList", "PositionList"], "positions")?;
+    let result_today = rows.iter().map(|row| Row(row).amount("MTM")).sum();
+    let mut list = BrokerPositions { result_today, ..BrokerPositions::default() };
+    for row in rows.iter().map(Row) {
         let segment = match row.segment() {
             InSegment::Known(segment) => Ok(segment),
             InSegment::Unsaid => Err(lacks("ExchangeSegment")),
@@ -97,7 +99,11 @@ mod tests {
         };
         assert_eq!(
             read_positions(&result).unwrap(),
-            BrokerPositions { positions: vec![position], ..BrokerPositions::default() }
+            BrokerPositions {
+                positions: vec![position],
+                result_today: Some(Decimal::ZERO),
+                ..BrokerPositions::default()
+            }
         );
     }
 
@@ -115,6 +121,20 @@ mod tests {
         let found: Vec<_> = read.positions.iter().map(|one| (one.number, one.units, one.average_price)).collect();
         assert_eq!(found, [(40117, -65, dec!(215.10)), (40117, 0, dec!(0)), (40117, -130, dec!(215.10))]);
         assert_eq!(read.positions[0].result_today, Some(dec!(-120.50)));
+        assert_eq!(read.result_today, Some(dec!(-361.50)));
+    }
+
+    #[test]
+    fn part_7_rule_25_the_result_holds_every_row_or_is_not_known() {
+        let row = |segment: &str, product: &str, result: &str| {
+            json!({ "AccountID": "TC0101", "ExchangeSegment": segment, "ExchangeInstrumentID": 5, "ProductType": product,
+                    "Quantity": 65, "MTM": result })
+        };
+        let result = |rows: Value| read_positions(&rows).unwrap().result_today;
+        let rows = [row("NSEFO", "NRML", "100.50"), row("NSEFO", "CO", "-20"), row("MCXFO", "NRML", "-500")];
+        assert_eq!(result(json!(rows)), Some(dec!(-419.50)));
+        assert_eq!(result(json!([row("NSEFO", "NRML", "100.50"), row("MCXFO", "NRML", "")])), None);
+        assert_eq!(result(json!([])), Some(Decimal::ZERO));
     }
 
     #[test]

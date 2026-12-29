@@ -31,6 +31,7 @@ use uuid::Uuid;
 
 pub use self::rules::{RulesDraft, RulesView};
 pub use self::start_check::{Check, StartCheck};
+pub(crate) use self::state::Place;
 pub use self::state::{Run, Waits, WaitsWhy, Why};
 use self::state::{RunState, State};
 use crate::access::{Person, SessionId};
@@ -43,6 +44,7 @@ use crate::masters::Masters;
 use crate::platform::config::Mode;
 use crate::problem::Problem;
 use crate::problems::Problems;
+use crate::risk::Risk;
 
 /// Besides the ring of a new trade: for entries that wait, a new day and prices of new contracts.
 const EVERY: Duration = Duration::from_secs(1);
@@ -59,6 +61,7 @@ struct Shared {
     accounts: Accounts,
     market_data: MarketData,
     problems: Problems,
+    risk: Risk,
     state: Mutex<State>,
 }
 
@@ -94,6 +97,10 @@ pub struct Mirroring {
 pub struct Door {
     pub mode: Mode,
     pub run: Run,
+    /// The Indian day whose results are counted. Behind the calendar until mirroring has begun the new one.
+    pub day: jiff::civil::Date,
+    /// See [`State::followed`].
+    pub followed: u64,
 }
 
 impl Mirroring {
@@ -103,6 +110,7 @@ impl Mirroring {
         accounts: Accounts,
         market_data: MarketData,
         problems: Problems,
+        risk: Risk,
     ) -> Result<Self, sqlx::Error> {
         let now = commands.clock.now();
         let saved = store::run_state(&commands.pool).await?;
@@ -121,7 +129,8 @@ impl Mirroring {
         }
         let rules = store::rules(&commands.pool).await?;
         problems.use_alerts(rules.alerts);
-        let mut state = State::new(run, rules, store::positions(&commands.pool, Mode::Test).await?);
+        let positions = store::positions(&commands.pool, run.mode).await?;
+        let mut state = State::new(run, rules, positions);
         let mut tx = commands.pool.begin().await?;
         orders::take_back(&mut tx, &mut state, now).await?;
         store::save_run_state(&mut tx, &state.run, None).await?;
@@ -136,6 +145,7 @@ impl Mirroring {
             accounts,
             market_data,
             problems,
+            risk,
             state: Mutex::new(state.clone()),
         };
         shared.keep(tx, &mut *shared.state.lock().await, state).await?;
@@ -236,7 +246,7 @@ impl Mirroring {
     /// Whether anything goes out now. The shell asks without a session, because its icon shows it to everyone.
     pub async fn door(&self) -> Door {
         let state = self.shared.state.lock().await;
-        Door { mode: state.run.mode, run: state.run.run }
+        Door { mode: state.run.mode, run: state.run.run, day: state.run.day, followed: state.followed }
     }
 
     /// A backup may take the place of the records only while nothing is mirrored and no order is on its way.
@@ -247,7 +257,6 @@ impl Mirroring {
     }
 
     /// The saved rules, the same for every client.
-    #[expect(dead_code, reason = "part 7 asks for them")]
     pub(crate) async fn rules_now(&self) -> MirrorRules {
         self.shared.state.lock().await.rules.mirror.clone()
     }

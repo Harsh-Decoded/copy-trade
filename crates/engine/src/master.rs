@@ -9,6 +9,7 @@ mod source;
 mod state;
 pub(crate) mod store;
 mod tail;
+mod take_over;
 mod test_read;
 pub mod view;
 
@@ -572,7 +573,7 @@ impl Master {
         let before: Vec<_> = changes.iter().filter_map(|(before, _)| before.as_ref().map(Source::visible)).collect();
         let after: Vec<_> = changes.iter().map(|(_, after)| after.visible()).collect();
         let values = |list: Vec<serde_json::Value>| (!list.is_empty()).then_some(serde_json::Value::Array(list));
-        let action = Action::done(now, person.into(), code, state.master.says(&details), trace_id)
+        let mut action = Action::done(now, person.into(), code, state.master.says(&details), trace_id)
             .values(values(before), values(after));
         let codes: Vec<String> =
             changes.iter().filter(|(_, s)| s.is_on).map(|(_, s)| s.account.as_str().to_ascii_uppercase()).collect();
@@ -596,6 +597,8 @@ impl Master {
             return Err(is_taken("master.is_master", &code, words, &changes));
         }
         let saved = async {
+            let ended = take_over::end(&mut tx, master, &changes, now).await?;
+            action.details.push_str(&take_over::ended_words(ended));
             for (before, source) in &mut changes {
                 if before.as_ref().is_none_or(|before| !source.reads_the_same_as(before)) {
                     source.count_no = store::next_count(&mut tx).await?;
@@ -606,7 +609,9 @@ impl Master {
                 }
             }
             actions::save(&mut tx, &action).await?;
+            let taken_over = take_over::saved(&mut *tx, master).await?;
             tx.commit().await?;
+            state.book.use_taken_over(taken_over);
             for (_, source) in changes {
                 let kind = source.kind;
                 state.load_source(&self.shared.pool, source).await?;

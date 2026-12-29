@@ -104,6 +104,11 @@ impl Problems {
         Ok(())
     }
 
+    /// The keys of the open problems that start with `prefix`.
+    pub(crate) async fn open(&self, prefix: &str) -> Result<Vec<String>, sqlx::Error> {
+        store::open_keys(&self.commands.pool, prefix).await
+    }
+
     /// The cause of these is gone.
     pub(crate) async fn solved(&self, keys: &[String]) -> Result<(), sqlx::Error> {
         if store::solve(&self.commands.pool, keys, self.commands.clock.now()).await? {

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use domain::master_file::{Adjustment, FileKind, FileTrade, also_in};
+use domain::master_file::{AdjustedBy, Adjustment, FileKind, FileTrade, also_in};
 use domain::mirroring::Segment;
 use jiff::Timestamp;
 use jiff::civil::Date;
@@ -76,6 +76,12 @@ impl Book {
     /// Forgets everything read from one kind of file: it is counted again.
     pub fn forget(&mut self, kind: FileKind) {
         self.files.retain(|file, _| file.kind != kind);
+    }
+
+    /// What persons took over from the broker, instead of what was known of it before.
+    pub fn use_taken_over(&mut self, taken_over: Vec<Adjustment>) {
+        self.adjustments.retain(|one| one.by != AdjustedBy::Person);
+        self.adjustments.extend(taken_over);
     }
 
     /// Every trade that counts, once, although it may stand in both kinds of file (rule 3). `counts_from` gives the

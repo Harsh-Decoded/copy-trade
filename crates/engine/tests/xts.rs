@@ -96,7 +96,8 @@ async fn part_8_rules_6_and_13_trades_and_positions_of_each_account_are_read() {
     assert!(matches!(client.trade_book(&dealer, Some("TC0999")).await, Err(XtsError::Refused { .. })));
 
     let (own, ..) = log_in(&client, &ONE_CLIENT).await.unwrap();
-    assert_eq!(client.positions(&own, None).await.unwrap(), BrokerPositions::default());
+    let nothing_held = BrokerPositions { result_today: Some(dec!(0)), ..BrokerPositions::default() };
+    assert_eq!(client.positions(&own, None).await.unwrap(), nothing_held);
     fake.fail_next(Call::Trades, Failure::Refused("No trades found"), 1);
     assert_eq!(client.trade_book(&own, None).await.unwrap(), BrokerTrades::default());
     fake.fail_next(Call::Positions, Failure::Refused("Data Not Available"), 1);

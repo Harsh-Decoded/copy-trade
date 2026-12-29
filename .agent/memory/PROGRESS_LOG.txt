@@ -98,3 +98,12 @@ IN PROGRESS: P-6. Brief: .agent/briefs/PART_6_LIVE_MIRRORING.txt.
 NEXT STEP: join part 7, then the desk that sends the orders (crates/engine/src/mirroring), migration 0006, screens.
 BLOCKERS / WAITING ON: Q-2, Q-3, Q-5; Q-6 to Q-9 before the first real order.
 DECISIONS MADE: none.
+
+DATE: 2026-12-29   AGENT/PERSON: Claude   TASKS: P-7
+DONE: part 7 joined: the pages Positions and Risk, Correct, Close, take over, limits of the day (migration 0007). All Rust tests, clippy
+  and the checks of the screens pass; the window test passes 16 of 16 in market hours.
+IN PROGRESS: P-6: the desk that sends LIVE orders is written and its rules are tested on another branch of this computer, not pushed.
+NEXT STEP: screens of part 6, then join parts 8 and 9.
+BLOCKERS / WAITING ON: Q-2, Q-3, Q-5; Q-6 to Q-9 before the first real order.
+DECISIONS MADE: 0070 to 0073.
+NOTES: more than three test files at once run out of database connections; the failures then say "no free connection".

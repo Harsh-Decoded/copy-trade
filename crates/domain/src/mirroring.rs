@@ -18,6 +18,7 @@ mod orders;
 mod position;
 mod result;
 mod rules;
+mod should;
 mod size;
 mod working;
 

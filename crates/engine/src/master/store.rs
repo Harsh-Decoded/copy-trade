@@ -39,7 +39,7 @@ impl SavedMaster {
 /// The most of a line that is kept.
 const LINE_TEXT_MAX: usize = 2000;
 
-fn kind_code(kind: FileKind) -> &'static str {
+pub(super) fn kind_code(kind: FileKind) -> &'static str {
     match kind {
         FileKind::Xts => "xts",
         FileKind::Gets => "gets",

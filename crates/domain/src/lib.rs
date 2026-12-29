@@ -6,6 +6,7 @@
 pub mod accounts;
 pub mod broker;
 pub mod contract_list;
+pub mod corrections;
 pub mod ist;
 pub mod log_in;
 pub mod master_file;
@@ -15,5 +16,6 @@ pub mod password;
 pub mod price_feed;
 pub mod refusal;
 pub mod rights;
+pub mod risk;
 pub mod trading_days;
 pub mod users;

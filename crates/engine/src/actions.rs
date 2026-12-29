@@ -76,10 +76,22 @@ pub enum ActionCode {
     MirroringStopped,
     MirrorRulesChanged,
     ProblemDone,
+    LimitsChanged,
+    AtLimitChanged,
+    LimitReached,
+    LimitNear,
+    LimitNotWatched,
+    LimitWatchedAgain,
+    ClientAllowed,
+    MasterTakenOver,
+    PositionCorrected,
+    PositionClosed,
+    PositionForgotten,
+    ClosedAtLimit,
 }
 
 impl ActionCode {
-    pub const ALL: [ActionCode; 56] = [
+    pub const ALL: [ActionCode; 68] = [
         ActionCode::Started,
         ActionCode::Stopped,
         ActionCode::FirstAdmin,
@@ -136,6 +148,18 @@ impl ActionCode {
         ActionCode::MirroringStopped,
         ActionCode::MirrorRulesChanged,
         ActionCode::ProblemDone,
+        ActionCode::LimitsChanged,
+        ActionCode::AtLimitChanged,
+        ActionCode::LimitReached,
+        ActionCode::LimitNear,
+        ActionCode::LimitNotWatched,
+        ActionCode::LimitWatchedAgain,
+        ActionCode::ClientAllowed,
+        ActionCode::MasterTakenOver,
+        ActionCode::PositionCorrected,
+        ActionCode::PositionClosed,
+        ActionCode::PositionForgotten,
+        ActionCode::ClosedAtLimit,
     ];
 
     /// The stored code, and the words when it was done and when it was refused.
@@ -223,6 +247,36 @@ impl ActionCode {
                 ("mirror_rules_changed", "Changed the rules of mirroring", "Change of the rules refused")
             }
             ActionCode::ProblemDone => ("problem_done", "Marked a problem as done", "Mark as done refused"),
+            ActionCode::LimitsChanged => {
+                ("limits_changed", "Changed the limits of a client", "Change of limits refused")
+            }
+            ActionCode::AtLimitChanged => {
+                ("at_limit_changed", "Changed what happens at a limit", "Change of what happens at a limit refused")
+            }
+            ActionCode::LimitReached => ("limit_reached", "A client reached its limit", "Limit refused"),
+            ActionCode::LimitNear => ("limit_near", "A client is close to its loss limit", "Limit refused"),
+            ActionCode::LimitNotWatched => {
+                ("limit_not_watched", "The limits of a client cannot be watched", "Limit refused")
+            }
+            ActionCode::LimitWatchedAgain => {
+                ("limit_watched_again", "The limits of a client are watched again", "Limit refused")
+            }
+            ActionCode::ClientAllowed => ("client_allowed", "Let a stopped client trade again", "Allow again refused"),
+            ActionCode::MasterTakenOver => (
+                "master_taken_over",
+                "Took over a master's positions from the broker",
+                "Taking over a master's positions refused",
+            ),
+            ActionCode::PositionCorrected => {
+                ("position_corrected", "Corrected a position of a client", "Position not corrected")
+            }
+            ActionCode::PositionClosed => ("position_closed", "Closed a position of a client", "Position not closed"),
+            ActionCode::PositionForgotten => {
+                ("position_forgotten", "Marked a position as closed outside the app", "Mark as closed refused")
+            }
+            ActionCode::ClosedAtLimit => {
+                ("closed_at_limit", "Closed a position at a limit", "Position at a limit not closed")
+            }
         }
     }
 

@@ -394,7 +394,7 @@ fn first_account(saved: &SavedLogIn) -> Option<String> {
 }
 
 /// The broker no longer knows the session (rule 6).
-async fn ended(shared: &Shared, id: i64, open: &Open) {
+pub(super) async fn ended(shared: &Shared, id: i64, open: &Open) {
     let now = shared.commands.clock.now();
     let mut state = shared.state.lock().await;
     let Some(log_in) = state.log_ins.get_mut(&id).filter(|log_in: &&mut LogIn| log_in.is_open(open.no)) else {

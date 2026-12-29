@@ -81,6 +81,7 @@ function webdriver(port) {
     click: async (xpath) => call('POST', `/session/${session}/element/${await element(xpath)}/click`, {}),
     type: async (xpath, text) => call('POST', `/session/${session}/element/${await element(xpath)}/value`, { text }),
     clear: async (xpath) => call('POST', `/session/${session}/element/${await element(xpath)}/clear`, {}),
+    value: async (xpath) => call('GET', `/session/${session}/element/${await element(xpath)}/property/value`),
     picture: () => call('GET', `/session/${session}/screenshot`),
     async stop() {
       if (session) await call('DELETE', `/session/${session}`).catch(() => {})
@@ -123,11 +124,15 @@ async function cancel() {
     await sleep(100)
   })
 }
-const openPage = (name) => waitFor(`the page ${name}`, () => browser.click(`//nav//a[normalize-space()='${name}']`).then(() => true))
-async function fill(label, text) {
-  await waitFor(`the field “${label}”`, () => browser.clear(field(label)).then(() => true))
-  await browser.type(field(label), text)
-}
+/** Beside the name can stand a number of what waits on the page. */
+const openPage = (name) => waitFor(`the page ${name}`, () => browser.click(`//nav//a[span[normalize-space()='${name}']]`).then(() => true))
+/** Types again when the page was drawn anew in that moment and put its old text back. */
+const fill = (label, text) =>
+  waitFor(`“${label}” as it was typed`, async () => {
+    await browser.clear(field(label))
+    await browser.type(field(label), text)
+    return (await browser.value(field(label))) === text
+  })
 /** Keeps a picture of the window for the papers, when E2E_PICTURES names a folder. */
 async function picture(name) {
   if (!process.env.E2E_PICTURES) return
@@ -508,10 +513,50 @@ test('mirroring in TEST: a client gets the trades of its master, and a pause is 
   await see('Switch off Meera Iyer?')
   await cancel()
   await waitFor('the client still on', () => isOn('Mirror for Meera Iyer'))
+})
+
+test('a difference is found on Positions and corrected, and a position is closed', async (t) => {
+  if (!listedContract) return t.skip('nobody holds anything without a contract list of today')
+  await openPage('Positions')
+  /** Master, client and state of the only contract in the list. */
+  const compared = async () => (await rows('Compared with the master')).find(([name]) => name.startsWith(listedContract.name))?.slice(1, 4)
+  const shows = (what, test) => waitFor(what, async () => test((await compared()).join(' | ')))
+  // The exit in the pause was not sent, so the client has 130 too many beside the 65 of now.
+  await shows('the difference', (row) => row.startsWith('+65 | +195 of +65 | Meera Iyer: '))
+  await waitFor('the number in the list of pages', () => browser.script("return [...document.querySelectorAll('nav a')].some((a) => /^Positions\\s*1/.test(a.innerText))"))
+  await picture('Positions')
+  await press('Correct all differences')
+  await see('The positions were read again at')
+  await picture('Correct')
+  await press('Send pretend order')
+  await shows('the same as the master', (row) => row === '+65 | +65 | Matches')
+  // With it the problem of the exit that was not sent is over.
+  await waitFor('no open problem', () => browser.script("return !document.querySelector('button[aria-label$=\"open problem\"]')"))
+
+  const close = `//button[starts-with(@aria-label, 'Close ${listedContract.name}') and contains(@aria-label, 'of Meera Iyer')]`
+  await waitFor('Close', () => browser.click(close).then(() => true))
+  await see('The positions were read again at')
+  await picture('Close')
+  await press('Send pretend order')
+  await shows('nothing', (row) => row.startsWith('+65 | 0'))
+
   await openPage('Dashboard')
   await press('Stop')
   await press('Stop now')
   await see('Mirroring is stopped')
+})
+
+test('the limits of a client are set on Risk, and count at once', async () => {
+  await openPage('Risk')
+  await waitFor('the client', async () => (await rows('Limits for today')).length === 1)
+  await browser.click("//button[@aria-label='Change the limits of Meera Iyer']")
+  await fill('Largest loss of the day (₹)', '12.5')
+  await press('Save')
+  await see(/whole rupees/i)
+  await fill('Largest loss of the day (₹)', '50000')
+  await press('Save')
+  await waitFor('the limit', async () => (await rows('Limits for today'))[0][2].includes('50,000'))
+  await picture('Risk')
 })
 
 test('the rules of the orders are changed on Settings', async () => {
@@ -556,8 +601,8 @@ test('the user chooses an own password at the first log in, and does not see Use
   await press('Save and open the app')
   // The admin left Users open; everyone starts on the Dashboard.
   await see('Result today')
-  const pages = await browser.script("return [...document.querySelectorAll('nav a')].map((a) => a.innerText.trim())")
-  assert.deepEqual(pages, ['Dashboard', 'Orders', 'Logs and actions', 'Accounts', 'Master source', 'Market Data', 'Instruments', 'Settings'])
+  const pages = await browser.script("return [...document.querySelectorAll('nav a')].map((a) => a.innerText.trim().split('\\n')[0])")
+  assert.deepEqual(pages, ['Dashboard', 'Positions', 'Orders', 'Risk', 'Logs and actions', 'Accounts', 'Master source', 'Market Data', 'Instruments', 'Settings'])
 
   const buttonsOn = async () => browser.script("return [...document.querySelectorAll('main button')].map((b) => b.innerText.trim()).filter(Boolean)")
   await openPage('Accounts')
@@ -596,6 +641,8 @@ test('every action is in the records, and no password is anywhere', async () => 
     `${ADMIN.id}: Switched on a client: Done`,
     `${ADMIN.id}: Changed the Market Data log in: Done`,
     ...(listedContract ? ['Started mirroring', 'Paused mirroring', 'Resumed mirroring', 'Stopped mirroring'].map((what) => `${ADMIN.id}: ${what}: Done`) : []),
+    ...(listedContract ? ['Corrected a position of a client', 'Closed a position of a client'].map((what) => `${ADMIN.id}: ${what}: Done`) : []),
+    `${ADMIN.id}: Changed the limits of a client: Done`,
     `${ADMIN.id}: Changed the rules of mirroring: Done`,
     `${USER.id}: Log in refused: Refused`,
     `${ADMIN.id}: Unlocked a user: Done`,

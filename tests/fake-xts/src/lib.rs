@@ -89,6 +89,11 @@ impl FakeXts {
         lock(&self.shared).move_prices();
     }
 
+    /// Trades a contract at this price and sends it when it is followed.
+    pub fn set_price(&self, segment: u16, number: u64, paise: i64) {
+        lock(&self.shared).set_price((segment, number), paise);
+    }
+
     pub fn stats(&self) -> Stats {
         lock(&self.shared).stats.clone()
     }

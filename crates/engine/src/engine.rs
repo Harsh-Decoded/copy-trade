@@ -17,6 +17,7 @@ use crate::accounts::Accounts;
 use crate::actions::read::{ActionsPage, ActionsQuery};
 use crate::actions::{self, Action, ActionCode, Who};
 use crate::clock::Clock;
+use crate::corrections::Corrections;
 use crate::dashboard::{self, DashboardView};
 use crate::events::{EngineEvent, EventBus};
 use crate::health::{DatabaseHealth, Health};
@@ -31,6 +32,7 @@ use crate::platform::own_database::OwnDatabase;
 use crate::problem::Problem;
 use crate::problems::Problems;
 use crate::problems::watch::{self as problem_watch, Watched};
+use crate::risk::Risk;
 use crate::users::Users;
 
 /// How often sessions without use are looked for (rule 7: 12 hours, so a minute more or less does not matter).
@@ -71,6 +73,8 @@ struct Inner {
     market_data: MarketData,
     mirroring: Mirroring,
     problems: Problems,
+    risk: Risk,
+    corrections: Corrections,
     /// The app's own database (an installed copy), stopped last.
     own_database: Option<OwnDatabase>,
     running: Mutex<Option<Running>>,
@@ -82,7 +86,7 @@ struct Running {
     health_task: JoinHandle<()>,
     idle_task: JoinHandle<()>,
     /// Read the masters' files, keep the XTS log ins open, follow prices, load the contract list, mirror, and watch
-    /// for problems.
+    /// the limits and for problems.
     service_tasks: Vec<JoinHandle<()>>,
     stop: watch::Sender<bool>,
     /// Given back when everything has stopped, so another copy can start.
@@ -105,6 +109,8 @@ pub(crate) struct Parts {
     pub market_data: MarketData,
     pub mirroring: Mirroring,
     pub problems: Problems,
+    pub risk: Risk,
+    pub corrections: Corrections,
     pub own_database: Option<OwnDatabase>,
     pub health_task: JoinHandle<()>,
     pub stop: watch::Sender<bool>,
@@ -116,6 +122,7 @@ impl Engine {
         let mut service_tasks = vec![parts.masters.spawn(&parts.stop), parts.accounts.spawn(&parts.stop)];
         service_tasks.extend(parts.market_data.spawn(&parts.stop));
         service_tasks.push(parts.mirroring.spawn(&parts.stop));
+        service_tasks.extend(parts.corrections.spawn(&parts.stop));
         let watched = Watched {
             problems: parts.problems.clone(),
             masters: parts.masters.clone(),
@@ -145,6 +152,8 @@ impl Engine {
                 market_data: parts.market_data,
                 mirroring: parts.mirroring,
                 problems: parts.problems,
+                risk: parts.risk,
+                corrections: parts.corrections,
                 own_database: parts.own_database,
                 running: Mutex::new(Some(running)),
             }),
@@ -193,6 +202,16 @@ impl Engine {
     /// What went wrong and what to do.
     pub fn problems(&self) -> &Problems {
         &self.inner.problems
+    }
+
+    /// The largest loss and profit of each client's day.
+    pub fn risk(&self) -> &Risk {
+        &self.inner.risk
+    }
+
+    /// The master and its clients side by side, and the orders that put a difference right.
+    pub fn corrections(&self) -> &Corrections {
+        &self.inner.corrections
     }
 
     /// The person used the window, so the 12 hours of rule 7 start again.

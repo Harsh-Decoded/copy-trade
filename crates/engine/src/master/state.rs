@@ -16,6 +16,7 @@ use super::book::{Book, BookTrade, FileId};
 use super::source::Source;
 use super::store::{self, NewLine, Progress, SavedMaster};
 use super::tail::Cursor;
+use super::take_over;
 
 /// What the last look at a file found.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -117,6 +118,7 @@ impl State {
         for source in sources {
             state.load_source(pool, source).await?;
         }
+        state.book.use_taken_over(take_over::saved(pool, state.master.id).await?);
         Ok(state)
     }
 

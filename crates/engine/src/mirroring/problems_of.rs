@@ -27,8 +27,8 @@ fn clients(number: usize, one: &str, several: &str) -> String {
 
 fn close_by_hand(mode: Mode) -> String {
     match mode {
-        Mode::Test => "In TEST nothing. In LIVE: close it in the trading software.",
-        Mode::Live => "Close it in the trading software. The app does not count it any more.",
+        Mode::Test => "Press Correct on the Positions page.",
+        Mode::Live => "Press Correct on the Positions page, or close it in the trading software.",
     }
     .to_owned()
 }
@@ -134,7 +134,12 @@ pub(super) fn not_sent(mode: Mode, order: &Unsent, missed: Option<Missed>) -> Ne
         light: if is_exit { Light::Bad } else { Light::Warn },
         title: format!("{} did not {verb} {} {}", order.client_name, order.units.abs(), order.place.contract),
         details: Some("The app was closed before the order was sent.".to_owned()),
-        to_do: if is_exit { close_by_hand(mode) } else { JOINS_AGAIN.to_owned() },
+        to_do: match (is_exit, order.step_id) {
+            (true, Some(_)) => close_by_hand(mode),
+            // A person or a limit asked for it, and which of the two buttons it was does not matter now.
+            (true, None) => "Look at it on the Positions page and press Correct or Close there.".to_owned(),
+            (false, _) => JOINS_AGAIN.to_owned(),
+        },
         client_id: Some(order.place.client_id),
         step_id: order.step_id,
     }

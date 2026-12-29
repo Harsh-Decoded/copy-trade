@@ -37,4 +37,8 @@ One line per decision; the full records are in docs/decisions/. Records are neve
 0032 | 2026-12-28 | Screens and open choices go ahead without an approval | accepted
 0035 | 2026-12-28 | Several masters, each with its own clients; one master at a time for a client | accepted
 0036 | 2026-12-28 | TEST mirroring: how a pretend order fills, what is told, one new library | accepted
+0070 | 2026-12-28 | A limit stops a client in memory first, its record may follow | accepted
+0071 | 2026-12-28 | A Close that a person confirmed goes out while paused and with the kill switch on | accepted
+0072 | 2026-12-28 | The master is compared with the broker in F&O only, NRML and MIS together | accepted
+0073 | 2026-12-28 | What was taken over ends when the trade files are read in another way | accepted
 Numbers of the parts that are built side by side: 0037- part 5, 0040- part 6, 0070- part 7, 0080- part 8, 0090- part 9.

@@ -45,7 +45,7 @@ impl fmt::Debug for Secret {
 
 /// Whether orders are pretend or real. Only TEST exists until live orders are built (part 6), so no setting can turn
 /// them on by accident (standard 14.6).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
     #[default]

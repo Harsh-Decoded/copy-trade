@@ -67,4 +67,7 @@ pub struct BrokerPositions {
     pub positions: Vec<BrokerPosition>,
     pub unread: Vec<UnreadRow>,
     pub other_segments: u64,
+    /// Profit or loss of today over every row, also those of other segments and those that could not be read. None when
+    /// one of them does not say it.
+    pub result_today: Option<Decimal>,
 }
