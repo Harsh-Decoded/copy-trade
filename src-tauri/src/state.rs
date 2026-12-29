@@ -607,4 +607,18 @@ mod tests {
         assert_eq!(config["mainBinaryName"], "trade-mirroring");
         assert_eq!(config.get("productName"), None, "the name comes from brand/brand.json");
     }
+
+    /// The setup updates Microsoft's runtime by the same version and address that the app names when it is too old.
+    #[test]
+    fn the_setup_asks_for_the_same_runtime_as_the_app() {
+        use engine::platform::vc_runtime::{INSTALLER_URL, NEEDED};
+        let hooks = include_str!("../windows/hooks.nsh");
+        for line in [
+            format!("!define APP_VC_RUNTIME_MAJOR {}", NEEDED.0),
+            format!("!define APP_VC_RUNTIME_MINOR {}", NEEDED.1),
+            format!("!define APP_VC_RUNTIME_URL \"{INSTALLER_URL}\""),
+        ] {
+            assert!(hooks.lines().any(|own| own == line), "{line}");
+        }
+    }
 }

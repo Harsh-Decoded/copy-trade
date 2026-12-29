@@ -60,6 +60,16 @@ try {
         $info = $_.VersionInfo
         Write-Output ("  {0}  {1}  {2}" -f $_.Name, $info.ProductName, $info.ProductVersion)
     }
+    # Microsoft's runtime on a PC has to be at least as new as the compiler, which a file carries in its header: byte 0x3C
+    # says where the header is, and the numbers stand 26 bytes into it. Libraries of another compiler (major 2) do not count.
+    $newest = Get-ChildItem -LiteralPath $bin, $lib -File | Where-Object { $_.Extension -in '.exe', '.dll' } | ForEach-Object {
+        $bytes = [IO.File]::ReadAllBytes($_.FullName)
+        $header = [BitConverter]::ToInt32($bytes, 0x3C)
+        [version]::new($bytes[$header + 26], $bytes[$header + 27])
+    } | Where-Object { $_.Major -eq 14 } | Sort-Object | Select-Object -Last 1
+    if ($newest -ne [version] $settings.PG_WINDOWS_TOOLSET) {
+        throw "These files were built with Visual C++ $newest, not $($settings.PG_WINDOWS_TOOLSET): change postgresql.env, vc_runtime.rs and hooks.nsh together"
+    }
     & (Join-Path $bin 'pg_ctl.exe') --version
     if ($LASTEXITCODE -ne 0) { throw 'pg_ctl does not run from its new folder' }
     & (Join-Path $bin 'postgres.exe') --version

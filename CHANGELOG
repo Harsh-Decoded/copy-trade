@@ -54,6 +54,9 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
 - Two people can each check a client list from Excel at the same time.
 - A saved XTS key counts only for the user ID and server it was tested with. When one of them changes, the key is typed again.
 ### Fixed
+- The app could not start on a PC whose Microsoft Visual C++ runtime is older than the database needs. The setup now updates it,
+  and the start check says what to install when that did not happen.
+- The setup downloads Microsoft's runtime over an encrypted line.
 - An intraday position of an earlier day no longer counts for a master, because the broker closes it in the evening.
 - Shares sold beyond the count no longer show below zero for earlier days.
 - Positions no longer shows shares as too many when the master sold more than was counted and bought them back the same day.

@@ -14,3 +14,4 @@ pub mod paths;
 pub mod redact;
 pub mod startup;
 pub mod tls;
+pub mod vc_runtime;

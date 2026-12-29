@@ -3,15 +3,31 @@
 ; Before installing or uninstalling: refuse while the app runs, so the setup never closes a trading app (Tauri's own
 ; check, which follows, would offer to end it). Then stop this app's own database if a crash left it running, with
 ; this copy's pg_ctl and data folder only; another PostgreSQL is never touched. Before installing, also make sure that
-; Microsoft's Visual C++ runtime, which PostgreSQL needs, is there: if not, download Microsoft's own installer and run
-; it (Windows asks for permission). After installing: the Start menu entry that resets an admin password, and no
-; shortcuts under an earlier name of the app. Removing the app also ends its start with Windows. The data folder is never deleted, also not by the uninstaller.
+; Microsoft's Visual C++ runtime, which PostgreSQL needs, is there and new enough: if not, download Microsoft's own
+; installer and run it (Windows asks for permission). After installing: the Start menu entry that resets an admin
+; password, and no shortcuts under an earlier name of the app. Removing the app also ends its start with Windows. The data folder is never deleted, also not by the uninstaller.
 
 !include LogicLib.nsh
 
 ; The same name as DATA_FOLDER in src-tauri/src/state.rs, where a test compares the two.
 !define APP_DATA_FOLDER "TradeMirroring"
+
+; The runtime counts by its version: PostgreSQL can crash with one that is older than the compiler it was built
+; with (decision 0105). The version and the address are the same as in crates/engine/src/platform/vc_runtime.rs, where the
+; app says it in words; a test in src-tauri/src/state.rs compares them. Sysnative is how a 32-bit setup reaches the
+; System32 that 64-bit programs use. The two files can be set from outside, to try this out.
+!define APP_VC_RUNTIME_MAJOR 14
+!define APP_VC_RUNTIME_MINOR 44
 !define APP_VC_RUNTIME_URL "https://aka.ms/vs/17/release/vc_redist.x64.exe"
+!ifndef APP_VC_RUNTIME_FILE
+  !define APP_VC_RUNTIME_FILE "$WINDIR\Sysnative\msvcp140.dll"
+!endif
+!ifndef APP_CURL
+  !define APP_CURL "$WINDIR\Sysnative\curl.exe"
+!endif
+; The way GetDLLVersion gives the first two numbers of a version: in one number.
+!define /math APP_VC_RUNTIME_MAJOR_SHIFTED ${APP_VC_RUNTIME_MAJOR} * 65536
+!define /math APP_VC_RUNTIME_NEEDED ${APP_VC_RUNTIME_MAJOR_SHIFTED} + ${APP_VC_RUNTIME_MINOR}
 
 ; Under MANUPRODUCTKEY: the name the shortcuts were made with.
 !define APP_SHORTCUT_NAME_VALUE "ShortcutName"
@@ -46,29 +62,54 @@ Var AppHadDesktopShortcut
   ${EndIf}
 !macroend
 
+; $R0: the first two numbers of the runtime's version in one number, 0 when it is not there.
 !macro APP_READ_VC_RUNTIME
   ClearErrors
-  ReadRegDWORD $R0 HKLM "SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64" "Installed"
+  GetDLLVersion "${APP_VC_RUNTIME_FILE}" $R0 $R1
+  ${If} ${Errors}
+    StrCpy $R0 0
+  ${EndIf}
+!macroend
+
+; $R2: how Microsoft's installer ended.
+!macro APP_RUN_VC_RUNTIME_INSTALLER ACTION
+  ClearErrors
+  ExecWait '"$PLUGINSDIR\vc_redist.x64.exe" ${ACTION} /passive /norestart' $R2
+  ${If} ${Errors}
+    StrCpy $R2 "it did not start"
+  ${EndIf}
+  DetailPrint "Microsoft's Visual C++ runtime installer (${ACTION}) ended with code $R2"
 !macroend
 
 !macro APP_VC_RUNTIME
-  SetRegView 64
   !insertmacro APP_READ_VC_RUNTIME
-  ${If} $R0 <> 1
-    SetRegView 32
-    !insertmacro APP_READ_VC_RUNTIME
-  ${EndIf}
-  SetRegView default
-  ${If} $R0 <> 1
-    DetailPrint "Downloading Microsoft's Visual C++ runtime, which PostgreSQL needs"
-    NSISdl::download "${APP_VC_RUNTIME_URL}" "$TEMP\vc_redist.x64.exe"
-    Pop $R1
-    ${If} $R1 == "success"
-      ExecWait '"$TEMP\vc_redist.x64.exe" /install /passive /norestart' $R2
-      DetailPrint "Microsoft's Visual C++ runtime installer ended with code $R2"
-      Delete "$TEMP\vc_redist.x64.exe"
+  ${If} $R0 < ${APP_VC_RUNTIME_NEEDED}
+    DetailPrint "Downloading Microsoft's Visual C++ runtime, which PostgreSQL needs (25 MB)"
+    InitPluginsDir
+    ; Windows' own curl, because NSISdl leaves out the encryption of an https address, and this file is run.
+    nsExec::ExecToLog '"${APP_CURL}" --fail --silent --show-error --location --proto =https --proto-redir =https --connect-timeout 20 --max-time 600 --output "$PLUGINSDIR\vc_redist.x64.exe" "${APP_VC_RUNTIME_URL}"'
+    Pop $R2
+    ${If} $R2 == 0
+      !insertmacro APP_RUN_VC_RUNTIME_INSTALLER "/install"
+      !insertmacro APP_READ_VC_RUNTIME
+      ; The installer goes by its own list, not by the file: when another program put an older file in its place, it has
+      ; nothing to install, and only a repair brings the file back.
+      ${If} $R2 == 0
+      ${AndIf} $R0 < ${APP_VC_RUNTIME_NEEDED}
+        !insertmacro APP_RUN_VC_RUNTIME_INSTALLER "/repair"
+        !insertmacro APP_READ_VC_RUNTIME
+      ${EndIf}
+      Delete "$PLUGINSDIR\vc_redist.x64.exe"
     ${Else}
-      MessageBox MB_OK|MB_ICONEXCLAMATION "Microsoft's Visual C++ runtime, which PostgreSQL needs, could not be downloaded ($R1). Install it from ${APP_VC_RUNTIME_URL}, then start ${PRODUCTNAME}." /SD IDOK
+      DetailPrint "Microsoft's Visual C++ runtime could not be downloaded ($R2)"
+    ${EndIf}
+    ${If} $R0 < ${APP_VC_RUNTIME_NEEDED}
+      ; 3010: installed, but another program holds the old file until Windows starts again.
+      ${If} $R2 == 3010
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Restart Windows before you open ${PRODUCTNAME}: Microsoft's Visual C++ runtime, which its database needs, was updated and is used after a restart." /SD IDOK
+      ${Else}
+        MessageBox MB_OK|MB_ICONEXCLAMATION "The database of ${PRODUCTNAME} needs Microsoft's Visual C++ runtime ${APP_VC_RUNTIME_MAJOR}.${APP_VC_RUNTIME_MINOR} or newer, and it could not be installed ($R2).$\r$\n$\r$\nInstall it from ${APP_VC_RUNTIME_URL}, then open ${PRODUCTNAME}." /SD IDOK
+      ${EndIf}
     ${EndIf}
   ${EndIf}
 !macroend
