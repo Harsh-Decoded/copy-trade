@@ -3,7 +3,7 @@ Updated: 2026-12-28
 Q-ID | ASKED | QUESTION | OPTIONS (recommended first) | STATUS | ANSWER | ANSWERED | DECISION
 
 Q-1 | 2026-12-28 | Make the repository private (its owner only) | make it private | answered | public on purpose, without private data | 2026-12-28 | 0031
-Q-2 | 2026-12-28 | One full day of trade files (XTS Symphony and GETS) for each segment | - | open, before the last check of part 3 | - | - | -
+Q-2 | 2026-12-28 | One full day of trade files (XTS Symphony and GETS) for each segment | - | answered | Smit cannot give files now. Their first check is "Test read" in the app, on the PC that has them, then a day in TEST | 2026-12-29 | -
 Q-3 | 2026-12-28 | Is "GETS (Non-Colo)" the client's online backup folder of GETS? | yes, assumed | open, before the last check of part 3 | - | - | -
 Q-4 | 2026-12-28 | How soon does GETS write a trade into its file? | the app measures it in TEST | open, part 5 | - | - | -
 Q-5 | 2026-12-28 | XTS keys for this app, typed by Smit into the app | - | open, before part 4 | - | - | 0005
@@ -19,9 +19,9 @@ Q-14 | 2026-12-28 | Is the brief of part 4 (accounts) approved? | yes | answered
 Q-20 | 2026-12-28 | Can one client account follow more than one master at the same time? | one master for each client; several | answered | "One master for each client but the thing is later under another master that client could be added again" | 2026-12-28 | 0035
 Q-21 | 2026-12-28 | Did "added again under another master" mean a move, or both masters at the same moment? | a move | open; built as a move, ready for both | - | - | 0035
 Q-70 | 2026-12-28 | May a Close that a person confirmed go out while paused or with the kill switch on? | yes | answered | yes, in both cases (card, 18:29 UTC) | 2026-12-28 | 0071
-Q-80 | 2026-12-28 | Does the broker's net-wise position list hold the F&O positions of earlier days? | yes, as the XTS document reads | open: seen on the first real morning with a position kept overnight. If not, every such contract becomes a question each morning, and decision 0081 is looked at again before use | - | - | 0081
-Q-81 | 2026-12-28 | One trading day read twice: an account's XTS log in typed into the app, and the dealer software's XTS files of the same day, then "Compare with the files" | - | open, from Smit; proves part 8 | - | - | -
+Q-80 | 2026-12-28 | Does the broker's net-wise position list hold the F&O positions of earlier days? | yes, as the XTS document reads | open, and not urgent while no XTS account is a master: seen on the first real morning with a position kept overnight. If not, every such contract becomes a question each morning, and decision 0081 is looked at again before use | - | - | 0081
+Q-81 | 2026-12-28 | One trading day read twice: an account's XTS log in typed into the app, and the dealer software's XTS files of the same day, then "Compare with the files" | - | answered | not now: "Master XTS would not have login it would only have file". An XTS account as a master stays in the app, unused and unproven | 2026-12-29 | -
 Q-90 | 2026-12-28 | Lock the daily backups with a password that you choose? | password; no password | answered | No password (card, 18:30 UTC) | 2026-12-28 | 0090
-Q-91 | 2026-12-28 | A real trade file of XTS Symphony with BSE cash trades, in E:\CLAUDE\COPY_TRADING | - | open; BSE cash of XTS stays off until then, everything else works | - | -
+Q-91 | 2026-12-28 | A real trade file of XTS Symphony with BSE cash trades, in E:\CLAUDE\COPY_TRADING | - | open; Smit cannot give one now (2026-12-29). BSE cash of XTS stays off until then, everything else works | - | -
 Q-100 | 2026-12-29 | Two real Windows PCs in the office: switch on Settings, Office PCs, answer the question of the Windows Firewall with "private networks", connect the second PC, pull its cable for a minute | - | open; everything else is tried on Linux with two windows on one computer | - | - | -
 Q-101 | 2026-12-29 | May LIVE, the kill switch and the XTS keys be used on office PCs, by the right of the person? | yes, by the right; only at the main PC | open; built with "by the right" | - | - | 0103
