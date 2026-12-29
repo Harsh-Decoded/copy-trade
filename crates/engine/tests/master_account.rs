@@ -220,9 +220,18 @@ async fn rule_16_a_session_that_the_broker_ends_at_night_is_no_alarm() {
     assert!(view.notices.is_empty(), "{:?}", view.notices);
     assert!(!desk.has_record("Another program").await);
 
+    let log_ins = desk.log_ins().await;
     desk.at("2026-12-29T08:30:00").await;
     desk.xts.fill(ACCOUNT, call, "NRML", 65, 21_240);
-    // The clock stands still: on a busy PC the log in would else take longer than the silence that is an alarm.
+    // The clock stands still while the app logs in: on a busy PC that would else last longer than the silence that is an
+    // alarm. A read with yesterday's session can come first, and the next one is due a second later.
+    let logs_in_again = async {
+        while desk.log_ins().await == log_ins {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), logs_in_again).await.expect("the app logs in again");
+    desk.app.clock.advance(Duration::from_secs(1));
     desk.until("the first read of the day", |view| view.last_read_at >= Some(at_ist("2026-12-29T08:30:00"))).await;
     desk.holds(&["NIFTY 29 Dec 2026 26000 CE NRML +65"]).await;
     let lost = desk.app.records().await.into_iter().filter(|one| one.contains("lost since")).count();

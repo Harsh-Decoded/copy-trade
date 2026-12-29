@@ -79,9 +79,11 @@ impl Link {
         self.asked_at = Some(now);
     }
 
-    /// The request goes out now.
-    pub fn asked(&mut self, now: Timestamp) {
-        self.waits_since.get_or_insert(now);
+    /// The request goes out now. One of the night can still wait for its answer when the PC wakes up in the morning.
+    pub fn asked(&mut self, is_wanted: bool, now: Timestamp) {
+        if is_wanted {
+            self.waits_since.get_or_insert(now);
+        }
     }
 
     pub fn answered(&mut self, now: Timestamp) {
@@ -149,11 +151,11 @@ mod tests {
         let mut link = Link::default();
         link.asks(at(0));
         assert_eq!(link.silent(true, at(9)), None, "nine others are read first");
-        link.asked(at(9));
+        link.asked(true, at(9));
         assert_eq!(link.silent(true, at(13)), None);
         assert_eq!(link.silent(true, at(14)).map(|(since, _)| since), Some(at(9)));
         link.asks(at(15));
-        link.asked(at(16));
+        link.asked(true, at(16));
         assert_eq!(link.silent(true, at(16)).map(|(since, _)| since), Some(at(9)), "it is still the same silence");
         link.answered(at(17));
         assert_eq!(link.silent(true, at(30)), None);
@@ -181,8 +183,9 @@ mod tests {
     fn rule_15_trouble_of_the_night_is_no_silence_of_the_morning() {
         let trouble = Trouble { since: at(-9000), words: "Nothing answers at this address.".into() };
         let mut link = Link::default();
-        link.asked(at(-9000));
-        link.look(&found(Session::NotOpen(Some(trouble.clone()))), false, at(-1));
+        link.look(&found(Session::NotOpen(Some(trouble.clone()))), false, at(-9001));
+        link.asked(false, at(-9000));
+        assert_eq!(link.silent(true, at(0)), None, "the PC slept meanwhile");
         link.look(&found(Session::NotOpen(Some(trouble))), true, at(0));
         assert_eq!(link.silent(true, at(4)), None);
         assert_eq!(link.silent(true, at(5)), Some((at(0), "Nothing answers at this address.".to_owned())));
@@ -191,12 +194,12 @@ mod tests {
     #[test]
     fn rule_15_a_list_that_the_broker_keeps_at_another_path_is_no_silence_but_one_it_gives_nowhere_is() {
         let mut link = Link::default();
-        link.asked(at(0));
+        link.asked(true, at(0));
         link.answered_without_a_list();
         assert_eq!(link.silent(true, at(6)), None, "the next request can wait for its turn");
-        link.asked(at(7));
+        link.asked(true, at(7));
         link.not_answered("not available".into());
-        link.asked(at(8));
+        link.asked(true, at(8));
         link.answered_without_a_list();
         assert_eq!(link.silent(true, at(12)).map(|(since, _)| since), Some(at(7)));
     }

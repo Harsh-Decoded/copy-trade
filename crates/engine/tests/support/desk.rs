@@ -288,6 +288,11 @@ impl Desk {
         self.asha = self.app.log_in("asha", ADMIN_PASSWORD).await.unwrap();
     }
 
+    /// How often the app has logged in to XTS.
+    pub async fn log_ins(&self) -> usize {
+        self.app.records().await.iter().filter(|one| one.contains("Logged in to XTS")).count()
+    }
+
     pub async fn has_record(&self, words: &str) -> bool {
         self.app.records().await.iter().any(|record| record.contains(words))
     }

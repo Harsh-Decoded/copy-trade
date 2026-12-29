@@ -72,18 +72,18 @@ async fn turn(shared: &Shared) -> Option<Duration> {
         }
     }
     if let Some(session) = open {
-        read(shared, &settings, &session).await;
+        read(shared, &settings, &session, is_wanted).await;
     }
     tell(shared).await;
     let left = Duration::try_from(due.duration_since(shared.clock.now())).unwrap_or(EVERY);
     Some(left.clamp(Duration::from_millis(1), EVERY))
 }
 
-async fn read(shared: &Shared, settings: &Settings, session: &OpenSession) {
+async fn read(shared: &Shared, settings: &Settings, session: &OpenSession, is_wanted: bool) {
     // Many masters can be read through one log in, one after the other. The broker is silent only once it was asked.
     session.turn_of_trades().await;
     match shared.state.lock().await.account_of(settings) {
-        Some(account) => account.link.asked(shared.clock.now()),
+        Some(account) => account.link.asked(is_wanted, shared.clock.now()),
         None => return,
     }
     let mut asked = std::pin::pin!(session.trades_now());
