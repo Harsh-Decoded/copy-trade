@@ -1,0 +1,35 @@
+DECISION 0105: The setup updates Microsoft's Visual C++ runtime when it is older than PostgreSQL needs
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: Claude, as a repair (decision 0032); Smit can change it
+
+DECISION:
+Before installing, the setup reads the version of msvcp140.dll in Windows' System32. When it is missing or older than 14.44, the
+compiler that built the PostgreSQL that we carry, the setup downloads Microsoft's own installer from Microsoft over an
+encrypted line and runs it; Windows asks for permission. When Microsoft's installer finds nothing to do and the file is still old,
+the setup lets it repair. When all that is refused or fails, the setup says what to install and goes on.
+When the app cannot create or start its database and the runtime is too old, the start check gives the reason as before and adds
+the runtime with the address. A database that works is never stopped for it.
+
+WHY / SOURCE:
+On 2026-12-29 the app did not start on a PC: PostgreSQL's initdb ended with 0xC0000005 after its first steps, in all three tries.
+The most likely reason is an old runtime; it is worked out, because the runtime of that PC is not known (K-104). PostgreSQL's
+language library (icuuc77.dll) is first used at that point, and it takes its locks in the way of a newer compiler, with which a
+runtime older than 14.38 crashes (by Microsoft's published source; not tried). Microsoft's rule is that the runtime is at
+least as new as the compiler. The setup only looked whether a runtime was there. It also downloaded with NSISdl, which leaves
+out the encryption of an https address.
+
+OPTIONS CONSIDERED:
+- Microsoft's libraries beside postgres.exe: no permission needed, but nobody updates them, and Smit would have to accept
+  Microsoft's terms for passing them on.
+- Microsoft's installer inside our setup: works without internet, but the setup nearly doubles for a file that most PCs do not need.
+- Refusing to open the app with an old runtime: would stop a database that works.
+
+CONSEQUENCES:
+The number stands in postgresql.env, vc_runtime.rs and hooks.nsh; tests compare the three, and fetch.ps1 compares it with the
+PostgreSQL files. A new PostgreSQL built with a newer compiler stops fetch.ps1 until all are changed.
+The download uses Windows' own curl, which refuses when it cannot check whether a certificate was withdrawn. Some antivirus programs
+cause that; the setup then shows the address, and the browser can load it.
+
+REVISIT WHEN:
+A PC without internet or without an administrator has to run the app.

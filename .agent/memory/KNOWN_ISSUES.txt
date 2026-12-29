@@ -78,3 +78,10 @@ K-102 | "2 minutes ago" is counted with the clock of the PC that shows it | an o
      times themselves come from the main PC and are right | Windows sets its clock by itself | accepted
 K-103 | A new version is installed on every PC by hand | an office PC with another version does not work until then; it says which version
      to install | install the main PC first, then the others | accepted (rule 29)
+K-104 | Why the app did not start on a PC (2026-12-29) is worked out from its logs and the PostgreSQL files, not seen: that PC's
+     runtime is not known, and the setup's update of the runtime was tried only under Wine with stand-ins for curl and for
+     Microsoft's installer | if the cause is another one, the app still does not start there | install Microsoft's runtime by hand,
+     then Retry; the log folder shows more | Smit, then agent
+K-105 | On a PC without Microsoft's WebView2 the setup downloads Microsoft's small installer for it with NSISdl, without encryption, and
+     runs it (Tauri's own step, not changed by decision 0105) | somebody in the same network could put another program in its place;
+     Windows 11 has WebView2 already | carry that installer in the setup (webviewInstallMode embedBootstrapper) | agent

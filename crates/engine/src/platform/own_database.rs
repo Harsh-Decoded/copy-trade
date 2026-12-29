@@ -19,6 +19,7 @@ use sqlx::{ConnectOptions, Connection};
 use super::config::{DatabaseSettings, Secret, is_identifier};
 use super::keystore::KeyStore;
 use super::paths::AppPaths;
+use super::vc_runtime::{self, RuntimeProblem};
 
 /// PostgreSQL 18 or later.
 pub const MIN_MAJOR_VERSION: u32 = 18;
@@ -386,14 +387,26 @@ pub enum OwnDatabaseError {
         .0.display()
     )]
     NoPassword(PathBuf),
-    #[error("The app's own database could not be created: {problem}. See {}.", log.display())]
-    Create { problem: String, log: PathBuf },
+    #[error("The app's own database could not be created: {problem}. See {}.{}", log.display(), advice(runtime))]
+    Create { problem: String, log: PathBuf, runtime: Option<RuntimeProblem> },
     #[error("Port {port} is in use by another program. Set another port under [database] in {}, then press Retry.", settings.display())]
     PortInUse { port: u16, settings: PathBuf },
-    #[error("The app's own database did not start: {problem}. See {}.", log.display())]
-    Start { problem: String, log: PathBuf },
+    #[error("The app's own database did not start: {problem}. See {}.{}", log.display(), advice(runtime))]
+    Start { problem: String, log: PathBuf, runtime: Option<RuntimeProblem> },
     #[error("The app's own database runs, but its user and database could not be set up: {0}.")]
     Setup(String),
+}
+
+/// What to do about Microsoft's runtime, added to the reason: PostgreSQL's own words only say that a program crashed, and
+/// an old runtime need not be the reason.
+fn advice(runtime: &Option<RuntimeProblem>) -> String {
+    let Some(problem) = runtime else { return String::new() };
+    let (major, minor) = vc_runtime::NEEDED;
+    format!(
+        " The database needs Microsoft's Visual C++ runtime {major}.{minor} or newer, and this PC {problem}: install it from \
+         {}, then press Retry. If it was installed just now, restart Windows first.",
+        vc_runtime::INSTALLER_URL
+    )
 }
 
 /// Both passwords, kept as one key store entry.
@@ -524,6 +537,7 @@ impl OwnDatabase {
         blocking(move || cluster.create(&admin)).await.map_err(|e| OwnDatabaseError::Create {
             problem: e.to_string(),
             log: self.cluster.log_dir().join(INITDB_LOG),
+            runtime: vc_runtime::problem_for(&self.cluster.programs),
         })?;
         let duration_ms = elapsed_ms(started);
         if again {
@@ -545,7 +559,11 @@ impl OwnDatabase {
     fn start_error(&self, error: ClusterError) -> OwnDatabaseError {
         match error {
             ClusterError::PortInUse(port) => OwnDatabaseError::PortInUse { port, settings: self.settings_file.clone() },
-            other => OwnDatabaseError::Start { problem: other.to_string(), log: self.cluster.log_dir() },
+            other => OwnDatabaseError::Start {
+                problem: other.to_string(),
+                log: self.cluster.log_dir(),
+                runtime: vc_runtime::problem_for(&self.cluster.programs),
+            },
         }
     }
 
@@ -640,6 +658,24 @@ fn exited(output: &Output) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_runtime_that_is_too_old_is_added_to_the_reason_and_never_replaces_it() {
+        let words = |runtime| {
+            let (problem, log) = ("Permission denied".to_owned(), PathBuf::from("initdb.log"));
+            OwnDatabaseError::Create { problem, log, runtime }.to_string()
+        };
+        let reason = "The app's own database could not be created: Permission denied. See initdb.log.";
+        assert_eq!(words(None), reason);
+        assert_eq!(
+            words(Some(RuntimeProblem::Missing)),
+            format!(
+                "{reason} The database needs Microsoft's Visual C++ runtime 14.44 or newer, and this PC has none: install it \
+                 from https://aka.ms/vs/17/release/vc_redist.x64.exe, then press Retry. If it was installed just now, restart \
+                 Windows first."
+            )
+        );
+    }
 
     #[test]
     fn takes_postgres_own_words_for_a_failure() {

@@ -182,3 +182,14 @@ DECISIONS MADE: 0100 to 0104.
 NOTES: every call of the pages stands once in crates/engine/src/calls.rs, for the main PC and for office PCs. A new call is one line
   there and call(name, arguments) in ui/src/lib/engine; nothing in src-tauri. The window test opens a second window as an office PC on
   Linux only, because Windows runs one copy of the app for one person.
+
+DATE: 2026-12-29   AGENT/PERSON: Claude   TASKS: R-1
+DONE: the app did not start on a PC (setup of all ten parts, fdd5319): initdb crashed with 0xC0000005 in all three tries. Worked out
+  from the logs and the PostgreSQL files: Microsoft's Visual C++ runtime there is most likely too old. The setup now reads the version
+  of the runtime and updates it, over an encrypted line; the start check names a runtime that is too old (decision 0105).
+  The setup's step was tried under Wine in ten cases, with stand-ins for curl and for Microsoft's installer.
+IN PROGRESS: nothing.
+NEXT STEP: a new Windows setup, then Smit tries it on the PC that failed.
+BLOCKERS / WAITING ON: the version of the runtime on that PC (K-104).
+DECISIONS MADE: 0105.
+NOTES: a version of the runtime counts, not whether it is there. NSISdl takes an https address and then talks without encryption.

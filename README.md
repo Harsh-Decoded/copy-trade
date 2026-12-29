@@ -11,8 +11,9 @@ computer only. What comes next is in `.agent/memory/TASK_TRACKER.txt`. Project r
 ## Install the app
 
 Windows 10 or 11. Run the setup outside market hours (09:15 to 15:45 IST). It is not signed, so Windows warns once: More
-info, then Run anyway. It installs for your Windows user, without administrator rights. If PostgreSQL needs Microsoft's
-Visual C++ runtime and the PC lacks it, the setup downloads it from Microsoft and Windows asks for permission.
+info, then Run anyway. It installs for your Windows user, without administrator rights. PostgreSQL needs Microsoft's
+Visual C++ runtime 14.44 or newer: if the PC has none or an older one, the setup downloads it from Microsoft and Windows asks for
+permission.
 
 At the first start the app creates its own database (10 to 20 seconds) and asks for the first admin. Closing the window
 keeps the app running near the clock; Quit in that menu stops the app and its database.
