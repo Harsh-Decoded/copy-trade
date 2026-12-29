@@ -22,7 +22,8 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
 - Positions: the master and every client side by side, with the result of today. Correct one difference or all, close one
   position, one client or everything, "I closed this myself", and take over older positions of the master from the broker.
 - Risk: a largest loss and a largest profit of the day for each client, a warning at 80%, and what happens at a limit: stop new
-  trades, or stop and close. An admin lets a client trade again.
+  trades, or stop and close. An admin lets a client trade again. In LIVE each position gets one closing order at a limit: when the
+  broker refuses it, a person closes the position.
 - Mirroring in LIVE: real limit orders, for each client through its own XTS log in. Settings, "Switch to LIVE", asks for the
   word LIVE; the header is then red on every page and Start asks a second time. Tried only against a pretend broker so far.
 - An order that is not filled gets a new price every second; a refusal is shown in plain words with the broker's own words; an

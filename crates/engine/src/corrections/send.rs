@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use domain::corrections::{Move, NotSent};
 use domain::rights::Permission;
+use domain::risk::Stop;
 use futures_util::future::join_all;
 use jiff::{SignedDuration, Timestamp};
 use uuid::Uuid;
@@ -54,6 +55,8 @@ pub(super) enum Refusal {
     /// Something moved between the look and the order.
     Meanwhile,
     TooLate,
+    /// Only at a limit (decision 0074).
+    LeftToAPerson,
     /// In the words for the person.
     Database(String),
 }
@@ -64,6 +67,9 @@ impl Refusal {
             Refusal::Rules(why) => why.to_string(),
             Refusal::Meanwhile => NotSent::Changed.to_string(),
             Refusal::TooLate => "It could not be sent in time, so it was dropped. Press it again.".to_owned(),
+            Refusal::LeftToAPerson => {
+                "Its order was refused, cancelled or never arrived, and the app does not send another one.".to_owned()
+            }
             Refusal::Database(words) => words.clone(),
         }
     }
@@ -118,6 +124,11 @@ fn details(line: &Line<'_>) -> String {
     let Move { from, to } = line.at;
     let what = if from == to { format!("only the count, to {to}") } else { format!("from {from} to {to}") };
     format!("{} ({}): {} {} {what}", facts.name, facts.account, row.key.contract, row.traded_as.words())
+}
+
+fn place_of(line: &Line<'_>, master_id: i64) -> Place {
+    let (client_id, row) = (line.client.facts.id, line.row);
+    Place { client_id, master_id, contract: row.contract.clone(), product: row.key.product }
 }
 
 /// The numbers that the person saw (rule 34).
@@ -239,7 +250,7 @@ impl Corrections {
         let (facts, row) = (line.client.facts, line.row);
         let ask = change::Ask {
             mode: look.mode,
-            place: Place { client_id: facts.id, master_id, contract: row.contract.clone(), product: row.key.product },
+            place: place_of(line, master_id),
             client_name: facts.name.clone(),
             traded_as: row.traded_as,
             counted: row.compared.counted(),
@@ -334,43 +345,53 @@ impl Corrections {
     }
 
     /// Closes at a limit what the app opened for a client (rule 27). The answer names what could not be closed.
-    pub(super) async fn close_at_limit(&self, look: &Look, client_id: i64) -> Vec<Stuck> {
+    pub(super) async fn close_at_limit(&self, look: &Look, client_id: i64, stop: &Stop) -> Vec<Stuck> {
         let Some(master) = look.master_of(client_id) else { return Vec::new() };
         let table = look.table(master);
         let mut stuck = Vec::new();
         for line in table.closed_at_limit(client_id) {
-            let answered_at = line.client.facts.answered_at;
-            let is_new =
-                look.mode == Mode::Test || answered_at.is_some_and(|at| look.now.duration_since(at) <= NEW_ENOUGH);
-            let closed = match &line.order {
-                // The client may have closed it alone since: the answer comes before the next look.
-                Ok(_) if !is_new => {
-                    self.shared.readings.want_unless_refused(client_id);
-                    Err(NotSent::NotRead.into())
-                }
-                Ok(_) => {
-                    let code = ActionCode::ClosedAtLimit;
-                    let action = Action::done(look.now, Who::System, code, details(&line), Uuid::new_v4())
-                        .values(Some(seen(&line)), Some(serde_json::json!({ "app_counts": 0 })));
-                    let change = Change::Close { from: line.at.from };
-                    self.change(look, master.id, &line, change, Why::Risk, None, action).await
-                }
-                // Closed outside the app: only the count is wrong, and the page says so.
-                Err(NotSent::Nothing) => continue,
-                Err(why) => Err((*why).into()),
+            // Closed outside the app: only the count is wrong, and the page says so.
+            if matches!(line.order, Err(NotSent::Nothing)) {
+                continue;
+            }
+            let (row, place) = (line.row, place_of(&line, master.id));
+            let is_left = self.shared.mirroring.is_left_to_a_person(look.mode, &place, row.traded_as, stop.at).await;
+            let closed = match is_left {
+                // Its order has a problem of its own, which stands until a person dealt with what is open.
+                Ok(true) if row.compared.left_open != 0 => continue,
+                Ok(true) => Err(Refusal::LeftToAPerson),
+                Ok(false) => self.close_line(look, master.id, &line).await,
+                Err(e) => Err(Refusal::Database(self.commands().database_problem(&e).detail)),
             };
             if let Err(refusal) = closed {
                 stuck.push(Stuck {
                     client_id,
                     client: line.client.facts.name.clone(),
-                    key: key_of(line.row),
-                    contract: line.row.key.contract.to_string(),
-                    units: line.row.compared.counted(),
+                    key: key_of(row),
+                    contract: row.key.contract.to_string(),
+                    units: row.compared.counted(),
                     words: refusal.words(),
+                    is_tried_again: !matches!(refusal, Refusal::LeftToAPerson),
                 });
             }
         }
         stuck
+    }
+
+    async fn close_line(&self, look: &Look, master_id: i64, line: &Line<'_>) -> Result<(), Refusal> {
+        if let Err(why) = &line.order {
+            return Err((*why).into());
+        }
+        let facts = line.client.facts;
+        let is_new = facts.answered_at.is_some_and(|at| look.now.duration_since(at) <= NEW_ENOUGH);
+        // The client may have closed it alone since: the answer comes before the next look.
+        if look.mode == Mode::Live && !is_new {
+            self.shared.readings.want_unless_refused(facts.id);
+            return Err(NotSent::NotRead.into());
+        }
+        let action = Action::done(look.now, Who::System, ActionCode::ClosedAtLimit, details(line), Uuid::new_v4())
+            .values(Some(seen(line)), Some(serde_json::json!({ "app_counts": 0 })));
+        self.change(look, master_id, line, Change::Close { from: line.at.from }, Why::Risk, None, action).await
     }
 }
 
@@ -383,4 +404,6 @@ pub(super) struct Stuck {
     pub contract: String,
     pub units: i64,
     pub words: String,
+    /// False when a person has to close it.
+    pub is_tried_again: bool,
 }

@@ -51,7 +51,9 @@ impl Ending {
         match self {
             _ if order.working.missing() == 0 => EndedAs::Filled,
             Self::Refused(_) => EndedAs::Refused,
-            Self::Filled | Self::Cancelled(_) | Self::MadeWay | Self::DayOver => EndedAs::Cancelled,
+            Self::Filled | Self::Cancelled(_) | Self::GivenUp(GiveUpWhy::ByHand) | Self::MadeWay | Self::DayOver => {
+                EndedAs::Cancelled
+            }
             Self::GivenUp(_) | Self::NoNewPositions(_) | Self::NeverArrived | Self::NotWholeLots => EndedAs::NotSent,
         }
     }

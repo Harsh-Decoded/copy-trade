@@ -42,6 +42,7 @@ One line per decision; the full records are in docs/decisions/. Records are neve
 0071 | 2026-12-28 | A Close that a person confirmed goes out while paused and with the kill switch on | accepted
 0072 | 2026-12-28 | The master is compared with the broker in F&O only, NRML and MIS together | accepted
 0073 | 2026-12-28 | What was taken over ends when the trade files are read in another way | accepted
+0074 | 2026-12-29 | At a limit each position gets one closing order, then a person | accepted
 0080 | 2026-12-28 | How an XTS account is read as a master | accepted
 0081 | 2026-12-28 | Earlier positions of an XTS account are compared before anything is passed on | accepted
 0082 | 2026-12-28 | An account that also stands in the trade files | accepted

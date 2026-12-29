@@ -111,6 +111,7 @@ pub struct Mirroring {
 pub struct Door {
     pub mode: Mode,
     pub run: Run,
+    pub is_killed: bool,
     /// The Indian day whose results are counted. Behind the calendar until mirroring has begun the new one.
     pub day: jiff::civil::Date,
     /// See [`State::followed`].
@@ -271,7 +272,8 @@ impl Mirroring {
     /// Whether anything goes out now. The shell asks without a session, because its icon shows it to everyone.
     pub async fn door(&self) -> Door {
         let state = self.shared.state.lock().await;
-        Door { mode: state.run.mode, run: state.run.run, day: state.run.day, followed: state.followed }
+        let RunState { mode, run, day, ref killed, .. } = state.run;
+        Door { mode, run, is_killed: killed.is_some(), day, followed: state.followed }
     }
 
     /// A backup may take the place of the records only while nothing is mirrored and no order is on its way.

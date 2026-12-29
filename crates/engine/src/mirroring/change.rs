@@ -41,7 +41,7 @@ pub(crate) struct Ask {
     pub followed: u64,
     pub change: Change,
     pub why: Why,
-    /// None when a loss limit asks.
+    /// None when a limit asks.
     pub asked_by: Option<UserId>,
     /// Saved together with the orders.
     pub action: Action,
@@ -107,6 +107,22 @@ impl Mirroring {
         let state = self.shared.state.lock().await;
         let positions = state.positions.iter().filter(|(place, _)| place.client_id == client);
         positions.filter_map(|(_, position)| position.filled_at).max()
+    }
+
+    /// Whether a refused order stopped new positions for a client (rule 14 of part 6).
+    pub(crate) async fn is_stopped_after_refusal(&self, client: i64) -> bool {
+        self.shared.state.lock().await.refusal_stop(client).is_some()
+    }
+
+    /// Whether the app leaves a position to a person after a limit was reached (decision 0074).
+    pub(crate) async fn is_left_to_a_person(
+        &self,
+        mode: Mode,
+        place: &Place,
+        traded_as: Product,
+        reached_at: Timestamp,
+    ) -> Result<bool, sqlx::Error> {
+        store::is_left_to_a_person(&self.commands().pool, mode, (place, traded_as), reached_at).await
     }
 
     /// Gives up the entries of a client that wait, and takes those at the broker out of the market.

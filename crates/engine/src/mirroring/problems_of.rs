@@ -6,7 +6,7 @@ use domain::mirroring::{Missed, MissedKind};
 use domain::refusal::Refusal;
 use jiff::Timestamp;
 
-use super::state::{Order, Place, RefusalStop};
+use super::state::{Order, Place, RefusalStop, Why};
 use super::store::{NewStep, Unfinished};
 use crate::platform::config::Mode;
 use crate::problems::NewProblem;
@@ -168,7 +168,14 @@ pub(super) fn exit_not_done(
 ) -> NewProblem {
     let by_hand = match order.step_id {
         Some(_) => close_by_hand(mode),
-        // A person or a limit asked for it, and which of the two buttons it was does not matter now.
+        // Decision 0074: a person closes what the broker had, and the app tries again what never went out.
+        None if order.why == Why::Risk && order.never_went_out() => {
+            "The app tries again. To close it now, press Close on the Positions page.".to_owned()
+        }
+        None if order.why == Why::Risk => {
+            "The app does not send it again. Press Close on the Positions page.".to_owned()
+        }
+        // Which of the two buttons it was does not matter now.
         None => "Look at it on the Positions page and press Correct or Close there.".to_owned(),
     };
     NewProblem {

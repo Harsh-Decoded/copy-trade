@@ -43,6 +43,9 @@ K-73| in the first seconds after the first trade of a contract there may be no l
       live price for it" and works some seconds later.
 K-74| more than about 60 clients under one log in: a client can stay unread for so long that the alert "limits not watched" comes.
       Then a second log in is needed.
+K-77| the clock of the PC is set back just after a limit was reached, and the broker refuses the closing order | the order looks older
+      than the limit, so the app sends a new one until the clock has passed that moment again | Windows sets the clock by itself; use
+      the kill switch | rare, nothing planned
 K-30| one log in of a dealer for N clients: the order book of each client is read only every N seconds, so a price is changed later
       than every second and an entry has fewer tries | with many clients some miss a fast market | own log ins, or several dealers' |
       look at it with the real broker
@@ -56,5 +59,3 @@ K-81 | Masters read through one dealer key share one reading a second, the most 
 K-82 | An account master is as fast as the broker's list: a trade is seen up to a second later than with trade files (0.2 s) | clients follow
       a little later | the trade files | the XTS trade messages, once a real day shows that it matters
 K-83 | "Compare with the files" and the advice to use the files look at today's files only | an earlier day cannot be compared | none needed
-K-76 | LIVE with "close at the limit": when the broker refuses the closing order, the app sends a new one every second | many real orders |
-      do not use "close at the limit" in LIVE | found by the LIVE tests of part 7; the repair is written and joined next

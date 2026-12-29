@@ -62,6 +62,8 @@ Loss and profit limits
 27. One setting for all clients: nothing more (the start), or also close at once what the app opened. The client's own stay.
 28. A position that cannot be closed at a limit becomes a problem to close by hand. (C) In LIVE nothing is closed on an answer that
     came more than 3 seconds ago: the broker is asked again first. What the client closed alone is no such problem.
+    (C) At a limit each position gets one closing order. When the broker refuses it, somebody cancels it or it never arrives, a
+    person closes the position; what never went out is tried again (decision 0074).
 29. At 80% of the loss limit one alert a day, and yellow on the page.
 30. The stop stays for the day, also when the result gets better. The next trading day starts new.
 31. (C) An admin allows the client again the same day with a larger limit for today, or none for today. Missed trades are not sent.

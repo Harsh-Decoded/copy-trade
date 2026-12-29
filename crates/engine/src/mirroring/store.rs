@@ -316,6 +316,41 @@ pub(super) async fn save_position(
     Ok(())
 }
 
+/// Whether an exit that a limit or a person ordered since the limit was reached ended without closing the position, though
+/// the broker had it or could have had it, or a person cancelled it. What never went out does not count (rule 28 of part
+/// 7), and neither does an order whose rest goes on at a new price: only what was left open has a problem.
+pub(super) async fn is_left_to_a_person(
+    conn: impl PgExecutor<'_>,
+    mode: Mode,
+    (place, traded_as): (&Place, Product),
+    reached_at: Timestamp,
+) -> Result<bool, sqlx::Error> {
+    let statement = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM client_order o JOIN problem p ON p.key = 'not_sent:' || o.order_id \
+         WHERE o.mode = $1::app_mode AND o.client_id = $2 AND o.master_id = $3 AND o.segment = $4::market_segment \
+             AND o.symbol = $5 AND o.series IS NOT DISTINCT FROM $6 AND o.expiry IS NOT DISTINCT FROM $7 \
+             AND o.strike IS NOT DISTINCT FROM $8 AND o.option_type IS NOT DISTINCT FROM $9::option_type \
+             AND o.product = $10::trade_product AND o.created_at >= $11 AND o.step_id IS NULL AND p.kind = $12 \
+             AND (o.state IN ('refused', 'cancelled') OR (o.state = 'not_sent' AND o.sent_at IS NOT NULL)))",
+    );
+    let (series, strike, option_type) = contract_columns(&place.contract);
+    statement
+        .bind(mode.as_str())
+        .bind(place.client_id)
+        .bind(place.master_id)
+        .bind(segment_code(place.contract.segment))
+        .bind(&place.contract.symbol)
+        .bind(series)
+        .bind(place.contract.expiry().map(jiff_sqlx::Date::from))
+        .bind(strike)
+        .bind(option_type)
+        .bind(product_code(traded_as))
+        .bind(jiff_sqlx::Timestamp::from(reached_at))
+        .bind(LEFT_OPEN)
+        .fetch_one(conn)
+        .await
+}
+
 /// Two rows of tables that name a contract are about the same one.
 const SAME_CONTRACT: &str = "a.segment = b.segment AND a.symbol = b.symbol AND a.series IS NOT DISTINCT FROM b.series \
      AND a.expiry IS NOT DISTINCT FROM b.expiry AND a.strike IS NOT DISTINCT FROM b.strike \
@@ -788,7 +823,10 @@ pub(super) async fn save_unclear(conn: &mut PgConnection, order: i64, words: &st
 
 /// The call did not reach the broker, so it can go again.
 pub(super) async fn save_waits_again(conn: &mut PgConnection, order: i64) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE client_order SET state = 'waiting' WHERE order_id = $1").bind(order).execute(conn).await?;
+    sqlx::query("UPDATE client_order SET state = 'waiting', sent_at = NULL WHERE order_id = $1")
+        .bind(order)
+        .execute(conn)
+        .await?;
     Ok(())
 }
 

@@ -93,6 +93,7 @@ impl Look {
             followed: door.followed,
             source: if door.mode == Mode::Live { Source::Broker } else { Source::App },
             door: match door.run {
+                _ if door.is_killed => Err(NotSent::KillSwitch),
                 Run::Running => Ok(()),
                 Run::Paused => Err(NotSent::Paused),
                 Run::Stopped => Err(NotSent::Stopped),
@@ -179,6 +180,13 @@ impl Around<'_> {
                 orders.entry(key).or_default().is_on_its_way = true;
             }
         }
+        let opens = if shared.risk.may_open(self.mode, client.id).await.is_err() {
+            Err(NotSent::OnlyClosing)
+        } else if shared.mirroring.is_stopped_after_refusal(client.id).await {
+            Err(NotSent::AfterRefusal)
+        } else {
+            Ok(())
+        };
         let read = shared.readings.of(client.id, &client.account);
         ClientFacts {
             id: client.id,
@@ -195,7 +203,7 @@ impl Around<'_> {
             answered_at: read.answered_at,
             reading: read.reading,
             trouble: read.trouble,
-            may_open: shared.risk.may_open(self.mode, client.id).await.is_ok(),
+            opens,
         }
     }
 }

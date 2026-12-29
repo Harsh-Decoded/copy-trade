@@ -37,8 +37,8 @@ pub struct ClientFacts {
     pub answered_at: Option<Timestamp>,
     /// Why there is no newer answer.
     pub trouble: Option<ReadTrouble>,
-    /// False once a limit stopped it ([`crate::risk::Risk::may_open`]).
-    pub may_open: bool,
+    /// Why it gets nothing new now: a limit or a refused order stopped it.
+    pub opens: Result<(), NotSent>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -241,7 +241,7 @@ impl<'a> Table<'a> {
             last_price: row.last_price,
             limit_percent: self.moment.rules.limit_percent,
             is_intraday_over: self.moment.rules.intraday_stops.is_past(row.key.contract.segment, row.traded_as, now),
-            may_open: client.facts.may_open,
+            opens: client.facts.opens,
             door,
         };
         let goal = if client.is_held_apart(row) { Err(NotSent::HeldApart) } else { goal };
@@ -402,7 +402,7 @@ pub(super) mod tests {
             }),
             answered_at: Some(at(-1)),
             trouble: None,
-            may_open: true,
+            opens: Ok(()),
         }
     }
 
@@ -531,7 +531,7 @@ pub(super) mod tests {
     #[test]
     fn rule_27_a_limit_closes_what_the_app_opened_and_nothing_else() {
         let broker = [("NIFTY", 130), ("BANKNIFTY", -30), ("FINNIFTY", 60)];
-        let day = Day::new(vec![ClientFacts { may_open: false, ..client(3, &RIGHT, &broker) }]);
+        let day = Day::new(vec![ClientFacts { opens: Err(NotSent::OnlyClosing), ..client(3, &RIGHT, &broker) }]);
         let table = day.table();
         let lines = table.closed_at_limit(3);
         assert_eq!(moves(&lines), [(3, "BANKNIFTY".into(), -30, 0), (3, "NIFTY".into(), 65, 0)]);
@@ -540,7 +540,8 @@ pub(super) mod tests {
 
     #[test]
     fn rule_26_a_client_at_its_limit_only_gets_smaller_positions() {
-        let stopped = |has: &[(&str, i64)]| vec![ClientFacts { may_open: false, ..client(3, &RIGHT, has) }];
+        let stopped =
+            |has: &[(&str, i64)]| vec![ClientFacts { opens: Err(NotSent::OnlyClosing), ..client(3, &RIGHT, has) }];
         let more = Day::new(stopped(&[("BANKNIFTY", -30)]));
         assert_eq!(refused(&more.table().lines(&all(What::Correct))[0]), NotSent::OnlyClosing);
         let less = Day::new(stopped(&[("NIFTY", 130), ("BANKNIFTY", -30)]));

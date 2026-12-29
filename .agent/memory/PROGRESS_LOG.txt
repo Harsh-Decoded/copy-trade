@@ -138,3 +138,26 @@ BLOCKERS / WAITING ON: Q-5, Q-80, Q-81.
 DECISIONS MADE: 0080 to 0082.
 NOTES: joined with parts 6 and 7: the tag of every order of the app starts with MTMR, and rule 9 looks for it. The pretend XTS takes typed lines: fill, hold, take-back, refuse (tests/fake-xts/src/main.rs). In a container without a graphics card
   the dialogs of the window test hang unless animations are off (gtk-3.0/settings.ini, gtk-enable-animations=0).
+
+DATE: 2026-12-29   AGENT/PERSON: Claude   TASKS: P-7
+DONE: Correct, Close and closing at a limit with LIVE orders against the pretend XTS: 26 tests in crates/engine/tests/live_corrections.rs
+  (partly filled orders, lost answers, refusals, kill switch, pause, a slow broker, the end of the app). They found and an independent
+  check confirmed these mistakes, all repaired, each with a test:
+  - at a limit a refused closing order was sent again every second. Now each position gets one closing order, then a person (decision
+    0074; was K-76). That holds for an order split by the freeze quantity, for a Close by hand after the limit, and after Correct
+    counted the position new;
+  - a pause in the moment of a new price left the rest of a partly filled exit for ever; now it follows after Resume;
+  - Correct said "Changed" for a client that a refused order had stopped, and did not name the kill switch.
+IN PROGRESS: nothing.
+NEXT STEP: K-70 with the first real log in.
+BLOCKERS / WAITING ON: Q-5; Q-6 to Q-9 and Smit for the first real order.
+DECISIONS MADE: 0074.
+NOTES: no change of the database and of the screens. Six of the rules were broken on purpose, each time a test failed. New known issue: K-77.
+
+DATE: 2026-12-29   AGENT/PERSON: Claude   TASKS: P-8
+DONE: GitHub's Windows check of dc3217f failed in the test of rule 16. Two causes: a read of the night that was still waiting for its
+  answer in the morning counted as a silence since the evening (repaired in master/account/link.rs, with a test; it could show a false
+  alarm when a PC slept in that second), and the test let the clock stand still while the next read was due a second later.
+NEXT STEP: join part 9.
+BLOCKERS / WAITING ON: Q-80, Q-81.
+DECISIONS MADE: none.

@@ -231,9 +231,15 @@ impl Working {
         if missing == 0 {
             return End::Filled;
         }
+        let goes_out = is_running || self.is_by_hand;
         let goes_again = is_cancelled
-            && matches!(self.cancel, Some(CancelWhy::NewPrice | CancelWhy::MakeWay))
-            && (is_running || self.is_by_hand);
+            && match self.cancel {
+                // Only the app wanted the rest of an exit out of the market. In a pause it is written all the same, and
+                // given up like every exit that never went out (rule 16).
+                Some(CancelWhy::NewPrice) => goes_out || !self.opens,
+                Some(CancelWhy::MakeWay) => goes_out,
+                _ => false,
+            };
         if goes_again { End::SendAgain(missing) } else { End::NotDone(missing) }
     }
 }
@@ -372,6 +378,8 @@ mod tests {
         assert_eq!(asked.end(true, true), End::SendAgain(65));
         assert_eq!(Working { filled: 130, ..asked }.end(true, true), End::Filled, "filled before the cancel came");
         assert_eq!(asked.end(true, false), End::NotDone(65), "paused meanwhile");
+        let exit = Working { filled: -65, cancel: Some(CancelWhy::NewPrice), ..in_market(exit(), 10) };
+        assert_eq!(exit.end(true, false), End::SendAgain(-65), "an exit is given up as one that was not sent");
         assert_eq!(asked.end(false, true), End::NotDone(65), "refused");
         assert_eq!(part.end(true, true), End::NotDone(65), "cancelled by somebody else");
     }

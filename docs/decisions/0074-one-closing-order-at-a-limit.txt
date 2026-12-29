@@ -1,0 +1,33 @@
+DECISION 0074: At a limit each position gets one closing order, then a person
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: made without asking (0032)
+
+DECISION:
+With "close at the limit" switched on, the app sends one closing order for each position it opened. When that order is refused by
+the broker, is cancelled by a person, the kill switch or the broker, or is sent and never arrives, the app does not send another
+one. The position stays on the list of problems until a person closes it. An order that waits in the market is no such case: it
+gets a new price every second until it is filled, as every exit does (rule 11 of part 6).
+An order split by the freeze quantity counts as one: when one part is refused, no part is sent again. A Close by hand after the
+limit that ends the same way counts too. Counting the position new with Correct does not hide it: the problem stays.
+What never went out is tried again by the app: mirroring was paused, there was no price, the broker's positions could not be read,
+the broker took no order for 20 seconds, or the app was closed before.
+A pause while an order gets a new price stops the rest of it; that rest never went out, so it follows after Resume.
+A limit that is reached again after "Allow again" is a new one and tries again.
+
+WHY:
+The LIVE tests against the pretend XTS showed a new real order every second after a refusal. A broker that refuses an exit once
+mostly refuses it again, and a flood of orders can get the log in blocked. It is also what brief 6 says for every other exit
+(rules 14 and 18): what was refused or cancelled is not sent again by itself.
+
+OPTIONS:
+A one order, then a person (chosen). B try again every minute: a refusal that ends by itself is closed without a person, but the
+same position can go wrong many times. C as before, every second: not acceptable.
+
+CONSEQUENCES:
+At a limit somebody has to look at the red problem when the broker refuses the exit.
+When the app ends in the very moment in which an order gets a new price, its rest counts as cancelled after the restart and is
+left to a person as well.
+
+REVISIT WHEN:
+real refusals at a limit turn out to end by themselves after a moment.

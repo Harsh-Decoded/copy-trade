@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use domain::ist::ist_day;
 use domain::master_file::TradedContract;
-use domain::mirroring::{CancelWhy, ClientPosition, Ledger, MirrorRules, Missed, OpeningOrders, Product, Working};
+use domain::mirroring::{
+    CancelWhy, ClientPosition, Ledger, MirrorRules, Missed, OpeningOrders, Product, Stage, Working,
+};
 use domain::refusal::AfterRefusal;
 use domain::users::UserId;
 use jiff::Timestamp;
@@ -268,6 +270,11 @@ impl Order {
 
     pub const fn units(&self) -> i64 {
         self.working.units
+    }
+
+    /// Neither the broker had it, nor did a person cancel it.
+    pub const fn never_went_out(&self) -> bool {
+        matches!(self.working.stage, Stage::Waiting { .. }) && !matches!(self.working.cancel, Some(CancelWhy::ByHand))
     }
 }
 

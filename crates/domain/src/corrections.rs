@@ -146,6 +146,8 @@ pub enum NotSent {
     NoPrice,
     #[error("A limit stopped new trades for this client, so its positions can only get smaller.")]
     OnlyClosing,
+    #[error("The client gets no new positions since an order was refused. Press Allow again on the Dashboard first.")]
+    AfterRefusal,
 }
 
 /// What the engine knows at the moment of sending.
@@ -157,8 +159,8 @@ pub struct Checks<'c> {
     /// How far past the last price the limit goes ([`crate::mirroring::MirrorRules`]).
     pub limit_percent: Decimal,
     pub is_intraday_over: bool,
-    /// [`crate::risk::ClientDay::may_open`].
-    pub may_open: bool,
+    /// Why the client gets nothing new now, if so.
+    pub opens: Result<(), NotSent>,
     /// Rule 19: why no order of this kind goes out now, whatever it is. Ok for a Close that a person confirms.
     pub door: Result<(), NotSent>,
 }
@@ -268,8 +270,8 @@ impl Preview {
             return Ok(None);
         }
         checks.door?;
-        if at.opens() && !checks.may_open {
-            return Err(NotSent::OnlyClosing);
+        if at.opens() {
+            checks.opens?;
         }
         let lot = contract.lot();
         // Both ends, because a move over zero is one order that closes and one that opens.
@@ -322,7 +324,7 @@ mod tests {
             last_price: Some(Decimal::new(21_260, 2)),
             limit_percent: LIMIT_PERCENT,
             is_intraday_over: false,
-            may_open: true,
+            opens: Ok(()),
             door: Ok(()),
         }
     }
@@ -491,7 +493,7 @@ mod tests {
     #[test]
     fn rule_12_a_stopped_client_only_gets_smaller_positions() {
         let nifty = lot(65);
-        let stopped = Checks { may_open: false, ..checks(&nifty) };
+        let stopped = Checks { opens: Err(NotSent::OnlyClosing), ..checks(&nifty) };
         assert!(Preview::of(Move { from: 130, to: 65 }, &stopped).is_ok());
         for (from, to) in [(65, 130), (0, 65), (65, -65)] {
             assert_eq!(Preview::of(Move { from, to }, &stopped), Err(NotSent::OnlyClosing), "{from} to {to}");

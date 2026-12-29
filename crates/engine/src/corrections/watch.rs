@@ -67,7 +67,7 @@ impl Corrections {
             let words = format!("Given up: the {} of today is reached", stop.side);
             self.shared.mirroring.cancel_entries(*client_id, &name_of(&look, *client_id), &words).await?;
             if stop.closes {
-                stuck.extend(self.close_at_limit(&look, *client_id).await);
+                stuck.extend(self.close_at_limit(&look, *client_id, &stop).await);
             }
         }
         self.tell(told, &look, &days, &stuck).await
@@ -195,7 +195,11 @@ fn not_closed(mode: Mode, stuck: &Stuck) -> NewProblem {
         light: Light::Bad,
         title: format!("{} reached a limit and still holds {} {}", stuck.client, stuck.units, stuck.contract),
         details: Some(format!("The app could not close it: {}", stuck.words)),
-        to_do: "The app goes on trying. To close it now, press Close on the Positions page.".to_owned(),
+        to_do: if stuck.is_tried_again {
+            "The app goes on trying. To close it now, press Close on the Positions page.".to_owned()
+        } else {
+            "Press Close on the Positions page.".to_owned()
+        },
         client_id: Some(stuck.client_id),
         step_id: None,
     }
