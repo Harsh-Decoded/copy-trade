@@ -1,4 +1,5 @@
 // The question before mirroring starts: everything that was looked at, with the way to what must be solved first.
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { CircleCheckIcon, CircleMinusIcon, CircleXIcon, PlayIcon, TriangleAlertIcon } from 'lucide-react'
@@ -27,6 +28,7 @@ const PAGE: Partial<Record<CheckAbout, { to: '/master' | '/accounts' | '/market-
   contracts: { to: '/market-data', name: 'Market Data' },
   prices: { to: '/market-data', name: 'Market Data' },
   clients: { to: '/accounts', name: 'Accounts' },
+  log_ins: { to: '/accounts', name: 'Accounts' },
 }
 
 function Checks({ checks, onLeave }: { checks: StartCheck['checks']; onLeave: () => void }) {
@@ -64,17 +66,57 @@ function words(check: StartCheck | undefined): { title: string; about: string } 
   return { title: 'Mirroring cannot start yet', about: `${count(red, 'thing')} in red ${red === 1 ? 'has' : 'have'} to be solved first. Yellow ones do not stop it.` }
 }
 
+function LiveQuestion({ check, busy, onStart, onBack, onClose }: { check: StartCheck; busy: boolean; onStart: () => void; onBack: () => void; onClose: () => void }) {
+  return (
+    <AppDialog
+      title="Send real orders?"
+      about="LIVE: from now on every new trade of the masters becomes real orders at the broker."
+      width={520}
+      busy={busy}
+      onClose={onClose}
+      onSubmit={onStart}
+      buttons={
+        <>
+          <AppButton disabled={busy} onClick={onBack}>
+            Back
+          </AppButton>
+          <AppButton type="submit" kind="danger" busy={busy}>
+            <PlayIcon />
+            Start in LIVE
+          </AppButton>
+        </>
+      }
+    >
+      <div>
+        <strong className="font-medium">For {check.clients.length === 1 ? 'this client' : `these ${check.clients.length} clients`}</strong>
+        <ul className="mt-1 flex max-h-[220px] list-disc flex-col gap-1 overflow-y-auto pl-5">
+          {check.clients.map((name, i) => (
+            <li key={i}>{name}</li>
+          ))}
+        </ul>
+      </div>
+    </AppDialog>
+  )
+}
+
 export function StartDialog({ onClose }: { onClose: () => void }) {
   const { data: check, error, isFetching, refetch } = useQuery(startCheckQuery)
   const { busy, refusal, run } = useSubmit()
   const canSave = useCanSave()
-  const { title, about } = words(check)
+  // Real orders are asked for twice: after the checks, and once more with the names of the clients.
+  const [isSeen, setSeen] = useState(false)
   const canStart = check?.can_start ?? false
+  const isLive = check?.mode === 'live'
   const start = async () => {
-    if (await run(mirroring.start)) onClose()
+    if (!check || !canStart || !canSave) return
+    if (isLive && !isSeen) return setSeen(true)
+    if (await run(() => mirroring.start(check.mode))) return onClose()
     // What stopped it shows in the list.
-    else void refetch()
+    setSeen(false)
+    void refetch()
   }
+  if (check && canStart && isLive && isSeen) return <LiveQuestion check={check} busy={busy} onStart={() => void start()} onBack={() => setSeen(false)} onClose={onClose} />
+  const { title, about } = words(check)
   return (
     <AppDialog
       title={title}
@@ -82,7 +124,7 @@ export function StartDialog({ onClose }: { onClose: () => void }) {
       width={640}
       busy={busy}
       onClose={onClose}
-      onSubmit={() => canStart && canSave && void start()}
+      onSubmit={() => void start()}
       buttons={
         <>
           <AppButton kind="quiet" disabled={busy} onClick={onClose}>
@@ -92,8 +134,8 @@ export function StartDialog({ onClose }: { onClose: () => void }) {
             Check again
           </AppButton>
           <AppButton type="submit" kind={canStart ? 'primary' : 'outline'} busy={busy} disabled={!canStart || !canSave}>
-            <PlayIcon />
-            {check ? `Start in ${MODE[check.mode]}` : 'Start'}
+            {!isLive && <PlayIcon />}
+            {!check ? 'Start' : isLive ? 'Go on' : `Start in ${MODE[check.mode]}`}
           </AppButton>
         </>
       }

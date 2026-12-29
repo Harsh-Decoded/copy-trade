@@ -69,4 +69,18 @@ Start on the Dashboard looks at everything first. What is red has to be solved; 
   Left open                    the master closed, the client did not. In LIVE a person closes it in the trading software
   Trades arrive late           Orders shows for each trade after how many seconds it was read; look at the network drive
 Problems (the bell) says for each one what to do. Settings, Mirroring: the limit price, the brake for opening orders, the last
-time for intraday, and the message of Windows with its sound.
+time for intraday, what follows a refused order, and the message of Windows with its sound.
+
+LIVE (real orders; the header is red on every page)
+Before the first real order: one client, one lot, outside a busy time, with the trading software of the broker open beside it.
+  To LIVE                      stop mirroring; Settings, Mirroring, "Switch to LIVE", type LIVE. Then Start, which asks twice
+  Back to TEST                 only when no client holds a position in LIVE
+  Orders on their way          the page Orders shows each with its price and tries. Cancel takes one or all out of the market
+  Kill switch                  on every page: stops mirroring and cancels every waiting order. It closes nothing: use Close on
+                               the page Positions, which still works. An admin releases it on the same place
+  The kill switch is on and    the broker showed another quantity than the app sent, or filled more than ordered. Compare the
+  nobody pressed it            positions with the trading software before you release it
+  "No answer for an order"     the app looks for it in the order book for 10 seconds. An exit that is not found becomes "Left
+                               open": look in the trading software, then Correct or Close
+  A client opens nothing       an order was refused and Settings says to stop then. Solve the reason, press Allow again
+  After a restart in LIVE      the app looks up what was on its way, counts it, and stays stopped until a person presses Start

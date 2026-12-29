@@ -9,7 +9,7 @@ P-3  | Master trade file: XTS (Symphony) and GETS (Non-Colo), Master source page
 P-4  | Accounts: clients, sizes, segments, limits, XTS log in, funds, prices, daily contract list | in review: built, tested and pushed | Claude | 2026-12-28 | .agent/briefs/PART_4_ACCOUNTS.txt | open: real XTS keys (Q-5, K-14)
 P-5a | Several masters, each with its own clients (changes parts 3 and 4) | done, pushed | Claude | 2026-12-28 | docs/decisions/0035-several-masters.txt
 P-5  | TEST mirroring: pretend orders, Dashboard, Orders, Problems, alert bell, Start and Pause | in review: built, tested and pushed | Claude | 2026-12-28 | .agent/briefs/PART_5_TEST_MIRRORING.txt | open: a real day of files (Q-2), Q-4
-P-6  | LIVE mirroring: real orders, broken connections, restart, kill switch | in progress | Claude | 2026-12-28 | .agent/briefs/PART_6_LIVE_MIRRORING.txt | only against the pretend XTS; Q-6 to Q-9 before the first real order
+P-6  | LIVE mirroring: real orders, broken connections, restart, kill switch | in review: built and tested against the pretend XTS only | Claude | 2026-12-29 | .agent/briefs/PART_6_LIVE_MIRRORING.txt | Q-6 to Q-9 and the first real order (Smit)
 P-7  | Corrections and risk: compare with the broker, Correct, Close, loss and profit limits | in review: built and tested in TEST, reading in LIVE against the pretend XTS | Claude | 2026-12-28 | .agent/briefs/PART_7_CORRECTIONS_AND_RISK.txt | open: tests with LIVE orders after P-6
 P-8  | Master from XTS | brief in its own thread, side by side | Claude
 P-9  | Daily use: end-of-day report, Excel, set-up guide, backup and restore, BSE cash | brief in its own thread, side by side | Claude

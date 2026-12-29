@@ -2,11 +2,12 @@
 
 use domain::ist::ist;
 use domain::master_file::TradedContract;
-use domain::mirroring::{Missed, MissedKind, Side};
+use domain::mirroring::{Missed, MissedKind};
+use domain::refusal::Refusal;
 use jiff::Timestamp;
 
-use super::state::Place;
-use super::store::{NewStep, Unsent};
+use super::state::{Order, Place, RefusalStop};
+use super::store::{NewStep, Unfinished};
 use crate::platform::config::Mode;
 use crate::problems::NewProblem;
 use crate::status::Light;
@@ -121,12 +122,9 @@ pub(super) fn given_up(mode: Mode, place: &Place, client: &str, step_id: Option<
 }
 
 /// An order that was written and never sent, because the app ended in between.
-pub(super) fn not_sent(mode: Mode, order: &Unsent, missed: Option<Missed>) -> NewProblem {
+pub(super) fn not_sent(mode: Mode, order: &Unfinished, missed: Option<Missed>) -> NewProblem {
     let is_exit = missed.is_some_and(|missed| missed.kind == MissedKind::LeftOpen);
-    let verb = match Side::of(order.units) {
-        Side::Buy => "buy",
-        Side::Sell => "sell",
-    };
+    let verb = verb(order.units);
     NewProblem {
         mode: Some(mode),
         kind: if is_exit { LEFT_OPEN } else { "Missed entry" },
@@ -142,5 +140,168 @@ pub(super) fn not_sent(mode: Mode, order: &Unsent, missed: Option<Missed>) -> Ne
         },
         client_id: Some(order.place.client_id),
         step_id: order.step_id,
+    }
+}
+
+const fn verb(units: i64) -> &'static str {
+    if units > 0 { "buy" } else { "sell" }
+}
+
+// --- LIVE (part 6) -----------------------------------------------------------------------------------------------------
+
+/// "Not enough funds or margin. The broker says: “RMS:Margin Exceeds”"
+fn why_refused(read: Refusal, reason: &str) -> String {
+    if reason.is_empty() {
+        format!("{}.", read.words)
+    } else {
+        format!("{}. The broker says: “{reason}”", read.words)
+    }
+}
+
+/// An exit that did not happen: the client still holds what the master has closed.
+pub(super) fn exit_not_done(
+    mode: Mode,
+    order: &Order,
+    missed: Missed,
+    words: &str,
+    refused: Option<(Refusal, &str)>,
+) -> NewProblem {
+    let by_hand = match order.step_id {
+        Some(_) => close_by_hand(mode),
+        // A person or a limit asked for it, and which of the two buttons it was does not matter now.
+        None => "Look at it on the Positions page and press Correct or Close there.".to_owned(),
+    };
+    NewProblem {
+        mode: Some(mode),
+        kind: LEFT_OPEN,
+        key: format!("not_sent:{}", order.id),
+        light: Light::Bad,
+        title: format!(
+            "{} did not {} {} {}",
+            order.client_name,
+            verb(order.units()),
+            missed.units,
+            order.place.contract
+        ),
+        details: Some(refused.map_or_else(|| format!("{words}."), |(read, reason)| why_refused(read, reason))),
+        to_do: refused.map_or_else(|| by_hand.clone(), |(read, _)| format!("{} {by_hand}", read.to_do)),
+        client_id: Some(order.place.client_id),
+        step_id: order.step_id,
+    }
+}
+
+pub(super) fn entry_refused(mode: Mode, order: &Order, read: Refusal, reason: &str) -> NewProblem {
+    let (client, contract) = (&order.client_name, &order.place.contract);
+    NewProblem {
+        mode: Some(mode),
+        kind: "Order refused",
+        // Once for a client and contract: every further trade of the master would tell the same.
+        key: format!("refused:{}:{}:{contract}", mode.as_str(), order.place.client_id),
+        light: Light::Bad,
+        title: format!("{client} could not {} {} {contract}", verb(order.units()), order.units().abs()),
+        details: Some(why_refused(read, reason)),
+        to_do: read.to_do.to_owned(),
+        client_id: Some(order.place.client_id),
+        step_id: order.step_id,
+    }
+}
+
+/// Of the first order, so that its rests do not tell it again.
+pub(super) fn slow_key(turn: i64) -> String {
+    format!("slow:{turn}")
+}
+
+/// An exit that is still not filled after its fifth price, or that cannot go out (rules 11 and 22).
+pub(super) fn slow_exit(mode: Mode, order: &Order, was_sent: bool, why: &str) -> NewProblem {
+    let missing = order.working.missing().abs();
+    let still = if was_sent { "is still not filled" } else { "still waits to go out" };
+    NewProblem {
+        mode: Some(mode),
+        kind: "Slow exit",
+        key: slow_key(order.turn),
+        light: Light::Bad,
+        title: format!("{}: {} {missing} {} {still}", order.client_name, verb(order.units()), order.place.contract),
+        details: Some(why.to_owned()),
+        to_do:
+            "The app goes on trying. Look at the price, or close it in the trading software after cancelling it here."
+                .to_owned(),
+        client_id: Some(order.place.client_id),
+        step_id: order.step_id,
+    }
+}
+
+pub(super) fn stopped_key(mode: Mode, client: Option<i64>) -> String {
+    client.map_or_else(
+        || format!("refusal_stop:{}:all", mode.as_str()),
+        |client| format!("refusal_stop:{}:{client}", mode.as_str()),
+    )
+}
+
+pub(super) fn new_positions_stopped(mode: Mode, stop: &RefusalStop, order: &Order) -> NewProblem {
+    let who = if stop.client_id.is_some() { order.client_name.as_str() } else { "any client" };
+    NewProblem {
+        mode: Some(mode),
+        kind: "Stopped after a refusal",
+        key: stopped_key(mode, stop.client_id),
+        light: Light::Bad,
+        title: format!("No new positions for {who}"),
+        details: Some(format!("{}. Exits go on.", stop.words)),
+        to_do: "Press Allow again on the Dashboard when the reason is gone.".to_owned(),
+        client_id: stop.client_id,
+        step_id: None,
+    }
+}
+
+/// Rule 8: the broker counts in another way than the app, so the app pressed the kill switch.
+pub(super) fn counts_otherwise(mode: Mode, order: &Order, words: &str) -> NewProblem {
+    NewProblem {
+        mode: Some(mode),
+        kind: "Kill switch",
+        key: format!("counts_otherwise:{}", order.id),
+        light: Light::Bad,
+        title: "The app pressed the kill switch: the broker counts an order in another way".to_owned(),
+        details: Some(words.to_owned()),
+        to_do: "Compare the client's position with the broker, and ask the broker whether orders count lots or units."
+            .to_owned(),
+        client_id: Some(order.place.client_id),
+        step_id: order.step_id,
+    }
+}
+
+pub(super) fn not_in_the_book(mode: Mode, order: &Order) -> NewProblem {
+    NewProblem {
+        mode: Some(mode),
+        kind: "Order not found",
+        key: slow_key(order.turn),
+        light: Light::Bad,
+        title: format!("An order of {} is not in the broker's order book any more", order.client_name),
+        details: Some(format!(
+            "The broker took it: {} {} {}, order {}",
+            verb(order.units()),
+            order.units().abs(),
+            order.place.contract,
+            order.broker_id.as_deref().unwrap_or("without a number"),
+        )),
+        to_do: "Look for it in the trading software. The app goes on looking.".to_owned(),
+        client_id: Some(order.place.client_id),
+        step_id: order.step_id,
+    }
+}
+
+pub(super) fn book_key(log_in: i64) -> String {
+    format!("order_book:{log_in}")
+}
+
+pub(super) fn book_not_read(mode: Mode, log_in: (i64, &str), why: &str) -> NewProblem {
+    NewProblem {
+        mode: Some(mode),
+        kind: "Order book",
+        key: book_key(log_in.0),
+        light: Light::Bad,
+        title: format!("The order book of the log in “{}” cannot be read", log_in.1),
+        details: Some(why.to_owned()),
+        to_do: "Orders wait until it can be read again. Look at them in the trading software meanwhile.".to_owned(),
+        client_id: None,
+        step_id: None,
     }
 }

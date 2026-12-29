@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use domain::master_file::TradedContract;
 use domain::mirroring::{ClientPosition, IntradayStops, Ledger, MirrorRules, Missed, MissedKind, Product};
+use domain::refusal::AfterRefusal;
 use domain::users::UserId;
 use jiff::Timestamp;
 use jiff::civil::{Date, Time};
@@ -13,7 +14,7 @@ use sqlx::query::Query;
 use sqlx::{PgConnection, PgExecutor, Postgres, Row};
 
 use super::problems_of::LEFT_OPEN;
-use super::state::{Place, Position, Run, RunState, SavedRules, Waits, WaitsWhy, Why};
+use super::state::{Killed, Place, Position, RefusalStop, Run, RunState, SavedRules, Waits, WaitsWhy, Why};
 use crate::platform::codes::{
     contract_columns, product_code, read_contract, read_product, read_segment, segment_code, unreadable,
 };
@@ -87,14 +88,16 @@ fn bind_contract<'q>(statement: Statement<'q>, contract: &'q TradedContract, pro
 
 pub(super) async fn run_state(conn: impl PgExecutor<'_>) -> Result<Option<RunState>, sqlx::Error> {
     let row = sqlx::query(
-        "SELECT mode::text AS mode, run::text AS run, since, name, words, trading_day FROM mirror_state \
-         LEFT JOIN app_user ON user_id = changed_by",
+        "SELECT mode::text AS mode, run::text AS run, since, c.name, words, trading_day, killed_at, killed_words, \
+                k.name AS killed_by \
+         FROM mirror_state LEFT JOIN app_user c ON c.user_id = changed_by LEFT JOIN app_user k ON k.user_id = killed_by",
     )
     .fetch_optional(conn)
     .await?;
     let Some(row) = row else { return Ok(None) };
     let runs = [Run::Stopped, Run::Running, Run::Paused];
     let run: &str = row.try_get("run")?;
+    let killed_at: Option<jiff_sqlx::Timestamp> = row.try_get("killed_at")?;
     Ok(Some(RunState {
         mode: Mode::parse(row.try_get("mode")?).ok_or_else(|| unreadable("mode"))?,
         run: runs.into_iter().find(|one| run_code(*one) == run).ok_or_else(|| unreadable("run"))?,
@@ -102,6 +105,14 @@ pub(super) async fn run_state(conn: impl PgExecutor<'_>) -> Result<Option<RunSta
         by: row.try_get("name")?,
         words: row.try_get("words")?,
         day: row.try_get::<jiff_sqlx::Date, _>("trading_day")?.to_jiff(),
+        killed: match killed_at {
+            Some(at) => Some(Killed {
+                since: at.to_jiff(),
+                by: row.try_get("killed_by")?,
+                words: row.try_get::<Option<String>, _>("killed_words")?.unwrap_or_default(),
+            }),
+            None => None,
+        },
     }))
 }
 
@@ -127,13 +138,30 @@ pub(super) async fn save_run_state(
     Ok(())
 }
 
+/// The kill switch, on or off. Called once mirroring is saved as stopped.
+pub(super) async fn save_killed(
+    conn: &mut PgConnection,
+    killed: Option<&Killed>,
+    by: Option<&UserId>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE mirror_state SET killed_at = $1, killed_words = $2, killed_by = $3")
+        .bind(killed.map(|killed| jiff_sqlx::Timestamp::from(killed.since)))
+        .bind(killed.map(|killed| &killed.words))
+        .bind(killed.and(by).map(UserId::as_str))
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 pub(super) async fn save_day(conn: &mut PgConnection, day: Date) -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE mirror_state SET trading_day = $1").bind(jiff_sqlx::Date::from(day)).execute(conn).await?;
     Ok(())
 }
 
 pub(super) async fn rules(conn: impl PgExecutor<'_>) -> Result<SavedRules, sqlx::Error> {
-    let Some(row) = sqlx::query("SELECT * FROM mirror_rule").fetch_optional(conn).await? else {
+    let Some(row) =
+        sqlx::query("SELECT *, after_refusal::text AS after_refusal FROM mirror_rule").fetch_optional(conn).await?
+    else {
         return Ok(SavedRules::default());
     };
     let time = |column: &str| -> Result<Time, sqlx::Error> { Ok(row.try_get::<jiff_sqlx::Time, _>(column)?.to_jiff()) };
@@ -158,7 +186,9 @@ pub(super) async fn rules(conn: impl PgExecutor<'_>) -> Result<SavedRules, sqlx:
         plays_sound: row.try_get("plays_sound")?,
         also_yellow: row.try_get("also_yellow")?,
     };
-    Ok(SavedRules { mirror, alerts, version: Some(row.try_get("version")?) })
+    let after_refusal: &str = row.try_get("after_refusal")?;
+    let after_refusal = AfterRefusal::parse(after_refusal).ok_or_else(|| unreadable("after_refusal"))?;
+    Ok(SavedRules { mirror, after_refusal, alerts, version: Some(row.try_get("version")?) })
 }
 
 pub(super) async fn save_rules(
@@ -171,15 +201,15 @@ pub(super) async fn save_rules(
     sqlx::query(
         "INSERT INTO mirror_rule (limit_percent, opening_orders, entry_waits, mis_stop_nse_fo, mis_stop_bse_fo, \
                                   mis_stop_nse_cash, mis_stop_bse_cash, shows_message, plays_sound, also_yellow, \
-                                  version, updated_at, updated_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
+                                  version, updated_at, updated_by, after_refusal) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::after_refusal) \
          ON CONFLICT (is_only) DO UPDATE SET limit_percent = excluded.limit_percent, \
              opening_orders = excluded.opening_orders, entry_waits = excluded.entry_waits, \
              mis_stop_nse_fo = excluded.mis_stop_nse_fo, mis_stop_bse_fo = excluded.mis_stop_bse_fo, \
              mis_stop_nse_cash = excluded.mis_stop_nse_cash, mis_stop_bse_cash = excluded.mis_stop_bse_cash, \
              shows_message = excluded.shows_message, plays_sound = excluded.plays_sound, \
              also_yellow = excluded.also_yellow, version = excluded.version, updated_at = excluded.updated_at, \
-             updated_by = excluded.updated_by",
+             updated_by = excluded.updated_by, after_refusal = excluded.after_refusal",
     )
     .bind(mirror.limit_percent)
     .bind(i32::try_from(mirror.opening_orders_a_minute).unwrap_or(i32::MAX))
@@ -194,6 +224,7 @@ pub(super) async fn save_rules(
     .bind(rules.version.unwrap_or(1))
     .bind(jiff_sqlx::Timestamp::from(at))
     .bind(by.as_str())
+    .bind(rules.after_refusal.code())
     .execute(conn)
     .await?;
     Ok(())
@@ -321,7 +352,7 @@ pub(super) async fn left_open_is_over(
     let sql = format!(
         "UPDATE problem p SET done_at = $1 FROM client_order a \
          WHERE a.mode = $2::app_mode AND a.client_id = $3 AND a.master_id = $4 AND a.segment = $5::market_segment \
-             AND a.symbol = $6 AND a.step_id IS NULL AND a.state = 'not_sent' \
+             AND a.symbol = $6 AND a.step_id IS NULL AND a.state IN ('not_sent', 'refused', 'cancelled') \
              AND p.key = 'not_sent:' || a.order_id AND p.kind = $7 AND p.done_at IS NULL \
              AND NOT EXISTS (SELECT FROM client_position b WHERE b.left_open <> 0 AND b.mode = a.mode \
                  AND b.client_id = a.client_id AND b.master_id = a.master_id AND {SAME_CONTRACT})"
@@ -531,6 +562,10 @@ pub(super) struct NewOrder {
     pub opens: bool,
     pub limit: Decimal,
     pub fallback: Decimal,
+    /// The first order, when this one is a part or the rest of it.
+    pub goes_on: Option<i64>,
+    /// How often the price was changed already, on the orders that this one goes on from.
+    pub price_changes: u32,
 }
 
 pub(super) async fn save_order(
@@ -544,9 +579,9 @@ pub(super) async fn save_order(
     sqlx::query_scalar(
         "INSERT INTO client_order (mode, client_id, client_name, master_id, step_id, why, asked_by, segment, symbol, \
                                    series, expiry, strike, option_type, product, units, opens, limit_price, state, \
-                                   app_tag, created_at) \
+                                   app_tag, created_at, replaces) \
          VALUES ($1::app_mode, $2, $3, $4, $5, $6::order_why, $7, $8::market_segment, $9, $10, $11, $12, \
-                 $13::option_type, $14::trade_product, $15, $16, $17, 'waiting', $18, $19) RETURNING order_id",
+                 $13::option_type, $14::trade_product, $15, $16, $17, 'waiting', $18, $19, $20) RETURNING order_id",
     )
     .bind(mode.as_str())
     .bind(order.place.client_id)
@@ -567,6 +602,7 @@ pub(super) async fn save_order(
     .bind(order.limit)
     .bind(tag)
     .bind(jiff_sqlx::Timestamp::from(at))
+    .bind(order.goes_on)
     .fetch_one(conn)
     .await
 }
@@ -595,35 +631,59 @@ pub(super) async fn save_filled(
     Ok(())
 }
 
-/// An order that was written and never sent, because the app ended in between.
+/// An order that was not over when the app ended.
 #[derive(Debug, Clone)]
-pub(super) struct Unsent {
+pub(super) struct Unfinished {
     pub id: i64,
+    /// The first order, when this one is a part or the rest of it.
+    pub goes_on: Option<i64>,
     pub step_id: Option<i64>,
     pub place: Place,
     pub client_name: String,
+    pub why: Why,
+    pub asked_by: Option<UserId>,
+    pub traded_as: Product,
     pub units: i64,
+    pub opens: bool,
+    pub limit: Decimal,
+    pub tag: String,
+    pub broker_id: Option<String>,
+    /// False when it was only written.
+    pub was_sent: bool,
+    pub written_at: Timestamp,
+    /// With the sign of the order.
+    pub filled: i64,
+    /// Units times price, without a sign.
+    pub paid: Decimal,
 }
 
-pub(super) async fn unsent(conn: impl PgExecutor<'_>) -> Result<Vec<(Mode, Unsent)>, sqlx::Error> {
+pub(super) async fn unfinished(conn: impl PgExecutor<'_>) -> Result<Vec<(Mode, Unfinished)>, sqlx::Error> {
     // The order has the client's product and the position the master's, which the step knows. An order that a person or
     // a limit asked for has no step: its position is the one that trades in the order's product.
     let sql = format!(
-        "SELECT o.order_id, o.step_id, o.mode::text AS mode, o.client_id, o.master_id, o.client_name, o.units, \
+        "SELECT o.order_id, o.replaces, o.step_id, o.mode::text AS mode, o.client_id, o.master_id, o.client_name, \
+                o.why::text AS why, o.asked_by, o.product::text AS traded_as, o.units, o.opens, o.limit_price, \
+                o.app_tag, o.broker_order_id, o.state::text AS state, o.created_at, f.filled, f.paid, \
                 o.segment::text AS segment, o.symbol, o.series, o.expiry, o.strike, o.option_type::text AS option_type, \
                 coalesce(s.product, (SELECT a.product FROM client_position a, client_order b \
                     WHERE b.order_id = o.order_id AND a.mode = b.mode AND a.client_id = b.client_id \
                         AND a.master_id = b.master_id AND a.traded_as = b.product AND {SAME_CONTRACT} \
                     ORDER BY a.updated_at DESC LIMIT 1), o.product)::text AS product \
          FROM client_order o LEFT JOIN master_step s USING (step_id) \
-         WHERE o.state = 'waiting' AND o.master_id IS NOT NULL ORDER BY o.order_id"
+             CROSS JOIN LATERAL (SELECT coalesce(sum(units), 0)::bigint AS filled, \
+                                        coalesce(sum(abs(units) * price), 0) AS paid \
+                                 FROM order_fill WHERE order_fill.order_id = o.order_id) f \
+         WHERE o.ended_at IS NULL AND o.master_id IS NOT NULL ORDER BY o.order_id"
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql)).fetch_all(conn).await?;
     rows.iter()
         .map(|row| {
             let segment = read_segment(row.try_get("segment")?)?;
-            let order = Unsent {
+            let why: &str = row.try_get("why")?;
+            let asked_by: Option<&str> = row.try_get("asked_by")?;
+            let order = Unfinished {
                 id: row.try_get("order_id")?,
+                goes_on: row.try_get("replaces")?,
                 step_id: row.try_get("step_id")?,
                 place: Place {
                     client_id: row.try_get("client_id")?,
@@ -632,25 +692,198 @@ pub(super) async fn unsent(conn: impl PgExecutor<'_>) -> Result<Vec<(Mode, Unsen
                     product: read_product(row.try_get("product")?)?,
                 },
                 client_name: row.try_get("client_name")?,
+                why: [Why::Mirror, Why::Correct, Why::Close, Why::Risk]
+                    .into_iter()
+                    .find(|one| why_code(*one) == why)
+                    .ok_or_else(|| unreadable("why"))?,
+                asked_by: asked_by.map(UserId::parse).transpose().map_err(|_| unreadable("asked_by"))?,
+                traded_as: read_product(row.try_get("traded_as")?)?,
                 units: row.try_get("units")?,
+                opens: row.try_get("opens")?,
+                limit: row.try_get("limit_price")?,
+                tag: row.try_get("app_tag")?,
+                broker_id: row.try_get("broker_order_id")?,
+                was_sent: row.try_get::<&str, _>("state")? != "waiting",
+                written_at: row.try_get::<jiff_sqlx::Timestamp, _>("created_at")?.to_jiff(),
+                filled: row.try_get("filled")?,
+                paid: row.try_get("paid")?,
             };
             Ok((Mode::parse(row.try_get("mode")?).ok_or_else(|| unreadable("mode"))?, order))
         })
         .collect()
 }
 
-pub(super) async fn save_not_sent(
+/// How an order ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum EndedAs {
+    Filled,
+    Cancelled,
+    Refused,
+    NotSent,
+}
+
+pub(super) async fn save_end(
     conn: &mut PgConnection,
     order: i64,
-    words: &str,
+    ended_as: EndedAs,
+    words: Option<&str>,
     at: Timestamp,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE client_order SET state = 'not_sent', words = $2, ended_at = $3 WHERE order_id = $1")
+    let state = match ended_as {
+        EndedAs::Filled => "filled",
+        EndedAs::Cancelled => "cancelled",
+        EndedAs::Refused => "refused",
+        EndedAs::NotSent => "not_sent",
+    };
+    sqlx::query("UPDATE client_order SET state = $2::order_state, words = $3, ended_at = $4 WHERE order_id = $1")
         .bind(order)
+        .bind(state)
         .bind(words)
         .bind(jiff_sqlx::Timestamp::from(at))
         .execute(conn)
         .await?;
+    Ok(())
+}
+
+/// Written before the call, so that an order is never at the broker without the app knowing it.
+pub(super) async fn save_sent(
+    conn: &mut PgConnection,
+    order: i64,
+    limit: Decimal,
+    at: Timestamp,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE client_order SET state = 'sent', limit_price = $2, sent_at = coalesce(sent_at, $3) WHERE order_id = $1",
+    )
+    .bind(order)
+    .bind(limit)
+    .bind(jiff_sqlx::Timestamp::from(at))
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// The broker has it.
+pub(super) async fn save_arrived(conn: &mut PgConnection, order: i64, broker_id: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE client_order SET broker_order_id = $2, words = NULL, \
+             state = CASE WHEN state = 'unclear' THEN 'sent' ELSE state END WHERE order_id = $1",
+    )
+    .bind(order)
+    .bind(broker_id)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Nobody knows whether it arrived.
+pub(super) async fn save_unclear(conn: &mut PgConnection, order: i64, words: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE client_order SET state = 'unclear', words = $2 WHERE order_id = $1")
+        .bind(order)
+        .bind(words)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// The call did not reach the broker, so it can go again.
+pub(super) async fn save_waits_again(conn: &mut PgConnection, order: i64) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE client_order SET state = 'waiting' WHERE order_id = $1").bind(order).execute(conn).await?;
+    Ok(())
+}
+
+pub(super) async fn save_limit(conn: &mut PgConnection, order: i64, limit: Decimal) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE client_order SET limit_price = $2 WHERE order_id = $1")
+        .bind(order)
+        .bind(limit)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Another size for an order that was not sent yet.
+pub(super) async fn save_units(conn: &mut PgConnection, order: i64, units: i64) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE client_order SET units = $2 WHERE order_id = $1").bind(order).bind(units).execute(conn).await?;
+    Ok(())
+}
+
+/// A part of an order was filled at the broker.
+pub(super) async fn save_fill(
+    conn: &mut PgConnection,
+    order: i64,
+    units: i64,
+    price: Decimal,
+    at: Timestamp,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO order_fill (order_id, units, price, at) VALUES ($1, $2, $3, $4)")
+        .bind(order)
+        .bind(units)
+        .bind(price)
+        .bind(jiff_sqlx::Timestamp::from(at))
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("UPDATE client_order SET state = 'part_filled' WHERE order_id = $1").bind(order).execute(conn).await?;
+    Ok(())
+}
+
+// --- After a refusal -------------------------------------------------------------------------------------------------
+
+pub(super) async fn refusal_stops(conn: impl PgExecutor<'_>, mode: Mode) -> Result<Vec<RefusalStop>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT client_id, words, created_at FROM refusal_stop WHERE mode = $1::app_mode AND ended_at IS NULL",
+    )
+    .bind(mode.as_str())
+    .fetch_all(conn)
+    .await?;
+    rows.iter()
+        .map(|row| {
+            Ok(RefusalStop {
+                client_id: row.try_get("client_id")?,
+                since: row.try_get::<jiff_sqlx::Timestamp, _>("created_at")?.to_jiff(),
+                words: row.try_get("words")?,
+            })
+        })
+        .collect()
+}
+
+pub(super) async fn save_refusal_stop(
+    conn: &mut PgConnection,
+    mode: Mode,
+    stop: &RefusalStop,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO refusal_stop (mode, client_id, words, created_at) VALUES ($1::app_mode, $2, $3, $4)")
+        .bind(mode.as_str())
+        .bind(stop.client_id)
+        .bind(&stop.words)
+        .bind(jiff_sqlx::Timestamp::from(stop.since))
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+pub(super) async fn end_refusal_stop(
+    conn: &mut PgConnection,
+    mode: Mode,
+    client_id: Option<i64>,
+    by: &UserId,
+    at: Timestamp,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE refusal_stop SET ended_at = $3, ended_by = $4 \
+         WHERE mode = $1::app_mode AND client_id IS NOT DISTINCT FROM $2 AND ended_at IS NULL",
+    )
+    .bind(mode.as_str())
+    .bind(client_id)
+    .bind(jiff_sqlx::Timestamp::from(at))
+    .bind(by.as_str())
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// The pretend positions go when the app leaves TEST. Orders and results of the day stay in the records.
+pub(super) async fn delete_positions(conn: &mut PgConnection, mode: Mode) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM client_position WHERE mode = $1::app_mode").bind(mode.as_str()).execute(conn).await?;
     Ok(())
 }
 

@@ -1,5 +1,5 @@
 PROJECT CONTEXT: TRADE MIRRORING APP
-Updated: 2026-12-28
+Updated: 2026-12-29
 
 WHAT IT IS
 A Windows desktop app that mirrors the executed trades of master accounts, each to its own clients, through the XTS
@@ -10,8 +10,9 @@ Plan and part 1 (Base) approved 2026-12-28. Part 1 built the same day; its state
 Windows are in TASK_TRACKER.txt and the last PROGRESS_LOG.txt entry. Part 2 (mirroring rules) and part 3 (master trade
 files) and part 4 (accounts, prices, contract list) approved and built and pushed 2026-12-28 (the repository is
 public on purpose, decision 0031).
-Part 5 (mirroring in TEST with pretend orders, and its screens) built 2026-12-28; whole market days as tests are still to come.
-The app logs in to XTS and reads; it cannot send an order to a broker. Parts 5 to 10 follow without an approval first (decision 0032);
+Part 5 (mirroring in TEST with pretend orders, and its screens) built 2026-12-28. Part 7 (Positions,
+Correct, Close, limits) and part 6 (LIVE orders, decision 0040) built 2026-12-29. LIVE was tried only against the pretend XTS; a
+development build sends orders to this computer only, and the first real order is Smit's (Q-6 to Q-9, K-31). Parts 5 to 10 follow without an approval first (decision 0032);
 7, 8 and 9 are made side by side in threads of their own.
 
 STACK

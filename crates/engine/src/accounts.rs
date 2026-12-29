@@ -4,6 +4,7 @@
 
 pub mod forms;
 pub(crate) mod keys;
+pub(crate) mod ordering;
 pub(crate) mod reading;
 pub(crate) mod sessions;
 mod state;
@@ -394,14 +395,17 @@ impl Accounts {
             client_codes: Vec::new(),
             segments: Vec::new(),
             out: None,
+            counts_lots_since: None,
             version: 1,
         };
         if let Some(before) = &before {
+            let is_same_server = before.server == saved.server;
             saved = SavedLogIn {
                 name: saved.name,
                 server: saved.server,
                 api_version: saved.api_version,
                 version: before.version + 1,
+                counts_lots_since: before.counts_lots_since.filter(|_| is_same_server),
                 ..before.clone()
             };
         }

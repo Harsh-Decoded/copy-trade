@@ -1,6 +1,7 @@
 //! The rules of mirroring on the Settings page (rule 22).
 
 use domain::mirroring::{BadRule, IntradayStops, MirrorRules};
+use domain::refusal::AfterRefusal;
 use domain::rights::Permission;
 use jiff::civil::Time;
 use rust_decimal::Decimal;
@@ -32,6 +33,8 @@ pub struct RulesDraft {
     pub shows_message: bool,
     pub plays_sound: bool,
     pub also_yellow: bool,
+    /// What follows a refused order: "go_on", "stop_client" or "stop_all".
+    pub after_refusal: String,
     /// The version the person saw; None when nobody has saved the rules yet.
     pub version: Option<i64>,
 }
@@ -57,6 +60,7 @@ fn typed(rules: &SavedRules) -> RulesDraft {
         shows_message: rules.alerts.shows_message,
         plays_sound: rules.alerts.plays_sound,
         also_yellow: rules.alerts.also_yellow,
+        after_refusal: rules.after_refusal.code().to_owned(),
         version: rules.version,
     }
 }
@@ -79,13 +83,17 @@ fn check(draft: &RulesDraft) -> Result<SavedRules, Problem> {
         stop("mis_stop_nse_cash", &draft.mis_stop_nse_cash),
         stop("mis_stop_bse_cash", &draft.mis_stop_bse_cash),
     );
+    let after = AfterRefusal::parse(&draft.after_refusal).ok_or("Choose what follows a refused order.");
+    let after = fields.check("after_refusal", after);
     let (Some(limit_percent), Some(opening_orders_a_minute), Some(entry_waits)) = (limit, orders, waits) else {
         return Err(fields.problem());
     };
+    let Some(after_refusal) = after else { return Err(fields.problem()) };
     let (Some(nse_fo), Some(bse_fo), Some(nse_cash), Some(bse_cash)) = stops else { return Err(fields.problem()) };
     let intraday_stops = IntradayStops { nse_fo, bse_fo, nse_cash, bse_cash };
     Ok(SavedRules {
         mirror: MirrorRules { limit_percent, opening_orders_a_minute, entry_waits, intraday_stops },
+        after_refusal,
         alerts: Alerts {
             shows_message: draft.shows_message,
             plays_sound: draft.plays_sound,

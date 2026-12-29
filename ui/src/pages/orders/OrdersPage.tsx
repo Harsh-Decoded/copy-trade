@@ -17,6 +17,7 @@ import { useToday } from '@/hooks/use-today'
 import { useCanSave } from '@/lib/engine/live'
 import { ordersQuery, type OrdersPage as Orders, type StepLine } from '@/lib/engine/mirroring'
 import { fmtTime } from '@/lib/format'
+import { OnTheirWay } from './OnTheirWay'
 import { dayWords, underResult } from './words'
 
 /** Every client that has a result in the loaded lines. */
@@ -93,6 +94,7 @@ export function OrdersPage() {
         <DayPicker value={day} onChange={setDay} today={today} first={newest?.days.at(-1)} everyDay={false} />
       </PageHead>
       {canRead && !data && <Refusal error={error} title="The orders could not be read" onRetry={() => void refetch()} />}
+      <OnTheirWay />
       <TitledPanel
         title="What each client received"
         about="Click a line to see its whole path."

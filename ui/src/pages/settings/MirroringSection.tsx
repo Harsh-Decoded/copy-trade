@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { BellIcon } from 'lucide-react'
 import { AppButton } from '@/components/app/button'
-import { TextField } from '@/components/app/fields'
+import { ChoiceCards, TextField } from '@/components/app/fields'
 import { Refusal } from '@/components/app/note'
 import { Loading } from '@/components/app/page'
 import { Switch } from '@/components/ui/switch'
@@ -12,6 +12,7 @@ import { useCanSave, useMe } from '@/lib/engine/live'
 import { mirroring, rulesQuery, type Rules, type RulesView } from '@/lib/engine/mirroring'
 import { SEGMENTS } from '@/lib/engine/words'
 import { toastFailure } from '@/lib/toast'
+import { ModePart } from './ModePart'
 import { HeadButtons, SettingsPart } from './parts'
 
 function Way({ name, about, isOn, disabled, onChange }: { name: string; about: string; isOn: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
@@ -81,6 +82,7 @@ function Form({ view: { now, usual } }: { view: RulesView }) {
           <Refusal error={refusal} title="Nothing was changed" />
         </div>
       ) : null}
+      <ModePart />
       <SettingsPart title="Orders" about="For every client. Counts from the next order.">
         <div className="grid grid-cols-3 gap-x-3.5 gap-y-2.5">
           <TextField
@@ -109,6 +111,21 @@ function Form({ view: { now, usual } }: { view: RulesView }) {
             hint={`Then it is given up, and the client waits until the master is flat. ${usually(usual.entry_waits)}`}
             error={fields.entry_waits}
             disabled={off}
+          />
+        </div>
+      </SettingsPart>
+      <SettingsPart title="After a refused order" about="When the broker or the exchange refuses an order. Exits always go on.">
+        <div className="[&_legend]:sr-only">
+          <ChoiceCards
+            legend="After a refused order"
+            value={draft.after_refusal}
+            onChange={(after_refusal) => change({ after_refusal })}
+            disabled={off}
+            choices={[
+              { value: 'go_on', words: 'Go on', about: 'The refused order becomes a problem in the list. The next trades are mirrored as usual.' },
+              { value: 'stop_client', words: 'Stop new positions of this client', about: 'Until someone presses Allow again on the Dashboard.' },
+              { value: 'stop_all', words: 'Stop new positions of all clients', about: 'Until someone presses Allow again on the Dashboard.' },
+            ]}
           />
         </div>
       </SettingsPart>

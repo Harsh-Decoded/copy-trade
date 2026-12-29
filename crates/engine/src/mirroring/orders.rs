@@ -1,18 +1,21 @@
 //! Orders: written first, sent after (rules 9 to 12). In TEST a pretend desk fills them at once at the prices of the
-//! moment and nothing goes to a broker.
+//! moment and nothing goes to a broker. In LIVE the desk of [`super::live`] takes them from there.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use domain::ist::ist_day;
-use domain::mirroring::{Side, limit_price};
+use domain::mirroring::{GiveUpWhy, Moment, Next, Side, limit_price};
 use jiff::Timestamp;
 use rand::RngExt;
 use sqlx::PgConnection;
 
-use super::follow::{Round, waiting};
-use super::state::{HeldBack, Place, Run, State, Waits, WaitsWhy, Why};
-use super::store::{self, NewOrder};
+use super::follow::Round;
+use super::live::over::{self, Ending};
+use super::state::{CLOSED_BEFORE, HeldBack, Order, Place, Run, State, Waits, WaitsWhy, Why};
+use super::store::{self, EndedAs, NewOrder};
 use super::{Shared, problems_of};
+use crate::platform::config::Mode;
 
 /// Letters that cannot be mistaken for each other or for a digit.
 const TAG_SIGNS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -34,32 +37,46 @@ pub(super) async fn write(
     conn: &mut PgConnection,
     state: &mut State,
     order: &NewOrder,
-    now: Timestamp,
+    (now, running_for): (Timestamp, Duration),
 ) -> Result<(), sqlx::Error> {
-    let id = store::save_order(conn, state.run.mode, order, &new_tag(), now).await?;
-    state.on_their_way.push(waiting(order, id));
+    let tag = new_tag();
+    let id = store::save_order(conn, state.run.mode, order, &tag, now).await?;
+    state.on_their_way.push(Order::new(order, id, tag, now, running_for));
     Ok(())
 }
 
-/// Sends what is written. The pretend desk fills every order whole.
+/// Sends what is written. The pretend desk fills every order whole; the real one is only told that there is work.
 pub(super) async fn send(shared: &Shared, state: &mut State) -> Result<bool, sqlx::Error> {
     if state.on_their_way.is_empty() {
+        return Ok(false);
+    }
+    if state.run.mode == Mode::Live {
+        shared.wake_desk.notify_one();
         return Ok(false);
     }
     let now = shared.commands.clock.now();
     let listed = shared.market_data.contracts(ist_day(now)).await;
     let mut next = state.clone();
-    let orders = std::mem::take(&mut next.on_their_way);
     let mut tx = shared.commands.pool.begin().await?;
+    // The database can have been away since they were written.
+    let at = over::Moment { shared, now, running_for: shared.commands.clock.running_for() };
+    let entry_waits = next.rules.mirror.entry_waits;
+    let moment = Moment { now: at.running_for, is_running: true, entry_waits };
+    let too_late = Next::GiveUp(GiveUpWhy::TooLate);
+    let late = next.on_their_way.iter().filter(|order| order.working.next(&moment) == too_late).map(|order| order.id);
+    for id in late.collect::<Vec<i64>>() {
+        over::finish(&mut tx, &mut next, id, &Ending::GivenUp(GiveUpWhy::TooLate), &at).await?;
+    }
+    let orders = std::mem::take(&mut next.on_their_way);
     for order in orders {
         let contract = listed.as_ref().and_then(|list| list.find(&order.place.contract));
         let known = contract.map(|contract| shared.market_data.price(contract)).unwrap_or_default();
         // An old price is still the last one known; an old best buyer or seller says nothing.
-        let quote = if known.is_live { known.quote.price_for(Side::of(order.units)) } else { known.quote.last };
+        let quote = if known.is_live { known.quote.price_for(Side::of(order.units())) } else { known.quote.last };
         let price = quote.unwrap_or(order.fallback);
-        store::save_filled(&mut tx, order.id, order.units, price, now).await?;
+        store::save_filled(&mut tx, order.id, order.units(), price, now).await?;
         if let Some(position) = next.positions.get_mut(&order.place) {
-            position.ledger = position.ledger.fill(order.units, price);
+            position.ledger = position.ledger.fill(order.units(), price);
             position.filled_at = Some(now);
             position.last = known.quote.last.or(Some(price));
             store::save_position(&mut tx, next.run.mode, &order.place, position, now).await?;
@@ -75,8 +92,9 @@ pub(super) async fn held_back(shared: &Shared) -> Result<bool, sqlx::Error> {
     if shared.state.lock().await.held_back.is_empty() {
         return Ok(false);
     }
-    let round = Round::new(shared).await;
+    let mut round = Round::new(shared).await;
     let mut state = shared.state.lock().await;
+    round.ask_who_only_closes(&state).await;
     let mut next = state.clone();
     let rules = next.rules.mirror.clone();
     let mut tx = shared.commands.pool.begin().await?;
@@ -117,8 +135,10 @@ pub(super) async fn held_back(shared: &Shared) -> Result<bool, sqlx::Error> {
                 opens: size.opens,
                 limit: limit_price(last, size.side(), rules.limit_percent, &listed.sizes),
                 fallback: last,
+                goes_on: None,
+                price_changes: 0,
             };
-            write(&mut tx, &mut next, &order, round.now).await?;
+            write(&mut tx, &mut next, &order, (round.now, round.running_for)).await?;
             position.rules = position.rules.count_order(size.units);
             next.opening.entry(place.client_id).or_default().count(round.running_for, usize::from(size.opens));
             has_changed = true;
@@ -157,17 +177,25 @@ pub(super) async fn give_up(
 
 /// At the start: orders that were written and never sent, and entries that still waited, because the app ended in
 /// between.
-pub(super) async fn take_back(conn: &mut PgConnection, state: &mut State, now: Timestamp) -> Result<(), sqlx::Error> {
-    const WORDS: &str = "Not sent: the app was closed before";
-    for (mode, order) in store::unsent(&mut *conn).await? {
-        store::save_not_sent(conn, order.id, WORDS, now).await?;
+pub(super) async fn take_back(
+    conn: &mut PgConnection,
+    state: &mut State,
+    (now, running_for): (Timestamp, Duration),
+) -> Result<(), sqlx::Error> {
+    for (mode, order) in store::unfinished(&mut *conn).await? {
+        if mode == Mode::Live {
+            // The desk ends them once it is known what came before them.
+            state.on_their_way.push(Order::again(order, running_for));
+            continue;
+        }
+        store::save_end(conn, order.id, EndedAs::NotSent, Some(CLOSED_BEFORE), now).await?;
         if mode != state.run.mode {
             continue;
         }
         let Some(position) = state.positions.get_mut(&order.place) else { continue };
         let (rules, missed) = position.rules.order_did_not_happen(order.units);
         position.rules = rules;
-        position.waits = Some(Waits::new(WaitsWhy::Missed, WORDS));
+        position.waits = Some(Waits::new(WaitsWhy::Missed, CLOSED_BEFORE));
         if let Some(missed) = missed {
             position.leave_open(missed);
         }

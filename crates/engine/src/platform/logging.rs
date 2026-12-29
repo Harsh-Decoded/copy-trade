@@ -5,6 +5,7 @@
 use std::fmt;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use jiff::Timestamp;
@@ -20,7 +21,7 @@ use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{EnvFilter, Registry, reload};
 
-use super::config::LogLevel;
+use super::config::{LogLevel, Mode};
 use super::logfile::IstDailyFile;
 use super::redact::{REDACTED, is_sensitive_key};
 
@@ -39,8 +40,14 @@ pub struct LogIdentity {
     pub version: String,
     /// "dev" or "prod" (standard 8.2).
     pub environment: &'static str,
-    /// "test" until live orders exist (part 6).
-    pub mode: &'static str,
+}
+
+/// Whether the lines say LIVE. A person can switch it while the app runs.
+static IS_LIVE: AtomicBool = AtomicBool::new(false);
+
+/// Every line from now on says that the app is in this mode.
+pub fn set_mode(mode: Mode) {
+    IS_LIVE.store(mode == Mode::Live, Ordering::Relaxed);
 }
 
 #[derive(Debug)]
@@ -191,13 +198,14 @@ where
             }
         }
 
+        let mode = if IS_LIVE.load(Ordering::Relaxed) { Mode::Live } else { Mode::Test };
         let mut line = Map::new();
         line.insert("ts".into(), Value::String(format!("{:.3}", Timestamp::now())));
         line.insert("level".into(), Value::String(meta.level().as_str().to_owned()));
         line.insert("service".into(), Value::String(self.identity.service.to_owned()));
         line.insert("version".into(), Value::String(self.identity.version.clone()));
         line.insert("environment".into(), Value::String(self.identity.environment.to_owned()));
-        line.insert("mode".into(), Value::String(self.identity.mode.to_owned()));
+        line.insert("mode".into(), Value::String(mode.as_str().to_owned()));
         let trace_id = fields.remove("trace_id").unwrap_or_else(|| Value::String(self.process_trace_id.clone()));
         line.insert("trace_id".into(), trace_id);
         let event_name = fields.remove("event").unwrap_or_else(|| Value::String(meta.target().to_owned()));
@@ -286,7 +294,7 @@ mod tests {
 
     fn capture(log: impl FnOnce()) -> Vec<Value> {
         let captured = Captured::default();
-        let identity = LogIdentity { service: "app", version: "0.1.0+test".into(), environment: "test", mode: "test" };
+        let identity = LogIdentity { service: "app", version: "0.1.0+test".into(), environment: "test" };
         let subscriber = Registry::default().with(
             tracing_subscriber::fmt::layer()
                 .with_writer(captured.clone())

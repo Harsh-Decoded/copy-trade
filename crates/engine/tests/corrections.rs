@@ -87,6 +87,7 @@ impl Floor {
     }
 
     async fn ask_one(&self, what: What, name: &str, strike: i64) -> Ask {
+        self.until_priced(name, strike).await;
         let (client_id, row) = self.one(name, strike).await;
         Ask { client_id: Some(client_id), key: Some(row.key), ..all(what) }
     }
@@ -121,9 +122,9 @@ impl Floor {
     }
 
     /// Until there is a live price. The app asks XTS for new contracts, and for a new stream, some seconds apart.
-    async fn until_priced(&self, strike: i64) {
+    async fn until_priced(&self, name: &str, strike: i64) {
         for _ in 0..400 {
-            if self.one("Kiran Rao", strike).await.1.last_price.is_some() {
+            if self.one(name, strike).await.1.last_price.is_some() {
                 return;
             }
             self.app.clock.advance(Duration::from_secs(1));
@@ -253,7 +254,7 @@ async fn rule_19_a_close_that_a_person_confirms_goes_out_while_mirroring_is_paus
     let mut floor = Floor::running(&[KIRAN, MEERA]).await;
     floor.trade(CALL, 65).await;
     floor.trade(26_100, 65).await;
-    floor.until_priced(26_100).await;
+    floor.until_priced("Kiran Rao", 26_100).await;
     floor.mirroring().pause(floor.asha).await.unwrap();
     let kiran = floor.view().await.clients[0].id;
     let of_kiran = Ask { client_id: Some(kiran), ..all(What::Close) };
@@ -312,7 +313,7 @@ async fn rule_13_an_order_that_cannot_go_holds_up_no_other_and_becomes_a_problem
     assert_eq!(floor.positions().await, [held("Kiran Rao", CALL, 65)]);
 
     floor.xts.set_away(false);
-    floor.until_priced(CALL).await;
+    floor.until_priced("Kiran Rao", CALL).await;
     assert_eq!(floor.press(&ask).await, [Outcome::Sent]);
     let problems = floor.open_problems().await;
     assert!(!problems.iter().any(|one| one.title.contains("was not closed")), "it is solved: {problems:?}");
@@ -434,7 +435,7 @@ async fn rule_33_while_paused_a_limit_warns_and_closes_only_after_resume() {
 async fn rule_10_a_trade_of_the_master_in_the_same_moment_leaves_no_client_behind() {
     let mut floor = Floor::running(&[KIRAN]).await;
     floor.trade(CALL, 65).await;
-    floor.until_priced(CALL).await;
+    floor.until_priced("Kiran Rao", CALL).await;
     floor.trade(CALL, -65).await;
     for round in 0..8 {
         // The client waits, because the master bought in a pause.

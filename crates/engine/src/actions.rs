@@ -12,7 +12,6 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::access::Person;
-use crate::platform::config::Mode;
 
 /// Where the action was done. Other office PCs come in part 10.
 pub const MAIN_PC: &str = "main PC";
@@ -88,10 +87,16 @@ pub enum ActionCode {
     PositionClosed,
     PositionForgotten,
     ClosedAtLimit,
+    ModeSwitched,
+    KillSwitchOn,
+    KillSwitchOff,
+    OrderCancelled,
+    OrdersCancelled,
+    NewPositionsStopped,
 }
 
 impl ActionCode {
-    pub const ALL: [ActionCode; 68] = [
+    pub const ALL: [ActionCode; 74] = [
         ActionCode::Started,
         ActionCode::Stopped,
         ActionCode::FirstAdmin,
@@ -160,6 +165,12 @@ impl ActionCode {
         ActionCode::PositionClosed,
         ActionCode::PositionForgotten,
         ActionCode::ClosedAtLimit,
+        ActionCode::ModeSwitched,
+        ActionCode::KillSwitchOn,
+        ActionCode::KillSwitchOff,
+        ActionCode::OrderCancelled,
+        ActionCode::OrdersCancelled,
+        ActionCode::NewPositionsStopped,
     ];
 
     /// The stored code, and the words when it was done and when it was refused.
@@ -277,6 +288,16 @@ impl ActionCode {
             ActionCode::ClosedAtLimit => {
                 ("closed_at_limit", "Closed a position at a limit", "Position at a limit not closed")
             }
+            ActionCode::ModeSwitched => ("mode_switched", "Switched between TEST and LIVE", "Switch refused"),
+            ActionCode::KillSwitchOn => ("kill_switch_on", "Pressed the kill switch", "Kill switch refused"),
+            ActionCode::KillSwitchOff => {
+                ("kill_switch_off", "Released the kill switch", "Release of the kill switch refused")
+            }
+            ActionCode::OrderCancelled => ("order_cancelled", "Cancelled an order", "Cancel refused"),
+            ActionCode::OrdersCancelled => ("orders_cancelled", "Cancelled all orders", "Cancel refused"),
+            ActionCode::NewPositionsStopped => {
+                ("new_positions_stopped", "Stopped new positions after a refused order", "Stop refused")
+            }
         }
     }
 
@@ -367,7 +388,7 @@ impl Action {
     }
 }
 
-/// Saves an action. Call it in the transaction of the change it is about.
+/// Saves an action, with the mode that holds then. Call it in the transaction of the change it is about.
 pub async fn save(conn: &mut PgConnection, action: &Action) -> Result<(), sqlx::Error> {
     let (actor, user_id, name, right) = match &action.who {
         Who::System => ("system", None, None, None),
@@ -381,7 +402,7 @@ pub async fn save(conn: &mut PgConnection, action: &Action) -> Result<(), sqlx::
         "INSERT INTO action_record (at, actor, user_id, actor_name, access_right, pc, action, result, reason, subject, \
                                     details, before, after, mode, trace_id) \
          VALUES ($1, $2::actor_kind, $3, $4, $5::access_right, $6, $7, $8::action_result, $9, $10, $11, $12, $13, \
-                 $14::app_mode, $15)",
+                 coalesce((SELECT mode FROM mirror_state), 'test'), $14)",
     )
     .bind(jiff_sqlx::Timestamp::from(action.at))
     .bind(actor)
@@ -396,7 +417,6 @@ pub async fn save(conn: &mut PgConnection, action: &Action) -> Result<(), sqlx::
     .bind(&action.details)
     .bind(&action.before)
     .bind(&action.after)
-    .bind(Mode::Test.as_str())
     .bind(action.trace_id)
     .execute(conn)
     .await?;

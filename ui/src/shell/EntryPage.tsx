@@ -3,6 +3,7 @@ import type { ReactNode, SubmitEvent } from 'react'
 import { ModeBadge } from '@/components/app/badges'
 import { BrandMark } from '@/components/app/brand'
 import { Note } from '@/components/app/note'
+import { RUN } from '@/components/run/words'
 import { brand } from '@/lib/brand'
 import { useAppState, useDatabase } from '@/lib/engine/live'
 import { fmtClock } from '@/lib/format'
@@ -72,8 +73,12 @@ export function EntryPage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <ModeBadge />
-          <span>Mirroring is stopped</span>
+          {app?.state === 'ready' && (
+            <>
+              <ModeBadge mode={app.mode} />
+              <span>Mirroring is {RUN[app.run].words.toLowerCase()}</span>
+            </>
+          )}
         </div>
       </section>
       <main className="flex min-w-0 flex-[2_1_340px] flex-col px-12 py-10">

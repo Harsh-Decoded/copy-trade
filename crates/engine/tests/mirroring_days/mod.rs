@@ -4,81 +4,10 @@
 //! One day is told by hand, with numbers worked out on paper. The other days are drawn at random; there the pure rules
 //! (`domain::mirroring`, compared with the Python program in their own tests) say what every client should have done.
 
-use std::collections::BTreeSet;
+use domain::mirroring::{MayTrade, WhyNot};
 
-use domain::mirroring::{
-    ClientPosition, ClientSettings, Contract, MasterPosition, MasterTrade, MayTrade, Multiple, Product, Rounding,
-    Segment, Side, Size, WhyNot,
-};
-use engine::accounts::forms::{RoundingChoice, SizeKind};
-use sqlx::Row;
-
-use super::support::floor::client;
+use super::support::day::{Book, Draw, four_clients};
 use super::*;
-
-/// The strikes that are traded in these days.
-const STRIKES: [i64; 3] = [26000, 26100, 26200];
-
-/// One order as the database keeps it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Sent {
-    client: String,
-    strike: i64,
-    units: i64,
-    opens: bool,
-}
-
-impl Floor {
-    /// Several trades that the dealer software writes at once: (strike, units with a sign, master order).
-    async fn trade_together(&mut self, trades: &[(i64, i64, u32)]) {
-        self.app.clock.advance(Duration::from_secs(1));
-        let lines: Vec<String> = trades
-            .iter()
-            .map(|(strike, units, order)| {
-                let line = self.line(*strike, *units);
-                let own_order = format!(",,{},,,\r\n", self.trades);
-                line.replace(&own_order, &format!(",,{order},,,\r\n"))
-            })
-            .collect();
-        self.write(&lines.concat());
-        self.until_read().await;
-    }
-
-    async fn sent(&self) -> Vec<Sent> {
-        let mut conn = self.app.connection().await;
-        let rows = sqlx::query(
-            "SELECT client_name, strike::bigint AS strike, units, opens FROM client_order ORDER BY client_name, order_id",
-        )
-        .fetch_all(&mut conn)
-        .await
-        .unwrap();
-        let sent = rows.iter().map(|row| Sent {
-            client: row.get("client_name"),
-            strike: row.get("strike"),
-            units: row.get("units"),
-            opens: row.get("opens"),
-        });
-        sent.collect()
-    }
-
-    /// What each client paid and got, worked out from its fills alone.
-    async fn cash(&self) -> BTreeMap<String, Decimal> {
-        let mut conn = self.app.connection().await;
-        let rows = sqlx::query(
-            "SELECT client_name, -sum(order_fill.units * price) AS cash FROM order_fill \
-             JOIN client_order USING (order_id) GROUP BY client_name",
-        )
-        .fetch_all(&mut conn)
-        .await
-        .unwrap();
-        rows.iter().map(|row| (row.get("client_name"), row.get("cash"))).collect()
-    }
-
-    /// Later on the same day.
-    fn wait_minutes(&self, minutes: i64) {
-        self.app.clock.advance_to(self.app.clock.now() + minutes.minutes());
-    }
-}
 
 /// A day that can be checked on paper. NIFTY has 65 units in a lot and the exchange takes at most 27 lots an order.
 #[tokio::test]
@@ -155,113 +84,6 @@ async fn a_day_told_by_hand_gives_every_client_what_the_master_did_in_its_own_si
     floor.end().await;
 }
 
-/// Numbers that look random and are the same in every run.
-struct Draw(u64);
-
-impl Draw {
-    fn below(&mut self, end: u64) -> u64 {
-        // The constants of Knuth's MMIX generator; the high bits are the good ones.
-        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
-        (self.0 >> 33) % end
-    }
-}
-
-/// What the pure rules say about every client in every contract.
-struct Book {
-    clients: Vec<(&'static str, ClientSettings)>,
-    contract: Contract,
-    masters: BTreeMap<i64, MasterPosition>,
-    positions: BTreeMap<(&'static str, i64), ClientPosition>,
-    sent: Vec<Sent>,
-}
-
-impl Book {
-    fn follow(&mut self, trades: &[(i64, i64, u32)], may: MayTrade) {
-        for strike in STRIKES {
-            let master = self.masters.entry(strike).or_default();
-            let steps: Vec<_> = trades
-                .iter()
-                .filter(|trade| trade.0 == strike)
-                .map(|(_, units, order)| {
-                    let trade = MasterTrade { order: order.to_string(), side: Side::of(*units), units: units.abs() };
-                    master.apply(&trade, Product::Nrml)
-                })
-                .collect();
-            if steps.is_empty() {
-                continue;
-            }
-            for (client, settings) in &self.clients {
-                let known = self.positions.get(&(client, strike)).copied();
-                let position = known.unwrap_or_else(|| ClientPosition::new_to(&steps));
-                let followed = position.follow(&steps, Product::Nrml, settings, Some(&self.contract), may);
-                let mut position = followed.position;
-                for order in followed.orders.orders() {
-                    position = position.count_order(order.units);
-                    let (client, units, opens) = ((*client).to_owned(), order.units, order.opens);
-                    self.sent.push(Sent { client, strike, units, opens });
-                }
-                self.positions.insert((client, strike), position);
-            }
-        }
-    }
-
-    fn sent(&self) -> Vec<Sent> {
-        let mut sent = self.sent.clone();
-        // Kept in order for each client, as the database is asked.
-        sent.sort_by(|one, other| one.client.cmp(&other.client));
-        sent
-    }
-
-    fn held(&self) -> Vec<(String, i64, i64)> {
-        let held = self.positions.iter().filter(|(_, position)| position.held != 0);
-        held.map(|((client, strike), position)| ((*client).to_owned(), *strike, position.held)).collect()
-    }
-}
-
-/// Four clients whose settings differ in everything that the rules look at.
-fn four_clients(log_in: i64, master: i64) -> Vec<(ClientDraft, ClientSettings)> {
-    let plain = ClientSettings {
-        is_on: true,
-        size: Size::Multiple(Multiple::new(Decimal::ONE).unwrap()),
-        rounding: Rounding::Down,
-        at_least_one_lot: false,
-        largest_position: None,
-        largest_order: None,
-        segments: BTreeSet::from([Segment::NseFo, Segment::BseFo]),
-        products: BTreeSet::from([Product::Nrml, Product::Mis]),
-        other_product: None,
-    };
-    let times = |text: &str| Size::Multiple(Multiple::new(dec(text)).unwrap());
-    let draft = |name, account, size| client(log_in, master, name, account, size);
-    vec![
-        (
-            ClientDraft {
-                rounding: RoundingChoice::Nearest,
-                largest_position: "1300".into(),
-                ..draft("Anita Desai", "TC0101", "1.5")
-            },
-            ClientSettings {
-                rounding: Rounding::Nearest,
-                largest_position: Some(1300),
-                size: times("1.5"),
-                ..plain.clone()
-            },
-        ),
-        (
-            ClientDraft { size_kind: SizeKind::FixedLots, ..draft("Kiran Rao", "TC0102", "3") },
-            ClientSettings { size: Size::fixed_lots(3).unwrap(), ..plain.clone() },
-        ),
-        (
-            ClientDraft { largest_order: "650".into(), ..draft("Meera Joshi", "TC0103", "2") },
-            ClientSettings { largest_order: Some(650), size: times("2"), ..plain.clone() },
-        ),
-        (
-            ClientDraft { at_least_one_lot: true, ..draft("Sanjay Patel", "TC0104", "0.5") },
-            ClientSettings { at_least_one_lot: true, size: times("0.5"), ..plain },
-        ),
-    ]
-}
-
 const READINGS: u32 = 60;
 
 /// A day drawn at random: 60 readings of the trade file, with restarts between them.
@@ -279,16 +101,8 @@ async fn play(day: RandomDay) {
         floor.save_client(draft).await;
     }
     floor.start().await;
-    let names = ["Anita Desai", "Kiran Rao", "Meera Joshi", "Sanjay Patel"];
-    let mut book = Book {
-        clients: names.into_iter().zip(clients.into_iter().map(|(_, settings)| settings)).collect(),
-        contract: Contract::new(65, Decimal::new(5, 2), Some(1801)).unwrap(),
-        masters: BTreeMap::new(),
-        positions: BTreeMap::new(),
-        sent: Vec::new(),
-    };
+    let mut book = Book::of(clients.into_iter().map(|(_, settings)| settings));
     let mut draw = Draw(seed);
-    let mut order = 1000;
     let mut is_paused = false;
     for reading in 0..READINGS {
         // Past the minute in which opening orders are counted, so that the brake never holds.
@@ -310,23 +124,7 @@ async fn play(day: RandomDay) {
             _ => {}
         }
         floor.app.clock.advance(Duration::from_secs(1));
-        let mut trades: Vec<(i64, i64, u32)> = Vec::new();
-        for _ in 0..=draw.below(3) {
-            let strike = STRIKES[draw.below(3) as usize];
-            let net = book.masters.get(&strike).map_or(0, MasterPosition::net);
-            let planned: i64 = trades.iter().filter(|(one, ..)| *one == strike).map(|(_, units, _)| units).sum();
-            let net = net + planned;
-            order += u32::from(draw.below(3) > 0);
-            let units = match draw.below(6) {
-                0 if net != 0 => -net,
-                1 if net != 0 => -2 * net,
-                2 => 65 * 30,
-                3 => -65,
-                4 => 65 * (1 + draw.below(8) as i64),
-                _ => -65 * (1 + draw.below(8) as i64),
-            };
-            trades.push((strike, units, order));
-        }
+        let trades = book.draw_trades(&mut draw);
         floor.trade_together(&trades).await;
         book.follow(&trades, if is_paused { MayTrade::No(WhyNot::Paused) } else { MayTrade::Yes });
         let held = floor.positions().await.into_iter().filter(|one| one.held != 0);
@@ -340,11 +138,7 @@ async fn play(day: RandomDay) {
         floor.mirroring().resume(floor.asha).await.unwrap();
     }
     floor.wait_minutes(4);
-    let last: Vec<_> = STRIKES
-        .iter()
-        .filter_map(|strike| Some((*strike, -book.masters.get(strike)?.net(), 9000)))
-        .filter(|(_, units, _)| *units != 0)
-        .collect();
+    let last = book.closing_trades();
     floor.trade_together(&last).await;
     book.follow(&last, MayTrade::Yes);
     let positions = floor.positions().await;

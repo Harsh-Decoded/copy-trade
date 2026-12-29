@@ -55,6 +55,7 @@ pub(crate) struct NewProblem {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Raised {
     pub light: Light,
+    /// With TEST or LIVE in front, because the message of Windows shows nothing else.
     pub title: String,
 }
 

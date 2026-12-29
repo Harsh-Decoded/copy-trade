@@ -33,14 +33,18 @@ pub(crate) async fn raise_all(
         .execute(&mut *conn)
         .await?;
         if saved.rows_affected() > 0 {
-            raised.push(Raised { light: problem.light, title: problem.title.clone() });
+            let title = match problem.mode {
+                Some(mode) => format!("{}: {}", mode.words(), problem.title),
+                None => problem.title.clone(),
+            };
+            raised.push(Raised { light: problem.light, title });
         }
     }
     Ok(raised)
 }
 
 /// Whether any of them was open.
-pub(super) async fn solve(conn: impl PgExecutor<'_>, keys: &[String], now: Timestamp) -> Result<bool, sqlx::Error> {
+pub(crate) async fn solve(conn: impl PgExecutor<'_>, keys: &[String], now: Timestamp) -> Result<bool, sqlx::Error> {
     let solved = sqlx::query("UPDATE problem SET done_at = $2 WHERE key = ANY($1) AND done_at IS NULL")
         .bind(keys)
         .bind(jiff_sqlx::Timestamp::from(now))

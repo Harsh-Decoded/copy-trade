@@ -43,14 +43,14 @@ impl fmt::Debug for Secret {
     }
 }
 
-/// Whether orders are pretend or real. Only TEST exists until live orders are built (part 6), so no setting can turn
-/// them on by accident (standard 14.6).
+/// Whether orders are pretend or real. A person switches it in the app and it stands in the database; no setting of a file
+/// can turn LIVE on by accident (standard 14.6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
     #[default]
     Test,
-    /// Real orders. Nothing switches to it before part 6.
+    /// Real orders.
     Live,
 }
 

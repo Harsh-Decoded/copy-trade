@@ -7,7 +7,9 @@
 
 pub(crate) mod change;
 mod follow;
+mod live;
 mod new_day;
+mod on_their_way;
 mod orders;
 mod problems_of;
 mod read;
@@ -15,6 +17,7 @@ mod rules;
 mod start_check;
 mod state;
 pub(crate) mod store;
+mod switch;
 pub mod view;
 
 use std::sync::Arc;
@@ -25,10 +28,11 @@ use domain::mirroring::MirrorRules;
 use domain::rights::Permission;
 use domain::trading_days::TradingDays;
 use sqlx::{Postgres, Transaction};
-use tokio::sync::{Mutex, watch};
+use tokio::sync::{Mutex, Notify, watch};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
+pub use self::on_their_way::OnItsWay;
 pub use self::rules::{RulesDraft, RulesView};
 pub use self::start_check::{Check, StartCheck};
 pub(crate) use self::state::Place;
@@ -42,6 +46,7 @@ use crate::events::EngineEvent;
 use crate::market_data::MarketData;
 use crate::masters::Masters;
 use crate::platform::config::Mode;
+use crate::platform::logging;
 use crate::problem::Problem;
 use crate::problems::Problems;
 use crate::risk::Risk;
@@ -63,6 +68,8 @@ struct Shared {
     problems: Problems,
     risk: Risk,
     state: Mutex<State>,
+    /// Rings when there is something for the desk that sends LIVE orders.
+    wake_desk: Notify,
 }
 
 impl Shared {
@@ -73,11 +80,17 @@ impl Shared {
         state: &mut State,
         mut next: State,
     ) -> Result<(), sqlx::Error> {
-        let problems = std::mem::take(&mut next.problems);
-        let raised = crate::problems::store::raise_all(&mut tx, &problems, self.commands.clock.now()).await?;
+        let (problems, solved) = (std::mem::take(&mut next.problems), std::mem::take(&mut next.solved));
+        let now = self.commands.clock.now();
+        let is_solved = !solved.is_empty() && crate::problems::store::solve(&mut *tx, &solved, now).await?;
+        let raised = crate::problems::store::raise_all(&mut tx, &problems, now).await?;
         tx.commit().await?;
         *state = next;
+        logging::set_mode(state.run.mode);
         self.problems.tell(&raised);
+        if is_solved {
+            self.commands.bus.publish(EngineEvent::ProblemsChanged);
+        }
         Ok(())
     }
 
@@ -122,6 +135,7 @@ impl Mirroring {
             by: None,
             words: None,
             day: ist_day(now),
+            killed: None,
         });
         if was_running {
             // Rule 5: a person starts it again.
@@ -131,8 +145,9 @@ impl Mirroring {
         problems.use_alerts(rules.alerts);
         let positions = store::positions(&commands.pool, run.mode).await?;
         let mut state = State::new(run, rules, positions);
+        state.refusal_stops = store::refusal_stops(&commands.pool, state.run.mode).await?;
         let mut tx = commands.pool.begin().await?;
-        orders::take_back(&mut tx, &mut state, now).await?;
+        orders::take_back(&mut tx, &mut state, (now, commands.clock.running_for())).await?;
         store::save_run_state(&mut tx, &state.run, None).await?;
         if was_running {
             let action = Action::done(now, Who::System, ActionCode::MirroringStopped, ENDED, Uuid::new_v4());
@@ -147,12 +162,18 @@ impl Mirroring {
             problems,
             risk,
             state: Mutex::new(state.clone()),
+            wake_desk: Notify::new(),
         };
         shared.keep(tx, &mut *shared.state.lock().await, state).await?;
         Ok(Self { shared: Arc::new(shared) })
     }
 
-    pub(crate) fn spawn(&self, stop: &watch::Sender<bool>) -> JoinHandle<()> {
+    /// Follows the masters, and the desk that sends LIVE orders.
+    pub(crate) fn spawn(&self, stop: &watch::Sender<bool>) -> [JoinHandle<()>; 2] {
+        [self.follow_masters(stop), live::spawn(self.clone(), stop)]
+    }
+
+    fn follow_masters(&self, stop: &watch::Sender<bool>) -> JoinHandle<()> {
         let mut stop = stop.subscribe();
         let mirroring = self.clone();
         let new_trades = self.shared.masters.new_trades();
@@ -218,24 +239,27 @@ impl Mirroring {
     /// The app ends: a person starts mirroring again (rule 5).
     async fn closed(&self) {
         let commands = self.commands();
-        let state = self.shared.state.lock().await;
+        let mut state = self.shared.state.lock().await;
         let now = commands.clock.now();
         let action = Action::done(now, Who::System, ActionCode::MirroringStopped, CLOSED, Uuid::new_v4());
+        let words = Some(CLOSED.to_owned());
+        let stopped = RunState { run: Run::Stopped, since: now, by: None, words, ..state.run.clone() };
         let saved = async {
             let mut tx = commands.pool.begin().await?;
             for (place, position) in state.positions.iter().filter(|(_, position)| position.is_held()) {
                 store::save_position(&mut tx, state.run.mode, place, position, now).await?;
             }
             if state.run.run != Run::Stopped {
-                let words = Some(CLOSED.to_owned());
-                let run = RunState { run: Run::Stopped, since: now, by: None, words, ..state.run.clone() };
-                store::save_run_state(&mut tx, &run, None).await?;
+                store::save_run_state(&mut tx, &stopped, None).await?;
                 actions::save(&mut tx, &action).await?;
             }
             tx.commit().await
         };
         if let Err(e) = saved.await {
             commands.not_saved(&action, &e);
+        }
+        if state.run.run != Run::Stopped {
+            state.run = stopped;
         }
     }
 
@@ -271,9 +295,14 @@ impl Mirroring {
     }
 
     /// Starts after the same check. Nothing older than this moment is mirrored (rule 3).
-    pub async fn start(&self, session: SessionId) -> Result<(), Problem> {
+    /// `seen` is the mode that the person saw: nobody starts LIVE from a page that still says TEST.
+    pub async fn start(&self, session: SessionId, seen: Mode) -> Result<(), Problem> {
         let person = self.commands().gate(session, Permission::DailyWork, ActionCode::MirroringStarted).await?;
         let mode = self.door().await.mode;
+        if mode != seen {
+            let words = format!("The app is in {} now. Look again, then start.", mode.words());
+            return Err(Problem::new(409, "mirroring.other_mode", words, Uuid::new_v4()));
+        }
         let check = start_check::look(&self.shared, mode).await;
         if !check.can_start {
             let red: Vec<&str> = check.red().map(|one| one.title).collect();
@@ -331,6 +360,10 @@ impl Mirroring {
             };
             return Err(Problem::new(409, "mirroring.changed_meanwhile", words, Uuid::new_v4()));
         }
+        if let Some(killed) = state.run.killed.as_ref().filter(|_| to == Run::Running) {
+            let words = format!("The kill switch is on: {}. Release it first.", killed.words);
+            return Err(Problem::new(409, "mirroring.killed", words, Uuid::new_v4()));
+        }
         let now = commands.clock.now();
         let run = RunState { run: to, since: now, by: Some(person.name.clone()), words: None, ..state.run.clone() };
         let action = Action::done(now, person.into(), code, details, Uuid::new_v4());
@@ -343,6 +376,7 @@ impl Mirroring {
         saved.await.map_err(|e| commands.database_problem(&e))?;
         state.run = run;
         drop(state);
+        self.shared.wake_desk.notify_one();
         tracing::info!(event = action.code.as_str(), trace_id = %action.trace_id.simple(), "Mirroring was switched");
         self.shared.changed();
         commands.bus.publish(EngineEvent::ActionsChanged);

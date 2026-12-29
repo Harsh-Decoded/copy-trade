@@ -1,5 +1,5 @@
 XTS: WHAT THE APP RELIES ON
-Updated: 2026-12-29 (parts 4 and 8). Code: crates/engine/src/brokers/xts. Pretend server: tests/fake-xts (just fake-xts).
+Updated: 2026-12-29 (parts 4, 6 and 8). Code: crates/engine/src/brokers/xts. Pretend server: tests/fake-xts (just fake-xts).
 
 SOURCES
 Symphony's XTS documents (Interactive API v2.0, Market Data API v2.0) and what one broker's servers really answered to the
@@ -27,7 +27,18 @@ GET /portfolio/positions?dayOrNet=NetWise (&clientID=): net positions in units: 
   value as text and the contract's number as ExchangeInstrumentId (seen). Read: AccountID, ExchangeSegment, the number,
   ProductType, Quantity (else OpenBuyQuantity - OpenSellQuantity), the average price of the side held, MTM. One a second.
 Both: a row that cannot be read is given with its reason, never left out in silence; rows of other segments are counted.
-Orders and the order book: parts 5 and 6.
+Orders (part 6; none of it was tried at a real broker by this app):
+POST /orders {exchangeSegment, exchangeInstrumentID, productType NRML, MIS or CNC, orderType LIMIT, orderSide BUY or SELL,
+  timeInForce DAY, disclosedQuantity 0, orderQuantity in LOTS, limitPrice, stopPrice 0, orderUniqueIdentifier (the app's tag, at
+  most 20 letters and digits), clientID for a dealer's key} -> AppOrderID. The answer says only that it was taken.
+PUT /orders with modified* fields and the order's number changes the price (UNVERIFIED). DELETE /orders?appOrderID=
+  &orderUniqueIdentifier= (&clientID=) cancels.
+GET /orders (?clientID=): today's orders in units (seen), one read a second. Words for the state are compared without capitals
+  or spaces; a word the app does not know counts as open.
+At most 10 order calls a second for each log in, all three kinds together.
+Dealer's key: some servers have own paths for it, /orders/dealerorderbook, /orders/dealertradebook, /portfolio/dealerpositions.
+  The app asks the usual path first and the other one only when the server says that it does not offer it.
+An answer that cannot be read is told apart from no connection: only without a connection may an order go again.
 
 MARKET DATA API
 The JSON server, <server>/apimarketdata. The binary one (/apibinarymarketdata) sends prices only as binary packets (seen).

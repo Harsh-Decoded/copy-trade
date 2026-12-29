@@ -1,6 +1,7 @@
 // What the state of mirroring is called on the screens, and how a trade of a master is written.
 import type { Tone } from '@/components/app/badges'
-import type { MirroringView, Mode, Run, RunView, StepLine } from '@/lib/engine/mirroring'
+import type { MirroringView, RefusalStop, RunView, StepLine } from '@/lib/engine/mirroring'
+import type { Mode, Run } from '@/lib/engine/types'
 import { count, fmtWhen } from '@/lib/format'
 
 export const RUN: Record<Run, { words: string; tone: Tone }> = {
@@ -30,7 +31,9 @@ export function runSentence({ mode, run, since, by }: RunView, today: string): s
 }
 
 /** What a person must know besides the problems: a pause that lasts, or that the app was away. */
-export function runNote({ run: { run, since, by, words }, missed_in_pause: missed, positions }: MirroringView, today: string) {
+export function runNote({ run: { run, since, by, words, killed }, missed_in_pause: missed, positions }: MirroringView, today: string) {
+  // Every page tells of the kill switch.
+  if (killed) return null
   if (run === 'paused') {
     const who = by ? `${by} paused it at ${fmtWhen(since, today)}. ` : ''
     const since_then = missed === 0 ? 'No trade was missed since then.' : `${count(missed, 'trade')} of the masters ${missed === 1 ? 'was' : 'were'} not mirrored since then.`
@@ -46,6 +49,16 @@ export function runNote({ run: { run, since, by, words }, missed_in_pause: misse
   }
   return null
 }
+
+/** Who pressed the kill switch, or why the app did. */
+export function killWords({ since, by, words }: NonNullable<RunView['killed']>, today: string): string {
+  const who = by ? `${by} pressed it` : `The app pressed it by itself (${words})`
+  return `${who} at ${fmtWhen(since, today)}. Nothing is sent for anyone, exits included. A position is closed only by a person, on Positions.`
+}
+
+/** Who gets no new positions since a refused order. */
+export const stopTitle = ({ client_id: id }: RefusalStop, clients: MirroringView['clients']): string =>
+  `No new positions for ${id === null ? 'any client' : (clients.find((c) => c.id === id)?.name ?? 'a client')}`
 
 /** `bought 20`, for a sentence. */
 export const didWords = ({ side, units }: Pick<StepLine, 'side' | 'units'>): string =>

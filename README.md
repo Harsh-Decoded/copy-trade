@@ -3,9 +3,10 @@
 A Windows desktop app that mirrors the executed trades of one master account to many client accounts through the XTS
 broker API. The name people see is in `brand/brand.json` and nowhere else in the code (`brand/README.txt`).
 
-Status: parts 1 to 4 of 10 are built: the window, users with three rights, the record of every action, the mirroring rules,
-the master's trade files, XTS log ins, clients, prices and the daily contract list. The app cannot send an order yet. What
-comes next is in `.agent/memory/TASK_TRACKER.txt`. Project rules and memory: `.agent/README.txt`. Decisions: `docs/decisions/`.
+Status: parts 1 to 7 of 10 are built: the window, users with three rights, the record of every action, the mirroring rules,
+the master's trade files, XTS log ins, clients, prices, the daily contract list, mirroring in TEST and LIVE, and corrections
+with limits of the day. LIVE orders were tried only against the pretend XTS: a development build sends orders to this
+computer only. What comes next is in `.agent/memory/TASK_TRACKER.txt`. Project rules and memory: `.agent/README.txt`. Decisions: `docs/decisions/`.
 
 ## Install the app
 
@@ -43,7 +44,8 @@ On Windows also Microsoft's C++ Build Tools. The code also builds and runs on Li
     just setup      # UI packages, .env with a random development password, .dev/settings.toml
     just db-up      # development PostgreSQL on 127.0.0.1:54439
     just run        # the app; UI changes reload at once
-    just fake-xts   # a pretend XTS server; prints its address and keys to type into the app
+    just fake-xts   # a pretend XTS server; prints its address and keys to type into the app. Type "hold" to leave new
+                    # orders open, "fill" to fill them, "refuse <words>" to refuse the next one
     just test       # Rust and UI tests (needs just db-up)
     just e2e        # builds the real app and uses it from the first admin to the log out
     just check      # everything GitHub checks; run it before every commit

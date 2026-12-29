@@ -5,10 +5,12 @@ use domain::ist::ist_day;
 use domain::mirroring::Product;
 use jiff::civil::Date;
 
+use super::live::over;
 use super::state::Place;
 use super::{Shared, is_expired, store};
+use crate::platform::config::Mode;
 
-async fn master_holds(shared: &Shared, place: &Place, today: Date) -> i64 {
+pub(super) async fn master_holds(shared: &Shared, place: &Place, today: Date) -> i64 {
     match shared.masters.get(place.master_id) {
         Ok(master) => master.position(&place.contract, place.product, today).await,
         // Its clients have none any more.
@@ -27,7 +29,9 @@ pub(super) async fn begin_when_due(shared: &Shared) -> Result<bool, sqlx::Error>
     let mode = state.run.mode;
     let mut next = state.clone();
     let mut tx = shared.commands.pool.begin().await?;
-    for (place, position) in &state.positions {
+    let running_for = shared.commands.clock.running_for();
+    over::end_earlier_days(&mut tx, &mut next, &over::Moment { shared, now, running_for }).await?;
+    for (place, position) in &next.positions.clone() {
         if position.traded_as == Product::Mis || place.product == Product::Mis || is_expired(&place.contract, today) {
             store::delete_position(&mut tx, mode, place).await?;
             next.positions.remove(place);
@@ -47,6 +51,8 @@ pub(super) async fn begin_when_due(shared: &Shared) -> Result<bool, sqlx::Error>
     }
     next.run.day = today;
     store::save_day(&mut tx, today).await?;
+    // The other mode holds nothing, because the app leaves it only then: only its results of yesterday are there.
+    store::delete_positions(&mut tx, if mode == Mode::Live { Mode::Test } else { Mode::Live }).await?;
     shared.keep(tx, &mut state, next).await?;
     tracing::info!(event = "mirroring.new_day", day = %today, "A new day of mirroring");
     Ok(true)

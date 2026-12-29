@@ -24,7 +24,6 @@ use crate::health::{DatabaseHealth, Health};
 use crate::market_data::MarketData;
 use crate::masters::Masters;
 use crate::mirroring::Mirroring;
-use crate::platform::config::Mode;
 use crate::platform::db;
 use crate::platform::logfile::read::{self as log_read, LogPage, LogQuery};
 use crate::platform::one_copy::OneCopy;
@@ -44,7 +43,6 @@ pub struct About {
     pub version: String,
     pub commit: String,
     pub built_at: String,
-    pub mode: Mode,
     /// Such as "PostgreSQL 18.7 on 127.0.0.1:54440".
     pub database: String,
     pub data_folder: PathBuf,
@@ -121,7 +119,7 @@ impl Engine {
     pub(crate) fn assemble(parts: Parts) -> Self {
         let mut service_tasks = vec![parts.masters.spawn(&parts.stop), parts.accounts.spawn(&parts.stop)];
         service_tasks.extend(parts.market_data.spawn(&parts.stop));
-        service_tasks.push(parts.mirroring.spawn(&parts.stop));
+        service_tasks.extend(parts.mirroring.spawn(&parts.stop));
         service_tasks.extend(parts.corrections.spawn(&parts.stop));
         let watched = Watched {
             problems: parts.problems.clone(),

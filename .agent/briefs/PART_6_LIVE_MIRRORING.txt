@@ -20,22 +20,24 @@ TEST and LIVE
     order is on its way. To LIVE a person types LIVE. Each switch is recorded.
  2. Positions, orders and results of TEST and LIVE are kept apart and never added together. (C) A switch does not carry TEST
     positions over: in LIVE every client starts flat at its first Start and waits until the master is flat in a contract
-    (rule 3 of part 5).
- 3. After a restart the app keeps the mode and is stopped, as in part 5. In LIVE, Start asks once more and names LIVE.
+    (rule 3 of part 5). (C) LIVE can be left only when no client holds a position there; leaving TEST forgets the pretend ones.
+ 3. After a restart the app keeps the mode and is stopped, as in part 5. (C) In LIVE, Start asks a second time and names the
+    clients.
  4. (C) Start in LIVE needs more than in TEST: every client that is switched on has an open log in, live prices are there, it
     is a trading day, the kill switch is released. Red stops the start.
 Sending
  5. An order is written into the database before it is sent, with a tag of its own. Orders carry this tag, so they are never
     mirrored again.
- 6. Exits go before entries. (C) One client's orders in the same contract go one after the other; different clients do not wait
-    for each other.
+ 6. Exits go before entries. (C) In one contract of one client an exit waits for entries before it and an entry for
+    exits before it. Orders the same way, and different clients, do not wait for each other.
  7. At most 10 order calls a second for each log in: sending, changing and cancelling together.
  8. LOTS. The quantity is sent in lots (Smit, 2026-12-28 14:35 UTC), the broker's lists count units. Until a log in has one
     real order whose quantity in the order book is lots times lot size, only one order of one lot goes out through it at a
     time; the rest waits for it. (C) If the order book shows another quantity, or more was filled than ordered, the app presses
     the kill switch itself and says why. Another server address starts this proof again.
  9. An order that did not reach the broker is sent again every second: an entry for as long as an entry may wait (30 seconds), an
-    exit until it is done.
+    exit until it is done, with one problem after 30 seconds. (C) A Correct or Close by hand or at a limit is dropped after 20
+    seconds, with a problem: it was decided on positions as they were then.
 10. An order without a clear answer is looked for in the order book by its tag and never sent again. (C) When the order book was
     read three times in ten seconds without it, it counts as never arrived: an entry is a missed entry; an exit becomes the red
     problem "Left open" for a person, and is not sent again by itself.
@@ -49,14 +51,14 @@ Until it is filled
     what it really got.
 When something is refused
 14. After a refusal, by choice on Settings: go on (the start value), stop new positions of this client, or stop new positions of
-    all clients, until a person presses "Allow again". Exits always go on. (C) A refused exit is not sent again by itself: it
+    all clients, until a person presses "Allow again". (C) A refused entry is one problem for each client and contract. Exits always go on. (C) A refused exit is not sent again by itself: it
     is "Left open", red, with the reason, and is closed by Correct or Close (part 7) or at the broker.
 15. The reason in plain words with what to do, and beside it the broker's own words.
 Stopping
 16. Pause and Stop: nothing new goes out. (C) Entries that wait at the exchange are cancelled, because they could fill hours
     later; exits that wait there stay, without new prices. Orders not sent yet are given up. The same after the app was closed.
 17. A Close that a person confirmed goes out while paused, stopped and while the kill switch is on (Smit, 2026-12-28 18:29 UTC,
-    decision 0040; the button is part 7).
+    decision 0071; the button is part 7).
 18. Cancel one waiting order, or all, with a confirmation. What was cancelled by hand is not sent again: an entry is missed, an
     exit is left open.
 19. KILL SWITCH on every page, one confirmation: mirroring stops, nothing more goes out for anyone, exits included, and every
@@ -64,7 +66,7 @@ Stopping
     the right Everything releases it. It closes no position: that is a button of its own (part 7).
 After a restart
 20. Orders that were on their way are looked up by their tag. What filled meanwhile counts. What the master did meanwhile is
-    counted and not mirrored.
+    counted and not mirrored. (C) Orders that were written but not sent before are given up, a Close by hand included.
 Truth
 21. What an order did comes from the order book only. Its fills are counted from what is filled and the average price.
     (C) An order that the broker lists under a word the app does not know counts as open.

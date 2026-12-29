@@ -8,7 +8,7 @@ import { toMs } from '../format'
 import { playAlert } from '../sound'
 import { createStore, useStore } from '../store'
 import { engine } from './api'
-import type { AppState, DatabaseHealth, EngineEvent, Me } from './types'
+import type { AppState, DatabaseHealth, EngineEvent, Me, Mode } from './types'
 
 /** The engine tells about every change, so nothing is read again on focus and a failure is not retried blindly. */
 export const queries = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } })
@@ -132,6 +132,13 @@ export function useMe(): Me {
   const me = meOf(useStore(state))
   if (!me) throw new Error('nobody is logged in')
   return me
+}
+
+/** TEST or LIVE. Only while the engine runs. */
+export function useMode(): Mode {
+  const now = useStore(state)
+  if (now?.state !== 'ready') throw new Error('the engine does not run')
+  return now.mode
 }
 
 /** The database's state; null until the engine runs. */

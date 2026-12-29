@@ -1,6 +1,7 @@
 import { ChevronDownIcon, CircleCheckIcon, CircleMinusIcon, CircleXIcon, InfoIcon, KeyRoundIcon, LogOutIcon, SunIcon, TriangleAlertIcon } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { ModeBadge, StateBadge } from '@/components/app/badges'
+import { KillSwitch } from '@/components/run/KillSwitch'
 import { RunButtons } from '@/components/run/RunButtons'
 import { RUN } from '@/components/run/words'
 import {
@@ -17,7 +18,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { COLOURS } from '@/lib/colours'
 import { engine } from '@/lib/engine/api'
-import { useCanSave, useDatabase, useMe } from '@/lib/engine/live'
+import { useCanSave, useDatabase, useMe, useMode } from '@/lib/engine/live'
 import { runQuery } from '@/lib/engine/mirroring'
 import { accountsQuery, marketDataQuery, mastersQuery } from '@/lib/engine/queries'
 import type { Colours } from '@/lib/engine/types'
@@ -104,19 +105,21 @@ export function TopBar({ onOpen }: { onOpen: (dialog: OpenDialog) => void }) {
   const database = useDatabase()
   const up = database?.state === 'up'
   const master = useQuery(mastersQuery).data
+  const mode = useMode()
   const run = useQuery(runQuery).data?.run
   const xts = xtsLight(useQuery(accountsQuery).data, useQuery(marketDataQuery).data)
   return (
-    <header className="flex min-h-11 flex-wrap items-center gap-x-2.5 gap-y-1.5 pr-2.5 pl-1">
+    <header className={cn('flex min-h-11 flex-wrap items-center gap-x-2.5 gap-y-1.5 pr-2.5 pl-1', mode === 'live' && 'mr-2 mb-1.5 rounded-b-lg border border-t-0 border-destructive bg-destructive/14 pl-3')}>
       <span className="text-2xs text-muted-foreground">{master?.title ?? 'No master set yet'}</span>
       <div className="ml-auto flex flex-wrap items-center gap-x-2 gap-y-1">
         {run && <StateBadge tone={RUN[run].tone}>Mirroring is {RUN[run].words.toLowerCase()}</StateBadge>}
         <RunButtons run={run} size="small" only={['pause', 'resume']} />
+        <KillSwitch />
         <span className="h-5 w-px bg-border" />
         <Light name="Master" state={master?.light.light ?? 'none'} words={master?.light.words ?? 'not known'} />
         <Light name="XTS" state={xts.light} words={xts.words} />
         <Light name="Database" state={up ? 'ok' : 'bad'} words={up ? 'up' : 'stopped'} />
-        <ModeBadge />
+        <ModeBadge mode={mode} />
         <Bell />
         <span className="h-5 w-px bg-border" />
         <YourMenu onOpen={onOpen} />

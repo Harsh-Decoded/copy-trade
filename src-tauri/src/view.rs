@@ -5,6 +5,7 @@ use std::path::{MAIN_SEPARATOR, Path};
 
 use engine::access::EndReason;
 use engine::health::Health;
+use engine::mirroring::Run;
 use engine::platform::config::Mode;
 use engine::platform::startup::Check;
 use engine::users::Me;
@@ -39,6 +40,8 @@ pub struct ReadyView {
     pub me: Option<Me>,
     pub ended: Option<EndReason>,
     pub health: Health,
+    pub mode: Mode,
+    pub run: Run,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -46,7 +49,6 @@ pub struct AboutView {
     pub version: String,
     pub commit: String,
     pub built_at: String,
-    pub mode: Mode,
     pub database: String,
     pub data_folder: String,
     pub log_folder: String,
@@ -82,7 +84,6 @@ pub fn about_view(about: &About, home: Option<&Path>) -> AboutView {
         version: about.version.clone(),
         commit: about.commit.clone(),
         built_at: about.built_at.clone(),
-        mode: about.mode,
         database: about.database.clone(),
         data_folder: shown_path(&about.data_folder, home),
         log_folder: shown_path(&about.log_folder, home),

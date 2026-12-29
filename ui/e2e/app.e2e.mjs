@@ -174,7 +174,7 @@ function endWithChildren(pid) {
 
 /** Starts the pretend XTS and reads from its first lines where it is and which keys it takes. */
 async function startXts() {
-  xts = spawn(FAKE_XTS, ['--port', String(await freePort())], { stdio: ['ignore', 'pipe', 'inherit'] })
+  xts = spawn(FAKE_XTS, ['--port', String(await freePort())], { stdio: ['pipe', 'pipe', 'inherit'] })
   let said = ''
   xts.stdout.on('data', (text) => (said += text))
   await waitFor('the pretend XTS', () => said.includes('Press Ctrl+C'))
@@ -570,6 +570,79 @@ test('the rules of the orders are changed on Settings', async () => {
   await picture('Settings')
 })
 
+/** What the pretend broker does with the orders from now on: hold, fill, or refuse with words. */
+const brokerDoes = (what) => xts.stdin.write(`${what}\n`)
+
+test('LIVE: real orders to the pretend broker, a cancelled one, and the kill switch', async (t) => {
+  if (!listedContract) return t.skip('nothing can be mirrored without a contract list of today')
+  await openPage('Settings')
+  await press('Switch to LIVE')
+  await see('Switch the app to LIVE?')
+  await picture('To-LIVE')
+  await fill('Type LIVE to go on', 'LIVE')
+  await press('Switch to LIVE now')
+  await see('Real orders go to the broker.')
+  await picture('Settings-LIVE')
+
+  await openPage('Dashboard')
+  await press('Start')
+  await see('Start mirroring in LIVE?')
+  await picture('Start-LIVE')
+  await press('Go on')
+  assert.match(await see('Send real orders?'), /For this client\s+Meera Iyer/)
+  await picture('Start-LIVE-names')
+  await press('Start in LIVE')
+  await see('LIVE: orders go to the broker. Running since')
+
+  // The master holds 65 from before, so the client joins once it was flat.
+  const newest = async () => (await rows('Latest master trades'))[0]?.slice(1).join(' ')
+  masterTrades(10, 'sell', 65)
+  await waitFor('the exit of the master', async () => /^SELL\s+65 .* No orders$/.test(await newest()))
+  masterTrades(11, 'buy', 65)
+  await waitFor('the filled real order', async () => /^BUY\s+65 .* 1 filled$/.test(await newest()))
+  await picture('Dashboard-LIVE')
+
+  // An exit that the exchange does not fill waits until a person cancels it.
+  brokerDoes('hold')
+  await openPage('Orders')
+  masterTrades(12, 'sell', 65)
+  const waiting = await waitFor('the order on its way', async () => (await rows('Orders on their way'))[0])
+  assert.match(waiting.slice(1, 3).join(' '), /^Meera Iyer\s+Mirrors the master SELL\s+65 NIFTY .*\s+Exit, NSE F&O, /)
+  await waitFor('its number at the broker', async () => /In the market\s.*at the broker/s.test((await rows('Orders on their way'))[0]?.[4]))
+  await picture('Orders-LIVE')
+  await browser.click("//button[starts-with(@aria-label, 'Cancel Meera Iyer: sell 65')]")
+  await see('Cancel this order?')
+  await picture('Cancel')
+  await press('Cancel the order')
+  await waitFor('no order on its way', async () => (await rows('Orders on their way')).length === 0)
+  await waitFor('the exit left open', async () => (await rows('What each client received'))[0]?.[2]?.includes('Left open'))
+
+  await press('Kill switch')
+  await see('Press the kill switch?')
+  await picture('Kill-switch')
+  await press('Stop everything now')
+  await see('The kill switch is on')
+  await see('Mirroring is stopped')
+
+  // A Close that a person confirms goes out all the same.
+  brokerDoes('fill')
+  await openPage('Positions')
+  await waitFor('Close', () => browser.click(`//button[starts-with(@aria-label, 'Close ${listedContract.name}') and contains(@aria-label, 'of Meera Iyer')]`).then(() => true))
+  await see('The positions were read again at')
+  await picture('Close-LIVE')
+  await press('Send real order')
+  await waitFor('nothing held', async () => (await rows('Compared with the master')).find(([name]) => name.startsWith(listedContract.name))?.slice(1, 3).join(' | ').endsWith('| 0'))
+  await picture('Positions-LIVE')
+
+  await press('Release')
+  await press('Release it')
+  await waitFor('the released kill switch', async () => !(await pageText()).includes('The kill switch is on'))
+  await openPage('Settings')
+  await press('Switch to TEST')
+  await press('Switch to TEST now')
+  await see('Orders are pretend. Nothing goes to the broker.')
+})
+
 test('five wrong passwords lock the user, and an admin unlocks', async () => {
   await logOut()
   await logIn(USER.id, 'not the password')
@@ -642,6 +715,7 @@ test('every action is in the records, and no password is anywhere', async () => 
     `${ADMIN.id}: Changed the Market Data log in: Done`,
     ...(listedContract ? ['Started mirroring', 'Paused mirroring', 'Resumed mirroring', 'Stopped mirroring'].map((what) => `${ADMIN.id}: ${what}: Done`) : []),
     ...(listedContract ? ['Corrected a position of a client', 'Closed a position of a client'].map((what) => `${ADMIN.id}: ${what}: Done`) : []),
+    ...(listedContract ? ['Switched between TEST and LIVE', 'Cancelled an order', 'Pressed the kill switch', 'Released the kill switch'].map((what) => `${ADMIN.id}: ${what}: Done`) : []),
     `${ADMIN.id}: Changed the limits of a client: Done`,
     `${ADMIN.id}: Changed the rules of mirroring: Done`,
     `${USER.id}: Log in refused: Refused`,

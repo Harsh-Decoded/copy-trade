@@ -37,6 +37,7 @@ One line per decision; the full records are in docs/decisions/. Records are neve
 0032 | 2026-12-28 | Screens and open choices go ahead without an approval | accepted
 0035 | 2026-12-28 | Several masters, each with its own clients; one master at a time for a client | accepted
 0036 | 2026-12-28 | TEST mirroring: how a pretend order fills, what is told, one new library | accepted
+0040 | 2026-12-29 | LIVE orders: the order book is the only truth, nothing is sent twice, first one lot | accepted
 0070 | 2026-12-28 | A limit stops a client in memory first, its record may follow | accepted
 0071 | 2026-12-28 | A Close that a person confirmed goes out while paused and with the kill switch on | accepted
 0072 | 2026-12-28 | The master is compared with the broker in F&O only, NRML and MIS together | accepted

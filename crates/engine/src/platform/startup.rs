@@ -11,7 +11,7 @@ use tokio::sync::{Notify, watch};
 use tracing::Instrument;
 use uuid::Uuid;
 
-use super::config::{self, DatabaseServer, LogLevel, Mode, Secret, Settings};
+use super::config::{self, DatabaseServer, LogLevel, Secret, Settings};
 use super::db::{self, HealthMonitor};
 use super::disk;
 use super::keystore::{self, KeyStore};
@@ -157,7 +157,6 @@ pub async fn start(options: &EngineOptions) -> Result<Engine, StartupReport> {
         service: "app",
         version: format!("{}+{}", options.version.version, options.version.commit),
         environment: options.version.environment,
-        mode: Mode::Test.as_str(),
     };
     // The lock comes before everything else, so a second copy touches nothing (rule 11).
     let one_copy = OneCopy::take(&paths.lock_file);
@@ -179,7 +178,7 @@ pub async fn start(options: &EngineOptions) -> Result<Engine, StartupReport> {
     span.in_scope(|| match &result {
         Ok(_) => {
             let took_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-            tracing::info!(event = "app.start", mode = Mode::Test.as_str(), took_ms, "Started");
+            tracing::info!(event = "app.start", took_ms, "Started");
         }
         Err(()) => {
             tracing::error!(event = "app.start_failed", support_number = %report.support_number, problems = %report.failures(), "Start-up stopped: a check failed");
@@ -327,8 +326,6 @@ async fn open(
     let users = Users::new(pool.clone(), Arc::clone(&clock), bus.clone(), access.clone(), Arc::clone(&wake_health));
 
     let now = clock.now();
-    let details = format!("Version {}, mode {}", options.version.version, Mode::Test.words());
-    let first_action = Action::done(now, Who::System, ActionCode::Started, details, trace_id);
     let usable = async {
         users.first_admin_needed().await.map_err(|problem| problem.detail)?;
         let tls = tls::client_config().map_err(|e| format!("Windows gives no certificates: {e}"))?;
@@ -350,6 +347,9 @@ async fn open(
             Ok::<_, sqlx::Error>((masters, accounts, market_data, mirroring, problems, risk))
         };
         let services = services.await.map_err(|e| db::describe(&e))?;
+        let mode = services.3.door().await.mode;
+        let details = format!("Version {}, mode {}", options.version.version, mode.words());
+        let first_action = Action::done(now, Who::System, ActionCode::Started, details, trace_id);
         let mut conn = pool.acquire().await.map_err(|e| db::describe(&e))?;
         actions::save(&mut conn, &first_action).await.map_err(|e| db::describe(&e))?;
         Ok::<_, String>(services)
@@ -392,7 +392,6 @@ async fn open(
         version: options.version.version.clone(),
         commit: options.version.commit.clone(),
         built_at: options.version.built_at.clone(),
-        mode: Mode::Test,
         database: server.describe(),
         data_folder: paths.data_dir.clone(),
         // Tests in one process share the first log folder.

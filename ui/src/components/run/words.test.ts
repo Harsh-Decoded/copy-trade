@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest'
 import type { MirroringView, RunView } from '@/lib/engine/mirroring'
-import { didWords, runNote, runSentence, seconds } from './words'
+import { didWords, killWords, runNote, runSentence, seconds, stopTitle } from './words'
 
 const TODAY = '2026-12-28'
-const run = (part: Partial<RunView>): RunView => ({ mode: 'test', run: 'running', since: '2026-12-28T05:00:55Z', by: 'Asha Mehta', words: null, latest: null, ...part })
+const run = (part: Partial<RunView>): RunView => ({ mode: 'test', run: 'running', since: '2026-12-28T05:00:55Z', by: 'Asha Mehta', words: null, killed: null, stops: [], on_their_way: 0, latest: null, ...part })
 const view = (part: Partial<RunView>, more: Partial<MirroringView> = {}): MirroringView => ({
   run: run(part),
   clients_on: 0,
@@ -46,4 +46,18 @@ it('writes seconds and what a master did', () => {
   expect([80, 1_140, 61_000, 4_000_000].map(seconds)).toEqual(['0.1 s', '1.1 s', '61.0 s', '4000 s'])
   expect(didWords({ side: 'buy', units: 1500 })).toBe('bought 1,500')
   expect(didWords({ side: 'both', units: 20 })).toBe('bought and sold 20')
+})
+
+it('tells who pressed the kill switch, and does not tell twice why mirroring is stopped', () => {
+  const killed = { since: '2026-12-28T05:00:55Z', by: 'Asha Mehta', words: 'Pressed by Asha Mehta' }
+  expect(killWords(killed, TODAY)).toBe('Asha Mehta pressed it at 10:30:55 IST. Nothing is sent for anyone, exits included. A position is closed only by a person, on Positions.')
+  expect(killWords({ ...killed, by: null, words: 'more was filled than ordered' }, TODAY)).toContain('The app pressed it by itself (more was filled than ordered)')
+  expect(runNote(view({ run: 'stopped', words: 'The kill switch was pressed', killed }), TODAY)).toBeNull()
+})
+
+it('names who gets no new positions since a refused order', () => {
+  const stop = { client_id: null, since: '2026-12-28T05:00:55Z', words: '' }
+  const clients = [{ id: 3, name: 'Asha Mehta' }] as MirroringView['clients']
+  expect(stopTitle(stop, clients)).toBe('No new positions for any client')
+  expect(stopTitle({ ...stop, client_id: 3 }, clients)).toBe('No new positions for Asha Mehta')
 })

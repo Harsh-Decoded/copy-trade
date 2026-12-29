@@ -1,6 +1,5 @@
 // While the app starts or stops, and when a check of the start failed.
 import { CircleCheckIcon, CircleMinusIcon, CircleXIcon, FolderIcon, RotateCwIcon } from 'lucide-react'
-import { ModeBadge } from '@/components/app/badges'
 import { BrandMark } from '@/components/app/brand'
 import { AppButton } from '@/components/app/button'
 import { Spinner } from '@/components/ui/spinner'
@@ -60,9 +59,6 @@ export function StartCheckPage({ report }: { report: StartupReport }) {
         <div className="flex items-center gap-2.5">
           <BrandMark />
           <strong className="text-sm font-medium">{brand.product}</strong>
-          <span className="ml-auto">
-            <ModeBadge />
-          </span>
         </div>
         <div>
           <h1 className="text-[1.1875rem] leading-[25px] font-semibold">{brand.product} could not start</h1>

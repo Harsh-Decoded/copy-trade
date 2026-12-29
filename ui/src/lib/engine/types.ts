@@ -30,6 +30,9 @@ export type Me = {
   may: Permission[]
 }
 
+export type Mode = 'test' | 'live'
+export type Run = 'stopped' | 'running' | 'paused'
+
 export type EndReason = 'idle' | 'by_admin' | 'password_changed'
 
 export type CheckName = 'one_copy' | 'settings' | 'log_folder' | 'database' | 'users'
@@ -43,6 +46,8 @@ export type Ready = {
   me: Me | null
   ended: EndReason | null
   health: Health
+  mode: Mode
+  run: Run
 }
 
 export type AppState = { revision: number; version: Version } & (
@@ -69,7 +74,6 @@ export type About = {
   version: string
   commit: string
   built_at: string
-  mode: 'test'
   database: string
   data_folder: string
   log_folder: string

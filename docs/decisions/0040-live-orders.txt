@@ -1,0 +1,33 @@
+DECISION 0040: LIVE orders: what the app does where the plan leaves it open
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: Claude, on Smit's standing word of 2026-12-28 18:26 UTC (decision 0032). Each point can still be changed.
+
+DECISION:
+1. The broker's order book, read once a second, is the only word on what an order did. An answer to a call never counts as a
+   fill, and a call without a clear answer is never made a second time: the order is looked for by its tag.
+2. Orders that open and orders that close wait for each other in one contract of one client. Two orders the same way do not wait.
+3. Until a log in has one real order whose quantity in the book is lots times lot size, one order of one lot goes out at a
+   time. More filled than ordered, or another quantity in the book, presses the kill switch.
+4. LIVE cannot be left while a client holds a position there: nobody would mirror its exit. Leaving TEST forgets the pretend
+   positions.
+5. After the app was closed, orders that were written but not sent are not sent, a Close by hand included. Orders that were at
+   the broker are looked up.
+6. A Correct or Close by hand, or at a limit, that did not reach the broker within 20 seconds is dropped with a problem. It was
+   decided on positions as they were then; a person looks again and presses again.
+7. Calls of one log in go in the order: cancel, exits with their price changes, entries; the older first, at most 10 a second.
+8. Start in LIVE asks twice: first the checks, then "Send real orders?" with the names of the clients.
+9. Which mode a log line belongs to is worked out when the line is written, not when the app starts.
+
+OPTIONS CONSIDERED:
+- The broker's stream of messages instead of the order book: faster by up to a second, but a lost message would need the book
+  all the same.
+- Carrying positions from TEST to LIVE: they do not exist at the broker.
+- Sending an order again after no answer: it could be in the market twice.
+
+CONSEQUENCES:
+With one log in of a dealer for many clients, the book of each client is seen only every N seconds, so prices follow more
+slowly (K-30). The 1.7 to 3.3 seconds of a normal fill are the time until the app knows of it, not the time of the fill.
+
+REVISIT WHEN:
+The first real order was made (Q-6, K-31), or clients miss trades because their book is seen too seldom.

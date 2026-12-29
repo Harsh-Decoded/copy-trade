@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::read::{self, OrderRow, ResultRow, StepRow, Steps, TradeRow};
-use super::state::{Position, Run, State, WaitsWhy};
+use super::state::{Killed, Position, RefusalStop, Run, State, WaitsWhy};
 use super::{Mirroring, Shared};
 use crate::access::SessionId;
 use crate::accounts::MirrorClient;
@@ -40,7 +40,22 @@ pub struct RunView {
     pub by: Option<String>,
     /// Why the app stopped it.
     pub words: Option<String>,
+    /// While the kill switch is on.
+    pub killed: Option<Killed>,
+    /// Who gets no new positions since an order was refused.
+    pub stops: Vec<StopView>,
+    /// Orders that are not over, and entries that wait for room.
+    pub on_their_way: usize,
     pub latest: Option<Latest>,
+}
+
+/// No new positions after a refused order, until a person presses Allow again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StopView {
+    /// None for every client.
+    pub client_id: Option<i64>,
+    pub since: Timestamp,
+    pub words: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -231,7 +246,7 @@ fn milliseconds(from: Timestamp, to: Timestamp) -> i64 {
     to.as_millisecond().saturating_sub(from.as_millisecond()).max(0)
 }
 
-fn order_mark(state: &str) -> Mark {
+pub(super) fn order_mark(state: &str) -> Mark {
     match state {
         "filled" => Mark::new(Light::Ok, "Filled"),
         "waiting" | "sent" => Mark::new(Light::None, "On its way"),
@@ -260,7 +275,8 @@ fn result_line(row: &ResultRow, orders: &[OrderRow], read_at: Timestamp) -> Resu
     } else if filled != 0 {
         (order_mark("filled"), Outcome::Filled)
     } else if !orders.is_empty() {
-        (order_mark("cancelled"), Outcome::Failed)
+        // The master closed it before the client had it, so nothing is missing.
+        (Mark::new(Light::None, "Not needed"), Outcome::NoOrder)
     } else {
         (Mark::new(Light::None, "No order"), Outcome::NoOrder)
     };
@@ -395,7 +411,19 @@ fn money(positions: &[&Position]) -> (Decimal, Decimal, bool) {
 
 fn run_view(state: &State, latest: Option<Latest>) -> RunView {
     let run = &state.run;
-    RunView { mode: run.mode, run: run.run, since: run.since, by: run.by.clone(), words: run.words.clone(), latest }
+    let stop =
+        |stop: &RefusalStop| StopView { client_id: stop.client_id, since: stop.since, words: stop.words.clone() };
+    RunView {
+        mode: run.mode,
+        run: run.run,
+        since: run.since,
+        by: run.by.clone(),
+        words: run.words.clone(),
+        killed: run.killed.clone(),
+        stops: state.refusal_stops.iter().map(stop).collect(),
+        on_their_way: state.on_their_way.len() + state.held_back.len(),
+        latest,
+    }
 }
 
 impl Shared {

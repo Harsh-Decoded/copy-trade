@@ -107,3 +107,15 @@ NEXT STEP: screens of part 6, then join parts 8 and 9.
 BLOCKERS / WAITING ON: Q-2, Q-3, Q-5; Q-6 to Q-9 before the first real order.
 DECISIONS MADE: 0070 to 0073.
 NOTES: more than three test files at once run out of database connections; the failures then say "no free connection".
+
+DATE: 2026-12-29   AGENT/PERSON: Claude   TASKS: P-6
+DONE: LIVE mirroring (crates/engine/src/mirroring/{live.rs,live/,switch.rs,on_their_way.rs}, accounts/ordering.rs, migration 0006) and
+  its pages: TEST or LIVE and what follows a refusal on Settings, the red header, the kill switch, orders on their way with Cancel,
+  Start that asks twice. Tests: every rule of the brief; two whole made-up LIVE days with lost answers, partial fills, late fills,
+  refusals and restarts give the positions that the pure rules give; the window test passes 17 of 17. Only against the pretend XTS.
+  Also: a limit of the day is now asked while the state is held, so no entry can slip out in the moment a limit is reached; a log
+  line says TEST or LIVE of its own moment; K-75 is done.
+IN PROGRESS: parts 8 and 9 are joined next.
+NEXT STEP: join part 8, then part 9, then a new Windows setup.
+BLOCKERS / WAITING ON: Q-2, Q-3, Q-5; Q-6 to Q-9 and Smit for the first real order.
+DECISIONS MADE: 0040.

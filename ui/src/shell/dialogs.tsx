@@ -8,11 +8,12 @@ import { PasswordField } from '@/components/app/fields'
 import { isTwice, NewPasswordFields, NO_PASSWORD } from '@/components/app/new-password'
 import { Refusal } from '@/components/app/note'
 import { Loading } from '@/components/app/page'
+import { MODE } from '@/components/run/words'
 import { useSubmit } from '@/hooks/use-submit'
 import { brand } from '@/lib/brand'
 import { engine } from '@/lib/engine/api'
-import { useCanSave } from '@/lib/engine/live'
-import type { About } from '@/lib/engine/types'
+import { useCanSave, useMode } from '@/lib/engine/live'
+import type { About, Mode } from '@/lib/engine/types'
 import { toastFailure } from '@/lib/toast'
 
 export function OwnPasswordDialog({ onClose }: { onClose: () => void }) {
@@ -56,11 +57,11 @@ export function OwnPasswordDialog({ onClose }: { onClose: () => void }) {
   )
 }
 
-const rows = (about: About): [string, string][] => [
+const rows = (about: About, mode: Mode): [string, string][] => [
   ['Version', about.version],
   ['Code', about.commit],
   ['Made on', about.built_at],
-  ['Mode', about.mode.toUpperCase()],
+  ['Mode', MODE[mode]],
   ['Database', about.database],
   ['Data folder', about.data_folder],
   ['Log folder', about.log_folder],
@@ -68,6 +69,7 @@ const rows = (about: About): [string, string][] => [
 
 export function AboutDialog({ onClose }: { onClose: () => void }) {
   const about = useQuery({ queryKey: ['about'], queryFn: engine.about })
+  const mode = useMode()
   const openLogs = () => void engine.openLogFolder().catch((e: unknown) => toastFailure('The log folder did not open', e))
   return (
     <AppDialog
@@ -91,7 +93,7 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
       {about.isPending && <Loading />}
       {about.data && (
         <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-x-3 gap-y-1.5">
-          {rows(about.data).map(([name, value]) => (
+          {rows(about.data, mode).map(([name, value]) => (
             <div key={name} className="contents">
               <dt className="text-muted-foreground">{name}</dt>
               <dd className="font-mono text-[0.78125rem] wrap-anywhere">{value}</dd>

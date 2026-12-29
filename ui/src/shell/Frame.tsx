@@ -1,5 +1,6 @@
 // The window after the log in: the pages at the left, the header and the bar at the bottom around the open page.
 import { useState, type ReactNode } from 'react'
+import { KilledBanner } from '@/components/run/KillSwitch'
 import { AboutDialog, OwnPasswordDialog } from './dialogs'
 import { Sidebar } from './Sidebar'
 import { StatusBar } from './StatusBar'
@@ -15,6 +16,7 @@ export function Frame({ children }: { children: ReactNode }) {
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar onOpen={setDialog} />
+        <KilledBanner />
         <main className="mr-2 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto rounded-xl bg-background px-[22px] py-[18px]">
           {children}
         </main>

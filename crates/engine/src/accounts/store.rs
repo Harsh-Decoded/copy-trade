@@ -39,7 +39,8 @@ pub(crate) fn read_out(row: &PgRow) -> Result<Option<Out>, sqlx::Error> {
 pub(super) async fn log_ins(conn: impl PgExecutor<'_>) -> Result<Vec<SavedLogIn>, sqlx::Error> {
     let rows = sqlx::query(
         "SELECT log_in_id, name, server, api_version, user_id, kind::text AS kind, client_codes, segments, \
-                stays_out::text AS stays_out, out_since, out_words, version FROM xts_log_in ORDER BY log_in_id",
+                stays_out::text AS stays_out, out_since, out_words, counts_lots_since, version \
+         FROM xts_log_in ORDER BY log_in_id",
     )
     .fetch_all(conn)
     .await?;
@@ -57,6 +58,9 @@ pub(super) async fn log_ins(conn: impl PgExecutor<'_>) -> Result<Vec<SavedLogIn>
                 client_codes: row.try_get("client_codes")?,
                 segments: row.try_get("segments")?,
                 out: read_out(row)?,
+                counts_lots_since: row
+                    .try_get::<Option<jiff_sqlx::Timestamp>, _>("counts_lots_since")?
+                    .map(jiff_sqlx::Timestamp::to_jiff),
                 version: row.try_get("version")?,
             })
         })
@@ -98,7 +102,7 @@ pub(super) async fn change_log_in(
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE xts_log_in SET name = $2, server = $3, api_version = $4, version = $5, updated_at = $6, \
-                               updated_by = $7 WHERE log_in_id = $1",
+                               updated_by = $7, counts_lots_since = $8 WHERE log_in_id = $1",
     )
     .bind(log_in.id)
     .bind(&log_in.name)
@@ -107,9 +111,23 @@ pub(super) async fn change_log_in(
     .bind(log_in.version)
     .bind(jiff_sqlx::Timestamp::from(at))
     .bind(by.as_str())
+    .bind(log_in.counts_lots_since.map(jiff_sqlx::Timestamp::from))
     .execute(&mut *conn)
     .await?;
     save_answer(conn, log_in).await
+}
+
+pub(super) async fn save_counts_lots(
+    conn: impl PgExecutor<'_>,
+    log_in_id: i64,
+    since: Timestamp,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE xts_log_in SET counts_lots_since = $2 WHERE log_in_id = $1")
+        .bind(log_in_id)
+        .bind(jiff_sqlx::Timestamp::from(since))
+        .execute(conn)
+        .await?;
+    Ok(())
 }
 
 /// Saves what the broker answered, and whether the app stays out.

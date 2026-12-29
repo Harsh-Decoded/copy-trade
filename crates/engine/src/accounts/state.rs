@@ -32,6 +32,8 @@ pub(super) struct SavedLogIn {
     /// As XTS names them, such as NSEFO.
     pub segments: Vec<String>,
     pub out: Option<Out>,
+    /// Since when an order of this app showed that the server makes lots of its quantity; None on a new server.
+    pub counts_lots_since: Option<Timestamp>,
     pub version: i64,
 }
 

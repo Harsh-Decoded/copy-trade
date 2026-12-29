@@ -4,6 +4,7 @@
 // Each test file is its own crate and uses part of these helpers, so the rest is unused there.
 #![allow(dead_code)]
 
+pub mod day;
 pub mod floor;
 
 use std::collections::BTreeMap;

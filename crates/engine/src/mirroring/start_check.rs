@@ -7,6 +7,7 @@ use jiff::civil::Date;
 use serde::Serialize;
 
 use super::Shared;
+use super::state::Killed;
 use crate::accounts::MirrorClient;
 use crate::accounts::view::AccountsView;
 use crate::market_data::FeedFacts;
@@ -40,6 +41,8 @@ pub struct StartCheck {
     pub mode: Mode,
     pub can_start: bool,
     pub checks: Vec<Check>,
+    /// Who gets orders after the start.
+    pub clients: Vec<String>,
     /// Positions that the masters hold already. No client gets them now (rule 3).
     pub held_by_masters: usize,
 }
@@ -61,6 +64,21 @@ struct Facts {
     clients: Vec<MirrorClient>,
     accounts: AccountsView,
     feed: FeedFacts,
+    mode: Mode,
+    /// Clients that are on and whose log in is not open, with the reason.
+    without_log_in: Vec<String>,
+    killed: Option<Killed>,
+}
+
+impl Facts {
+    /// What only warns in TEST, where nothing goes to a broker.
+    fn bad_in_live(&self) -> Light {
+        if self.mode == Mode::Live { Light::Bad } else { Light::Warn }
+    }
+
+    fn trading(&self) -> impl Iterator<Item = &MirrorClient> {
+        self.clients.iter().filter(|client| client.settings.is_on && client.master_id.is_some())
+    }
 }
 
 pub(super) async fn look(shared: &Shared, mode: Mode) -> StartCheck {
@@ -79,7 +97,17 @@ pub(super) async fn look(shared: &Shared, mode: Mode) -> StartCheck {
     let find = |holding: &Holding| listed.as_ref().and_then(|list| list.find(&holding.contract));
     let not_listed = holdings.iter().filter(|one| find(one).is_none()).map(|one| one.contract.to_string()).collect();
     let live = holdings.iter().filter_map(find).filter(|one| shared.market_data.price(one).is_live).count();
+    let trading = clients.iter().filter(|client| client.settings.is_on && client.master_id.is_some());
+    let doors = shared.accounts.order_doors(&trading.map(|client| client.id).collect()).await;
+    let without = |client: &MirrorClient| {
+        let why = doors.get(&client.id)?.session.as_ref().err()?;
+        Some(format!("{}: {}", client.name, why.words))
+    };
+    let killed = shared.state.lock().await.run.killed.clone();
     let facts = Facts {
+        mode,
+        without_log_in: clients.iter().filter_map(without).collect(),
+        killed,
         now,
         today,
         masters,
@@ -91,7 +119,7 @@ pub(super) async fn look(shared: &Shared, mode: Mode) -> StartCheck {
         holdings,
     };
     let is_trading_day = shared.days.is_trading_day(today);
-    let checks = vec![
+    let mut checks = vec![
         clock(&facts),
         trading_day(shared, &facts),
         trade_files(&facts),
@@ -100,10 +128,15 @@ pub(super) async fn look(shared: &Shared, mode: Mode) -> StartCheck {
         prices(&facts),
         clients_of(&facts),
     ];
+    if mode == Mode::Live {
+        checks.push(log_ins(&facts));
+    }
+    checks.extend(facts.killed.as_ref().map(kill_switch));
     StartCheck {
         mode,
         can_start: checks.iter().all(|check| check.mark.light != Light::Bad),
         checks,
+        clients: facts.trading().map(|client| client.name.clone()).collect(),
         held_by_masters: facts.holdings.len(),
     }
 }
@@ -132,10 +165,10 @@ fn trading_day(shared: &Shared, facts: &Facts) -> Check {
         return check("day", title, Light::Warn, format!("{day}. The app has no holiday list of this year"));
     }
     if let Some(holiday) = shared.days.holiday(facts.today) {
-        return check("day", title, Light::Warn, format!("{day}, no trading: {holiday}"));
+        return check("day", title, facts.bad_in_live(), format!("{day}, no trading: {holiday}"));
     }
     if !shared.days.is_trading_day(facts.today) {
-        return check("day", title, Light::Warn, format!("{day}, no trading at the weekend"));
+        return check("day", title, facts.bad_in_live(), format!("{day}, no trading at the weekend"));
     }
     let words = if shared.days.is_market_open(facts.now) {
         "NSE and BSE are open"
@@ -222,7 +255,10 @@ fn prices(facts: &Facts) -> Check {
     let title = "Prices";
     if !facts.feed.is_connected {
         let words = "No live prices. The master's own price is used for the limit";
-        return check("prices", title, Light::Warn, words);
+        return match facts.mode {
+            Mode::Test => check("prices", title, Light::Warn, words),
+            Mode::Live => check("prices", title, Light::Bad, "No live prices, so no limit can be set"),
+        };
     }
     let (live, all) = (facts.live, facts.holdings.len());
     if live < all {
@@ -260,10 +296,30 @@ fn clients_of(facts: &Facts) -> Check {
             "clients",
             title,
             Light::Warn,
-            format!("Funds are low: {}. In TEST this changes nothing", low.join(", ")),
+            format!(
+                "Funds are low: {}. {}",
+                low.join(", "),
+                match facts.mode {
+                    Mode::Test => "In TEST this changes nothing",
+                    Mode::Live => "The broker can refuse their orders",
+                }
+            ),
         );
     }
     let names: Vec<&str> = on.iter().map(|client| client.name.as_str()).collect();
     let words = format!("{} of {} are on: {}", on.len(), facts.clients.len(), names.join(", "));
     check("clients", title, Light::Ok, words)
+}
+
+/// Only in LIVE: in TEST nothing goes through a log in.
+fn log_ins(facts: &Facts) -> Check {
+    let title = "XTS log ins";
+    if facts.without_log_in.is_empty() {
+        return check("log_ins", title, Light::Ok, "Open for every client that is on");
+    }
+    check("log_ins", title, Light::Bad, facts.without_log_in.join(" "))
+}
+
+fn kill_switch(killed: &Killed) -> Check {
+    check("kill_switch", "Kill switch", Light::Bad, format!("It is on: {}", killed.words))
 }

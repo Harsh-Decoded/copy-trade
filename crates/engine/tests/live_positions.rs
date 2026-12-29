@@ -6,6 +6,7 @@ mod support;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use engine::clock::Clock;
 use engine::corrections::Corrections;
 use engine::corrections::table::{Ask, Confirmed, What};
 use engine::corrections::view::{Outcome, PositionsView, StandingView};
@@ -190,6 +191,32 @@ async fn rule_18_what_cannot_go_in_time_is_dropped() {
     floor.end().await;
 }
 
+/// The look at the broker on which a press was decided holds for 20 seconds, also while the desk tries to send the order.
+#[tokio::test]
+async fn rule_18_a_close_that_the_broker_does_not_take_in_time_is_dropped_and_can_be_pressed_again() {
+    let mut floor = Floor::running(&[KIRAN]).await;
+    floor.trade(CALL, 65).await;
+    floor.give("TC0101", CALL, 65);
+    floor.go_live().await;
+    floor.until_all_read().await;
+    floor.until_priced().await;
+    let seen = floor.confirmed(&ask(What::Close)).await;
+    floor.xts.fail_next(Call::Place, Failure::TooSoon, 25);
+    assert_eq!(floor.press(What::Close, Mode::Live, seen).await, [(Outcome::Sent, None)]);
+    let pressed = floor.app.clock.now();
+    let view = floor.until_all_read().await;
+    let tried = floor.app.clock.now().duration_since(pressed).as_secs();
+    assert!((19..=25).contains(&tried), "tried for {tried} seconds");
+    assert_eq!(view.clients[0].rows[0].has, Some(65));
+    assert_eq!(floor.xts.orders(), []);
+
+    let seen = floor.confirmed(&ask(What::Close)).await;
+    assert_eq!(floor.press(What::Close, Mode::Live, seen).await, [(Outcome::Sent, None)]);
+    floor.until("the position is closed", |view| view.clients[0].rows[0].has == Some(0)).await;
+    assert_eq!(floor.xts.orders().iter().map(|order| order.filled).collect::<Vec<_>>(), [-65]);
+    floor.end().await;
+}
+
 #[tokio::test]
 async fn rule_3_a_client_that_cannot_be_read_gets_no_order_and_holds_up_no_other() {
     let mut floor = Floor::running(&[KIRAN, MEERA]).await;
@@ -340,7 +367,7 @@ async fn rule_28_what_the_client_closed_alone_is_no_position_that_a_limit_could_
     // Of the app's 65 nothing is there any more, and the client bought something else.
     floor.give("TC0101", OTHER, 650);
     floor.go_live().await;
-    floor.app.engine.mirroring().start(floor.asha).await.unwrap();
+    floor.app.engine.mirroring().start(floor.asha, Mode::Live).await.unwrap();
     floor.until_all_read().await;
     floor.price(OTHER, 8_035).await;
     let stopped = "Kiran Rao reached its loss limit ₹2,000 with −₹2,600";

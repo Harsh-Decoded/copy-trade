@@ -8,12 +8,16 @@ use std::time::Duration;
 
 /// How long an order may wait in the market before its price is changed (rule 11).
 pub const PRICE_STANDS: Duration = Duration::from_secs(1);
+/// An order that did not reach the broker is sent again after this long (rule 9).
+pub const TRIED_AGAIN: Duration = Duration::from_secs(1);
 /// Price changes of an entry before it is cancelled. An exit goes on.
 pub const PRICE_CHANGES: u32 = 5;
 /// An order without a clear answer that is still not in the order book after this long never arrived (rule 10).
 pub const LOOKED_FOR: Duration = Duration::from_secs(10);
 /// The order book must have been read at least this often in that time.
 pub const LOOKS: u32 = 3;
+/// An order that a person or a limit decided on what the broker said goes within this time or not at all.
+pub const LOOK_HOLDS: Duration = Duration::from_secs(20);
 
 /// Where an order is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +89,8 @@ pub struct Working {
     pub opens: bool,
     /// A Close that a person confirmed goes out also while nothing is mirrored (rule 17).
     pub is_by_hand: bool,
+    /// It was decided on a look at the broker, which gets old ([`LOOK_HOLDS`]).
+    pub is_on_a_look: bool,
     pub stage: Stage,
     pub written_at: Duration,
     /// When its price was last set at the broker, or a cancel last asked for.
@@ -93,6 +99,8 @@ pub struct Working {
     pub is_seen: bool,
     pub price_changes: u32,
     pub cancel: Option<CancelWhy>,
+    /// Whether the broker was asked for that cancel already. The first time does not wait.
+    pub is_cancel_sent: bool,
 }
 
 impl Working {
@@ -102,18 +110,68 @@ impl Working {
             filled: 0,
             opens,
             is_by_hand,
+            is_on_a_look: is_by_hand,
             stage: Stage::Waiting { not_before: now },
             written_at: now,
             changed_at: now,
             is_seen: false,
             price_changes: 0,
             cancel: None,
+            is_cancel_sent: false,
         }
     }
 
     /// What is not filled, with a sign.
     pub fn missing(&self) -> i64 {
         self.units - self.filled
+    }
+
+    /// It is called to the broker now. Until an answer comes nobody knows whether it arrived.
+    pub fn sent(&mut self, now: Duration) {
+        self.stage = Stage::Unclear { since: now, looks: 0 };
+        self.is_seen = false;
+    }
+
+    /// The broker has it.
+    pub fn arrived(&mut self, now: Duration) {
+        self.stage = Stage::InMarket;
+        self.changed_at = now;
+        self.is_seen = false;
+    }
+
+    /// The call did not reach the broker (rule 9).
+    pub fn not_sent(&mut self, now: Duration) {
+        self.stage = Stage::Waiting { not_before: now + TRIED_AGAIN };
+    }
+
+    /// Its price was asked for, or did not change. `counts` is false when the broker did not hear it.
+    pub fn priced(&mut self, now: Duration, counts: bool) {
+        self.changed_at = now;
+        self.is_seen = !counts;
+        self.price_changes += u32::from(counts);
+    }
+
+    /// From now on it shall leave the market. A person's word is never replaced by one of the app.
+    pub fn take_out(&mut self, why: CancelWhy) {
+        if self.cancel != Some(CancelWhy::ByHand) {
+            self.is_cancel_sent &= self.cancel == Some(why);
+            self.cancel = Some(why);
+        }
+    }
+
+    /// The broker was asked to cancel it.
+    pub fn cancel_sent(&mut self, now: Duration) {
+        self.is_cancel_sent = true;
+        self.changed_at = now;
+        self.is_seen = false;
+    }
+
+    /// The order book was read, the read having begun after the last call about this order.
+    pub fn looked_at(&mut self, is_there: bool) {
+        match &mut self.stage {
+            Stage::Unclear { looks, .. } if !is_there => *looks += 1,
+            _ => self.is_seen |= is_there,
+        }
     }
 
     pub fn next(&self, moment: &Moment) -> Next {
@@ -139,6 +197,10 @@ impl Working {
         if self.opens && moment.now.saturating_sub(self.written_at) >= moment.entry_waits {
             return Next::GiveUp(GiveUpWhy::TooLate);
         }
+        // But what was decided on old numbers could sell what the client has closed itself meanwhile.
+        if self.is_on_a_look && moment.now.saturating_sub(self.written_at) >= LOOK_HOLDS {
+            return Next::GiveUp(GiveUpWhy::TooLate);
+        }
         if moment.now >= not_before { Next::Send } else { Next::Nothing }
     }
 
@@ -146,7 +208,7 @@ impl Working {
         let is_time = moment.now.saturating_sub(self.changed_at) >= PRICE_STANDS && self.is_seen;
         if let Some(why) = self.cancel {
             // Asked again until the order book shows that it is over.
-            return if is_time { Next::Cancel(why) } else { Next::Nothing };
+            return if is_time || !self.is_cancel_sent { Next::Cancel(why) } else { Next::Nothing };
         }
         if !moment.is_running && !self.is_by_hand {
             // An exit that is already in the market does no harm there. An entry could fill hours later.
@@ -212,9 +274,8 @@ pub enum LotProof {
 }
 
 /// `shown` is the quantity of the order in the order book, in units.
-pub fn lot_proof(sent_lots: u64, lot: i64, shown: i64) -> LotProof {
-    let expected = i64::try_from(sent_lots).ok().and_then(|lots| lots.checked_mul(lot));
-    if expected == Some(shown) { LotProof::Lots } else { LotProof::Otherwise }
+pub fn lot_proof(sent_lots: i64, lot: i64, shown: i64) -> LotProof {
+    if sent_lots.checked_mul(lot) == Some(shown) { LotProof::Lots } else { LotProof::Otherwise }
 }
 
 #[cfg(test)]
@@ -256,12 +317,38 @@ mod tests {
     }
 
     #[test]
+    fn an_order_decided_on_a_look_at_the_broker_goes_in_time_or_not_at_all() {
+        let correct = Working { is_on_a_look: true, ..exit() };
+        assert_eq!(correct.next(&at(19)), Next::Send);
+        assert_eq!(correct.next(&at(20)), Next::GiveUp(GiveUpWhy::TooLate));
+        assert_eq!(in_market(correct, 20).next(&at(21)), Next::ChangePrice, "in the market it goes on");
+    }
+
+    #[test]
     fn rule_10_an_unclear_order_is_looked_for_and_never_sent_again() {
         let unclear = |looks| Working { stage: Stage::Unclear { since: secs(5), looks }, ..exit() };
         assert_eq!(unclear(9).next(&at(14)), Next::Nothing, "too soon");
         assert_eq!(unclear(2).next(&at(60)), Next::Nothing, "the order book was not read often enough");
         assert_eq!(unclear(3).next(&at(15)), Next::NeverArrived);
         assert_eq!(unclear(0).next(&stopped(6)), Next::Nothing, "also while nothing is mirrored");
+    }
+
+    #[test]
+    fn rule_10_what_an_answer_and_the_order_book_say_moves_an_order_on() {
+        let mut order = exit();
+        order.not_sent(secs(1));
+        assert_eq!((order.next(&at(1)), order.next(&at(2))), (Next::Nothing, Next::Send));
+        order.sent(secs(2));
+        order.looked_at(false);
+        assert_eq!(order.stage, Stage::Unclear { since: secs(2), looks: 1 });
+        order.arrived(secs(3));
+        assert_eq!(order.next(&at(9)), Next::Nothing, "not seen in the order book");
+        order.looked_at(true);
+        assert_eq!(order.next(&at(9)), Next::ChangePrice);
+        order.priced(secs(9), true);
+        assert_eq!((order.price_changes, order.is_seen), (1, false));
+        order.priced(secs(10), false);
+        assert_eq!((order.price_changes, order.next(&at(11))), (1, Next::ChangePrice), "the broker did not hear it");
     }
 
     #[test]
@@ -322,7 +409,11 @@ mod tests {
 
     #[test]
     fn rule_18_a_cancel_by_hand_is_asked_again_until_the_order_is_over() {
-        let asked = Working { cancel: Some(CancelWhy::ByHand), ..in_market(exit(), 10) };
+        let mut asked = in_market(exit(), 10);
+        asked.take_out(CancelWhy::ByHand);
+        assert_eq!(asked.next(&at(10)), Next::Cancel(CancelWhy::ByHand), "at once the first time");
+        asked.cancel_sent(secs(10));
+        asked.looked_at(true);
         assert_eq!(asked.next(&at(10)), Next::Nothing);
         assert_eq!(asked.next(&at(11)), Next::Cancel(CancelWhy::ByHand));
         assert_eq!(asked.end(true, true), End::NotDone(-130));

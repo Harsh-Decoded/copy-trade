@@ -15,7 +15,7 @@ use jiff::Timestamp;
 use rust_decimal::Decimal;
 use sqlx::PgConnection;
 
-use super::state::{HeldBack, Order, Place, Position, Run, State, Waits, WaitsWhy, Why};
+use super::state::{HeldBack, Place, Position, Run, State, Waits, WaitsWhy, Why};
 use super::store::{self, NewOrder, NewResult, NewStep};
 use super::{RECOUNTED, Shared, orders, problems_of};
 use crate::accounts::MirrorClient;
@@ -40,21 +40,25 @@ impl<'r> Round<'r> {
     pub async fn new(shared: &'r Shared) -> Self {
         let clock = &shared.commands.clock;
         let now = clock.now();
-        let clients = shared.accounts.mirrored().await;
-        let mode = shared.state.lock().await.run.mode;
-        let mut only_closing = HashMap::new();
-        for client in &clients {
-            if let Err(why) = shared.risk.may_open(mode, client.id).await {
-                only_closing.insert(client.id, why.to_string());
-            }
-        }
         Self {
             shared,
             now,
             running_for: clock.running_for(),
-            clients,
-            only_closing,
+            clients: shared.accounts.mirrored().await,
+            only_closing: HashMap::new(),
             listed: shared.market_data.contracts(ist_day(now)).await,
+        }
+    }
+
+    /// Asked while the state is held: a limit that is reached now either shows here, or finds what is written now and
+    /// takes it back.
+    pub async fn ask_who_only_closes(&mut self, state: &State) {
+        for client in &self.clients {
+            if let Some(stop) = state.refusal_stop(client.id) {
+                self.only_closing.insert(client.id, stop.words.clone());
+            } else if let Err(why) = self.shared.risk.may_open(state.run.mode, client.id).await {
+                self.only_closing.insert(client.id, why.to_string());
+            }
         }
     }
 
@@ -75,8 +79,9 @@ pub(super) async fn one_master(shared: &Shared, master: &Master) -> Result<bool,
         return Ok(false);
     }
     let master_id = master.saved().await.id;
-    let round = Round::new(shared).await;
+    let mut round = Round::new(shared).await;
     let mut state = shared.state.lock().await;
+    round.ask_who_only_closes(&state).await;
     let mut next = state.clone();
     let mut tx = shared.commands.pool.begin().await?;
     recounted(&mut tx, &mut next, master_id, &handover, &round).await?;
@@ -311,8 +316,10 @@ impl Follow<'_, '_> {
                     opens: size.opens,
                     limit: limit_price(last, size.side(), rules.limit_percent, contract),
                     fallback: change.price,
+                    goes_on: None,
+                    price_changes: 0,
                 };
-                orders::write(conn, self.state, &order, round.now).await?;
+                orders::write(conn, self.state, &order, (round.now, round.running_for)).await?;
                 position.rules = position.rules.count_order(size.units);
             }
         }
@@ -409,9 +416,4 @@ fn average_price(trades: &[NewTrade]) -> Decimal {
     let units: i64 = trades.iter().map(|trade| trade.trade.units).sum();
     let paid: Decimal = trades.iter().map(|trade| trade.trade.price * Decimal::from(trade.trade.units)).sum();
     paid.checked_div(Decimal::from(units)).unwrap_or_default().round_dp(4)
-}
-
-/// An order of the pretend desk, taken from the waiting ones.
-pub(super) fn waiting(order: &NewOrder, id: i64) -> Order {
-    Order { id, place: order.place.clone(), units: order.units, limit: order.limit, fallback: order.fallback }
 }

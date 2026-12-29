@@ -1,7 +1,7 @@
-// A state in words on its tone, and the TEST badge that every screen carries. LIVE joins in part 6.
+// A state in words on its tone, and the TEST or LIVE that every screen carries.
 import type { ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
-import type { Mark } from '@/lib/engine/types'
+import type { Mark, Mode } from '@/lib/engine/types'
 import { cn } from '@/lib/utils'
 
 export type Tone = 'ok' | 'warning' | 'bad' | 'neutral'
@@ -31,13 +31,16 @@ export function StateBadge({ tone, children }: { tone: Tone; children: ReactNode
   return <Badge className={cn('px-[7px] text-[0.6875rem]', TONE[tone])}>{children}</Badge>
 }
 
-export function ModeBadge() {
+const MODE = {
+  test: { words: 'TEST', about: 'TEST: orders are pretend, nothing goes to the broker', look: 'border-dashed border-input bg-muted' },
+  live: { words: 'LIVE', about: 'LIVE: real orders go to the broker', look: 'border-destructive bg-destructive text-background' },
+}
+
+export function ModeBadge({ mode }: { mode: Mode }) {
+  const { words, about, look } = MODE[mode]
   return (
-    <strong
-      title="TEST: no order goes to any client"
-      className="inline-flex h-[26px] items-center rounded-md border-[1.5px] border-dashed border-input bg-muted px-3 text-2xs font-semibold tracking-[0.06em]"
-    >
-      TEST
+    <strong title={about} className={cn('inline-flex h-[26px] items-center rounded-md border-[1.5px] px-3 text-2xs font-semibold tracking-[0.06em]', look)}>
+      {words}
     </strong>
   )
 }

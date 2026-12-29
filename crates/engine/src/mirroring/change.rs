@@ -3,12 +3,12 @@
 
 use domain::corrections::Move;
 use domain::ist::ist_day;
-use domain::mirroring::{ClientPosition, Ledger, MirrorRules, Product, limit_price};
+use domain::mirroring::{CancelWhy, ClientPosition, Ledger, MirrorRules, Product, limit_price};
 use domain::users::UserId;
 use jiff::Timestamp;
 use rust_decimal::Decimal;
 
-use super::state::{Place, Position, Run, Waits, WaitsWhy, Why};
+use super::state::{Order, Place, Position, Run, Waits, WaitsWhy, Why};
 use super::store::{self, NewOrder};
 use super::{Mirroring, orders};
 use crate::actions::{self, Action};
@@ -52,7 +52,7 @@ pub(crate) enum NotSent {
     /// The position moved, or an order is on its way. Look again.
     #[error("the position has changed meanwhile")]
     Changed,
-    /// Mirroring is paused or stopped. Only a Close by a person goes out then (decision 0040).
+    /// Mirroring is paused or stopped. Only a Close by a person goes out then (decision 0071).
     #[error("mirroring is paused or stopped")]
     NotRunning,
     #[error("the contract is not in today's list")]
@@ -109,20 +109,26 @@ impl Mirroring {
         positions.filter_map(|(_, position)| position.filled_at).max()
     }
 
-    /// Gives up the entries of a client that wait. Orders at the broker follow in part 6.
+    /// Gives up the entries of a client that wait, and takes those at the broker out of the market.
     pub(crate) async fn cancel_entries(&self, client: i64, client_name: &str, words: &str) -> Result<(), sqlx::Error> {
         let mut state = self.shared.state.lock().await;
         let places: Vec<Place> = state.held_back.keys().filter(|place| place.client_id == client).cloned().collect();
-        if places.is_empty() {
+        let is_open = |order: &Order| order.place.client_id == client && order.working.opens;
+        if places.is_empty() && !state.on_their_way.iter().any(is_open) {
             return Ok(());
         }
         let now = self.commands().clock.now();
         let mut next = state.clone();
+        for order in next.on_their_way.iter_mut().filter(|order| is_open(order) && order.working.cancel.is_none()) {
+            order.working.take_out(CancelWhy::NotRunning);
+            order.cancel_words = Some(words.to_owned());
+        }
         let mut tx = self.commands().pool.begin().await?;
         for place in places {
             orders::give_up(&mut tx, &mut next, &place, client_name, words, now).await?;
         }
         self.shared.keep(tx, &mut state, next).await?;
+        self.shared.wake_desk.notify_one();
         self.shared.changed();
         Ok(())
     }
@@ -157,7 +163,9 @@ impl Mirroring {
             Change::Forget => (0, 0),
         };
         // A limit can have stopped the client since the look.
-        if (Move { from, to }).opens() && shared.risk.may_open(ask.mode, place.client_id).await.is_err() {
+        let is_stopped = state.refusal_stop(place.client_id).is_some()
+            || shared.risk.may_open(ask.mode, place.client_id).await.is_err();
+        if (Move { from, to }).opens() && is_stopped {
             return Err(NotSent::Changed);
         }
         let listed = shared.market_data.contracts(ist_day(now)).await;
@@ -189,8 +197,10 @@ impl Mirroring {
                     opens: size.opens,
                     limit: limit_price(last, size.side(), limit_percent, &listed.sizes),
                     fallback: last,
+                    goes_on: None,
+                    price_changes: 0,
                 };
-                orders::write(&mut tx, &mut next, &order, now).await?;
+                orders::write(&mut tx, &mut next, &order, (now, commands.clock.running_for())).await?;
                 position.rules = position.rules.count_order(size.units);
             }
         }

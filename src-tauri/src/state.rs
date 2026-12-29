@@ -7,6 +7,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use engine::access::{EndReason, SessionId};
 use engine::events::EngineEvent;
+use engine::mirroring::Door;
 use engine::problem::Problem;
 use engine::users::{LoggedIn, Me};
 use engine::{Engine, EngineOptions, StartupReport, VersionInfo};
@@ -36,6 +37,8 @@ struct Running {
     /// No user exists yet. Once false it stays false (rule 1).
     first_admin_needed: bool,
     logged_in: Option<LoggedIn>,
+    /// TEST or LIVE, and whether mirroring runs: shown before the log in too.
+    door: Door,
     /// Why the person was logged out without asking for it, shown on the log in page.
     ended: Option<EndReason>,
 }
@@ -106,6 +109,8 @@ impl Shared {
                 me: running.logged_in.as_ref().map(|logged_in| logged_in.me.clone()),
                 ended: running.ended,
                 health: running.engine.health(),
+                mode: running.door.mode,
+                run: running.door.run,
             })),
             Phase::Failed(report) => PhaseView::Failed { report: report_view(report, self.home.as_deref()) },
             Phase::Stopping | Phase::Stopped => PhaseView::Stopping,
@@ -175,6 +180,16 @@ impl Shared {
         own
     }
 
+    /// Whether the window has something new to show.
+    fn door_is(&self, door: Door) -> bool {
+        let mut is_new = false;
+        self.running(|running| {
+            let before = std::mem::replace(&mut running.door, door);
+            is_new = (before.mode, before.run) != (door.mode, door.run);
+        });
+        is_new
+    }
+
     pub fn ask_reset(&self, asked: bool) {
         let mut current = self.lock();
         current.reset_asked = asked;
@@ -232,7 +247,9 @@ async fn started(app: &AppHandle, result: Result<Engine, StartupReport>) -> Phas
             forward_events(app, &engine);
             // Start-up has just read the users; if the database stops right here, the log in page says so.
             let first_admin_needed = engine.users().first_admin_needed().await.unwrap_or(false);
-            Phase::Running(Running { engine, first_admin_needed, logged_in: None, ended: None })
+            let door = engine.mirroring().door().await;
+            tray::show_mirroring(app, door);
+            Phase::Running(Running { engine, first_admin_needed, logged_in: None, door, ended: None })
         }
         Err(report) => Phase::Failed(report),
     }
@@ -242,6 +259,15 @@ async fn started(app: &AppHandle, result: Result<Engine, StartupReport>) -> Phas
 pub fn retry(app: &AppHandle) {
     if matches!(shared(app).lock().phase, Phase::Failed(_)) {
         start(app);
+    }
+}
+
+/// Shows TEST or LIVE and whether mirroring runs, in the window and near the clock.
+async fn show_door(app: &AppHandle, engine: &Engine) {
+    let door = engine.mirroring().door().await;
+    tray::show_mirroring(app, door);
+    if shared(app).door_is(door) {
+        announce(app);
     }
 }
 
@@ -260,7 +286,7 @@ fn forward_events(app: &AppHandle, engine: &Engine) {
                 Ok(event) => {
                     match &event {
                         EngineEvent::UsersChanged => read_me_again(&app, &engine).await,
-                        EngineEvent::MirroringChanged => tray::show_mirroring(&app, engine.mirroring().door().await),
+                        EngineEvent::MirroringChanged => show_door(&app, &engine).await,
                         EngineEvent::Alert { words, shows_message: true, plays_sound } => {
                             tray::alert(&app, words, *plays_sound);
                         }
@@ -278,7 +304,7 @@ fn forward_events(app: &AppHandle, engine: &Engine) {
                         "The window fell behind and reads everything again"
                     );
                     read_me_again(&app, &engine).await;
-                    tray::show_mirroring(&app, engine.mirroring().door().await);
+                    show_door(&app, &engine).await;
                     for event in EngineEvent::EVERY_CHANGE {
                         let _ = app.emit(ENGINE_EVENT, &event);
                     }

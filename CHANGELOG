@@ -23,7 +23,12 @@ CHANGELOG (Semantic Versioning; groups: Added / Changed / Fixed / Removed / Secu
   position, one client or everything, "I closed this myself", and take over older positions of the master from the broker.
 - Risk: a largest loss and a largest profit of the day for each client, a warning at 80%, and what happens at a limit: stop new
   trades, or stop and close. An admin lets a client trade again.
-- The app cannot send an order to a broker yet.
+- Mirroring in LIVE: real limit orders, for each client through its own XTS log in. Settings, "Switch to LIVE", asks for the
+  word LIVE; the header is then red on every page and Start asks a second time. Tried only against a pretend broker so far.
+- An order that is not filled gets a new price every second; a refusal is shown in plain words with the broker's own words; an
+  order without an answer is looked up at the broker and never sent twice.
+- Orders on their way, with Cancel for one or all, on the page Orders.
+- Kill switch on every page: mirroring stops and every waiting order is cancelled. Only an admin releases it.
   This version adds tables to the database.
 ### Fixed
 - The market counts as open until 15:45, as futures and options trade since 2026-12-07.

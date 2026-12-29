@@ -3,15 +3,22 @@
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 
+use domain::ist::ist_day;
 use domain::master_file::TradedContract;
-use domain::mirroring::{ClientPosition, Ledger, MirrorRules, Missed, OpeningOrders, Product};
+use domain::mirroring::{CancelWhy, ClientPosition, Ledger, MirrorRules, Missed, OpeningOrders, Product, Working};
+use domain::refusal::AfterRefusal;
+use domain::users::UserId;
 use jiff::Timestamp;
 use jiff::civil::Date;
 use rust_decimal::Decimal;
 use serde::Serialize;
 
+use super::store::{NewOrder, Unfinished};
 use crate::platform::config::Mode;
 use crate::problems::{Alerts, NewProblem};
+
+/// Why an order was not sent that the end of the app cut off.
+pub(super) const CLOSED_BEFORE: &str = "Not sent: the app was closed before";
 
 /// Whether master trades are mirrored now (rule 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -32,12 +39,33 @@ pub(crate) struct RunState {
     pub words: Option<String>,
     /// The Indian day whose results are counted (rule 14).
     pub day: Date,
+    /// Set while the kill switch is on.
+    pub killed: Option<Killed>,
+}
+
+/// The kill switch is on (rule 19 of part 6). Mirroring is stopped as long as it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Killed {
+    pub since: Timestamp,
+    /// The name of the person; None when the app pressed it itself.
+    pub by: Option<String>,
+    pub words: String,
+}
+
+/// After a refused order a client, or everyone, gets no new positions until a person allows it again (rule 14 of part 6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RefusalStop {
+    /// None for everyone.
+    pub client_id: Option<i64>,
+    pub since: Timestamp,
+    pub words: String,
 }
 
 /// The rules on the Settings page.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct SavedRules {
     pub mirror: MirrorRules,
+    pub after_refusal: AfterRefusal,
     pub alerts: Alerts,
     /// None until a person saves them the first time.
     pub version: Option<i64>,
@@ -135,11 +163,112 @@ pub enum Why {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Order {
     pub id: i64,
+    /// Orders at one place go in this order. What is sent again for the rest of an order keeps the turn of the first one.
+    pub turn: i64,
     pub place: Place,
-    pub units: i64,
+    pub client_name: String,
+    pub step_id: Option<i64>,
+    pub why: Why,
+    pub asked_by: Option<UserId>,
+    pub traded_as: Product,
     pub limit: Decimal,
     /// What a pretend order without any price on the screen is filled at (rule 9).
     pub fallback: Decimal,
+    /// What stands on it at the broker.
+    pub tag: String,
+    pub written_at: Timestamp,
+    /// The Indian day of that: at the broker the order is over with it.
+    pub day: Date,
+    pub working: Working,
+    pub broker_id: Option<String>,
+    /// Units times price of everything that is filled, without a sign.
+    pub paid: Decimal,
+    /// How many calls to the broker were about it, and whether one is on its way now.
+    pub calls: u32,
+    pub is_called: bool,
+    /// How often the order book did not show it although the broker took it.
+    pub absent: u32,
+    /// Whether the list of problems has it, because it takes too long.
+    pub is_told: bool,
+    /// Why it was cancelled, for the person.
+    pub cancel_words: Option<String>,
+}
+
+impl Order {
+    pub fn new(new: &NewOrder, id: i64, tag: String, at: Timestamp, running_for: Duration) -> Self {
+        let is_by_hand = new.why == Why::Close && new.asked_by.is_some();
+        let mut working = Working::new(new.units, new.opens, is_by_hand, running_for);
+        working.is_on_a_look = new.why != Why::Mirror;
+        working.price_changes = new.price_changes;
+        Self {
+            id,
+            turn: new.goes_on.unwrap_or(id),
+            place: new.place.clone(),
+            client_name: new.client_name.clone(),
+            step_id: new.step_id,
+            why: new.why,
+            asked_by: new.asked_by.clone(),
+            traded_as: new.traded_as,
+            limit: new.limit,
+            fallback: new.fallback,
+            tag,
+            written_at: at,
+            day: ist_day(at),
+            working,
+            broker_id: None,
+            paid: Decimal::ZERO,
+            calls: 0,
+            is_called: false,
+            absent: 0,
+            is_told: false,
+            cancel_words: None,
+        }
+    }
+
+    /// An order of LIVE that was not over when the app ended. What was only written is not sent any more, and what may be
+    /// at the broker is looked for (rule 20 of part 6).
+    pub fn again(saved: Unfinished, running_for: Duration) -> Self {
+        let is_by_hand = saved.why == Why::Close && saved.asked_by.is_some();
+        let mut working = Working::new(saved.units, saved.opens, is_by_hand, running_for);
+        working.is_on_a_look = saved.why != Why::Mirror;
+        working.filled = saved.filled;
+        let mut cancel_words = None;
+        if !saved.was_sent {
+            working.take_out(CancelWhy::NotRunning);
+            cancel_words = Some(CLOSED_BEFORE.to_owned());
+        } else if saved.broker_id.is_some() {
+            working.arrived(running_for);
+        } else {
+            working.sent(running_for);
+        }
+        Self {
+            id: saved.id,
+            turn: saved.goes_on.unwrap_or(saved.id),
+            place: saved.place,
+            client_name: saved.client_name,
+            step_id: saved.step_id,
+            why: saved.why,
+            asked_by: saved.asked_by,
+            traded_as: saved.traded_as,
+            limit: saved.limit,
+            fallback: saved.limit,
+            tag: saved.tag,
+            written_at: saved.written_at,
+            day: ist_day(saved.written_at),
+            working,
+            broker_id: saved.broker_id,
+            paid: saved.paid,
+            calls: 0,
+            is_called: false,
+            absent: 0,
+            is_told: false,
+            cancel_words,
+        }
+    }
+
+    pub const fn units(&self) -> i64 {
+        self.working.units
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -154,8 +283,11 @@ pub(super) struct State {
     pub on_their_way: Vec<Order>,
     /// How often a master was followed. What a person corrects was worked out from the master's position before.
     pub followed: u64,
+    pub refusal_stops: Vec<RefusalStop>,
     /// Worked out in this step and saved with it.
     pub problems: Vec<NewProblem>,
+    /// Problems that are over with this step.
+    pub solved: Vec<String>,
 }
 
 impl State {
@@ -168,8 +300,23 @@ impl State {
             held_back: HashMap::new(),
             on_their_way: Vec::new(),
             followed: 0,
+            refusal_stops: Vec::new(),
             problems: Vec::new(),
+            solved: Vec::new(),
         }
+    }
+
+    /// Why a client gets no new positions since an order was refused.
+    pub fn refusal_stop(&self, client_id: i64) -> Option<&RefusalStop> {
+        self.refusal_stops.iter().find(|stop| stop.client_id.is_none_or(|one| one == client_id))
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.run.run == Run::Running
+    }
+
+    pub fn order(&mut self, id: i64) -> Option<&mut Order> {
+        self.on_their_way.iter_mut().find(|order| order.id == id)
     }
 
     /// Every contract that a client holds, for the prices.

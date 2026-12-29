@@ -38,22 +38,35 @@ pub(crate) struct NotOpen {
     pub words: String,
 }
 
-/// An open session, for reading.
+/// An open session. Reading goes through it here; orders in [`super::ordering`].
 #[derive(Debug, Clone)]
 pub(crate) struct OpenSession {
-    no: Uuid,
-    broker: InteractiveClient,
-    session: ApiSession,
+    pub(super) no: Uuid,
+    pub(super) broker: InteractiveClient,
+    pub(super) session: ApiSession,
     kind: KeyKind,
 }
 
 impl OpenSession {
+    /// A dealer's calls name the client, a client's own key names none.
+    pub(super) fn named<'a>(&self, account: &'a Account) -> Option<&'a str> {
+        (self.kind == KeyKind::Dealer).then(|| account.at_broker())
+    }
+
     /// The net positions of one account, when it is the turn of this log in.
     pub async fn positions(&self, account: &Account) -> Result<BrokerPositions, XtsError> {
-        // A dealer's calls name the client, a client's own key names none.
-        let named = (self.kind == KeyKind::Dealer).then(|| account.at_broker());
-        self.broker.positions(&self.session, named).await
+        self.broker.positions(&self.session, self.named(account)).await
     }
+}
+
+pub(super) fn open_session(log_in: &LogIn) -> Result<OpenSession, NotOpen> {
+    let open = log_in.open.as_ref().ok_or_else(|| not_open(log_in))?;
+    Ok(OpenSession {
+        no: open.no,
+        broker: log_in.broker.clone(),
+        session: open.session.clone(),
+        kind: log_in.saved.kind,
+    })
 }
 
 impl LogInToRead {
@@ -63,15 +76,7 @@ impl LogInToRead {
         Self {
             id,
             name: saved.name.clone(),
-            session: match &log_in.open {
-                Some(open) => Ok(OpenSession {
-                    no: open.no,
-                    broker: log_in.broker.clone(),
-                    session: open.session.clone(),
-                    kind: saved.kind,
-                }),
-                None => Err(not_open(log_in)),
-            },
+            session: open_session(log_in),
             clients: clients.map(|client| ClientToRead { id: client.id, account: client.account.clone() }).collect(),
             kind: saved.kind,
             client_codes: saved.client_codes.clone(),

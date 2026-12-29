@@ -182,7 +182,8 @@ impl Floor {
     }
 
     pub async fn start(&self) {
-        self.mirroring().start(self.asha).await.unwrap();
+        let mode = self.mirroring().now(self.asha).await.unwrap().mode;
+        self.mirroring().start(self.asha, mode).await.unwrap();
         // The next trade is newer than the start.
         self.app.clock.advance(Duration::from_secs(1));
     }

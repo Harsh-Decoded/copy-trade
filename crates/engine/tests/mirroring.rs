@@ -17,6 +17,7 @@ use engine::master::view::Notice;
 use engine::master::{Choice, Decision, MasterChange};
 use engine::mirroring::view::OrdersQuery;
 use engine::mirroring::{RulesDraft, Run};
+use engine::platform::config::Mode;
 use engine::status::Light;
 use jiff::ToSpan;
 use rust_decimal::Decimal;
@@ -31,7 +32,7 @@ async fn rule_2_nothing_starts_before_everything_that_must_be_there_is_there() {
     assert!(!check.can_start);
     let red: Vec<&str> = check.checks.iter().filter(|one| one.mark.light == Light::Bad).map(|one| one.about).collect();
     assert_eq!(red, ["files", "master", "contracts", "clients"]);
-    assert_eq!(code(mirroring.start(asha).await), "mirroring.not_ready");
+    assert_eq!(code(mirroring.start(asha, Mode::Test).await), "mirroring.not_ready");
     assert_eq!(
         app.last_record().await,
         "asha | Start of mirroring refused | Not ready: Trade files, Master, Contract list, Clients"
@@ -83,7 +84,7 @@ async fn rule_3_a_trade_in_the_second_of_the_start_is_mirrored() {
     let mut floor = Floor::new(&[KIRAN]).await;
     // The file writes the trade without the part of the second at which the start was pressed.
     floor.app.clock.advance(Duration::from_millis(400));
-    floor.mirroring().start(floor.asha).await.unwrap();
+    floor.mirroring().start(floor.asha, Mode::Test).await.unwrap();
     let line = floor.line(26000, 65);
     floor.write(&line);
     floor.until_read().await;
@@ -355,7 +356,7 @@ async fn rule_24_who_only_looks_sees_everything_and_switches_nothing() {
     mirroring.orders(neha, &OrdersQuery::default()).await.unwrap();
     mirroring.start_check(neha).await.unwrap();
     for answer in [
-        mirroring.start(neha).await,
+        mirroring.start(neha, Mode::Test).await,
         mirroring.pause(neha).await,
         mirroring.resume(neha).await,
         mirroring.stop(neha).await,
@@ -363,7 +364,7 @@ async fn rule_24_who_only_looks_sees_everything_and_switches_nothing() {
     ] {
         assert_eq!(code(answer), "access.not_allowed");
     }
-    mirroring.start(vikram).await.unwrap();
+    mirroring.start(vikram, Mode::Test).await.unwrap();
     let rules = mirroring.rules(vikram).await.unwrap().now;
     assert_eq!(code(mirroring.save_rules(vikram, &rules).await), "access.not_allowed");
     mirroring.stop(vikram).await.unwrap();

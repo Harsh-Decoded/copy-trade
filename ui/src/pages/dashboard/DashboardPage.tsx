@@ -10,14 +10,15 @@ import { Loading, Nothing, PageHead, TitledPanel } from '@/components/app/page'
 import { DataTable, type Column } from '@/components/app/table'
 import { MarkBadge, SideTag, Two } from '@/components/run/parts'
 import { RunButtons } from '@/components/run/RunButtons'
-import { RUN, runNote, runSentence, seconds } from '@/components/run/words'
+import { RUN, runNote, runSentence, seconds, stopTitle } from '@/components/run/words'
 import { useToday } from '@/hooks/use-today'
-import { useDatabase } from '@/lib/engine/live'
-import { mirroringQuery, problemsQuery, type ClientResult, type MirroringView, type StepLine } from '@/lib/engine/mirroring'
+import { useCanSave, useDatabase, useMe } from '@/lib/engine/live'
+import { mirroring, mirroringQuery, problemsQuery, type ClientResult, type MirroringView, type StepLine } from '@/lib/engine/mirroring'
 import { dashboardQuery, marketDataQuery, mastersQuery } from '@/lib/engine/queries'
 import type { ActionRow } from '@/lib/engine/types'
 import { whoWords } from '@/lib/engine/words'
 import { capital, fmtTime } from '@/lib/format'
+import { toastFailure } from '@/lib/toast'
 import { GettingReady } from './GettingReady'
 
 function Chip({ name, tone, children }: { name: string; tone: Tone; children: ReactNode }) {
@@ -81,6 +82,9 @@ const ACTIONS: Column<ActionRow>[] = [
 function Notes({ view }: { view: MirroringView }) {
   const today = useToday()
   const note = runNote(view, today)
+  const may = useMe().may.includes('daily_work')
+  const canSave = useCanSave()
+  const allow = (client: number | null) => void mirroring.allowAgain(client).catch((e: unknown) => toastFailure('It was not allowed again', e))
   const problem = useInfiniteQuery(problemsQuery(true)).data?.pages[0]?.rows.find((p) => p.mark.light === 'bad')
   return (
     <>
@@ -89,6 +93,22 @@ function Notes({ view }: { view: MirroringView }) {
           {note.text}
         </Banner>
       )}
+      {view.run.stops.map((stop) => (
+        <Banner
+          key={stop.client_id}
+          tone="bad"
+          title={stopTitle(stop, view.clients)}
+          end={
+            may && (
+              <AppButton size="small" disabled={!canSave} onClick={() => allow(stop.client_id)}>
+                Allow again
+              </AppButton>
+            )
+          }
+        >
+          {stop.words}. Exits still go out.
+        </Banner>
+      ))}
       {problem && (
         <Banner
           tone="bad"

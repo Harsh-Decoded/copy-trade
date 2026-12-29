@@ -43,5 +43,9 @@ K-73| in the first seconds after the first trade of a contract there may be no l
       live price for it" and works some seconds later.
 K-74| more than about 60 clients under one log in: a client can stay unread for so long that the alert "limits not watched" comes.
       Then a second log in is needed.
-K-75| an order by hand or at a limit that could not go out, because the database failed in that moment, can still go later than its 20
-      seconds. In TEST that only moves a pretend order. Before the first LIVE order "orders::send" has to drop such orders (part 6).
+K-30| one log in of a dealer for N clients: the order book of each client is read only every N seconds, so a price is changed later
+      than every second and an entry has fewer tries | with many clients some miss a fast market | own log ins, or several dealers' |
+      look at it with the real broker
+K-31| LIVE was tried only against the pretend XTS. Changing an order, lots, the broker's words for states and refusals, and the
+      dealers' paths are unproven | the first real order may show another answer; the app then stops and shows the words | first
+      order: one client, one lot, by Smit
