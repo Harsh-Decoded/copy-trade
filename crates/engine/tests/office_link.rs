@@ -344,8 +344,8 @@ async fn rule_32_an_office_pc_can_become_a_pc_of_its_own_again() {
     link::forget(&pc.options, &pc.settings).await.unwrap();
     assert!(!link::is_office_pc(&pc.options.data_dir));
     assert!(pc.options.keys.as_ref().unwrap().load("office pc secret").await.unwrap().is_none());
-    // The main PC lists it until an admin removes it there.
-    assert!(!listed(&app, asha, "Dealing desk 2").await.is_connected);
+    // The main PC lists it until an admin removes it there; it sees the closed connection a moment later.
+    until("it is not connected", async || !listed(&app, asha, "Dealing desk 2").await.is_connected).await;
     app.end().await;
 }
 
