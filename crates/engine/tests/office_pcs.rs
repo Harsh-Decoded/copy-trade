@@ -11,6 +11,7 @@ use domain::rights::AccessRight;
 use engine::access::{EndReason, SessionId};
 use engine::office::link::{self, Connection, LinkEvent};
 use engine::platform::keystore::{KeyStore, KeyStoreKind};
+use engine::platform::paths::AppPaths;
 use engine::problem::Problem;
 use jiff::ToSpan;
 use office_pc::{Cable, OfficePc, Stranger, listed, main_pc, new_pc, overview, until};
@@ -198,11 +199,16 @@ async fn rule_6_the_key_of_the_certificate_is_only_in_the_key_store() {
     app.end().await;
 }
 
+/// The files of a data folder, without the lock of the running copy: it is empty, and Windows lets nobody read it.
 fn walk(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut files = Vec::new();
     for entry in std::fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
-        if path.is_dir() { files.extend(walk(&path)) } else { files.push(path) }
+        if path.is_dir() {
+            files.extend(walk(&path));
+        } else if !path.ends_with(AppPaths::LOCK_FILE) {
+            files.push(path);
+        }
     }
     files
 }
