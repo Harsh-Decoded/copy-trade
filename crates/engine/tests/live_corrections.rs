@@ -146,6 +146,9 @@ async fn rules_9_and_12_correct_sends_a_real_order_for_every_difference() {
     floor.resize("Kiran Rao", "2").await;
     floor.resize("Meera Joshi", "1").await;
     floor.give("TC0103", CALL, -65);
+    floor
+        .until("the trade made alone is seen", 2, async |floor| floor.page().await.clients[2].rows[0].has == Some(-65))
+        .await;
     let page = floor.until_ready().await;
     assert_eq!(
         rows(&page),
